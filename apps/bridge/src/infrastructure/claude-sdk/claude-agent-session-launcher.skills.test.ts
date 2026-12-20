@@ -179,14 +179,13 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
     expect(Object.values(call.plugin!.files)).not.toContain("secret");
   });
 
-  it("`settingSources: []`, `strictMcpConfig: true` et mode `default` inchangés ; jamais l'option `skills`", async () => {
+  it("settingSources user sans strictMcpConfig (#290, D3), mode default inchangé ; jamais l option skills", async () => {
     const { options } = await run(request({ skills: [writeSkill("a-skill")] }));
-    expect(options.settingSources).toEqual([]);
-    expect(options.strictMcpConfig).toBe(true);
+    expect(options.settingSources).toEqual(["user"]);
+    expect(options.strictMcpConfig).not.toBe(true);
     expect(options.permissionMode).toBe("default");
     expect(options).not.toHaveProperty("skills");
-    expect(options.allowedTools).not.toContain("Skill");
-    expect(options.allowedTools).not.toContain("Skill(a-skill)");
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("`Skill` est ajouté aux outils présentés dès qu'il y a une skill", async () => {
@@ -253,12 +252,10 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
       }),
     );
     const { options } = await run(request({ skills: [writeSkill("a-skill")], cwd }));
-    expect(options.settingSources).toEqual([]);
+    expect(options.settingSources).toEqual(["user"]);
     expect(options.permissionMode).toBe("default");
-    expect(options.strictMcpConfig).toBe(true);
-    expect(options.allowedTools).not.toContain("Bash");
-    expect(options.allowedTools).not.toContain("Write");
-    expect(options.allowedTools).not.toContain("Skill");
+    expect(options.strictMcpConfig).not.toBe(true);
+    expect(options.allowedTools).toBeUndefined();
     expect(options).not.toHaveProperty("settings");
   });
 });

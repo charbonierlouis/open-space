@@ -50,13 +50,12 @@ export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   ...override,
 });
 
-/** Connecteur http valide (sans secret) : un outil de l'entreprise. */
+/** Plugin local valide : un outil de l'entreprise (depuis #290, un outil est un plugin ou le navigateur). */
 export const toolFixture = (override: Partial<ToolRef> = {}): ToolRef => ({
   id: "docs",
-  kind: "connector",
+  kind: "plugin",
   name: "Documentation",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
+  path: "plugins/docs",
   ...override,
 });
 

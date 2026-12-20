@@ -1,14 +1,10 @@
 // Utilisation de Claude (#15) via WebSocket, avec la vraie racine de composition : rejeu à la
-// connexion, diffusion aux seules versions ≥ 14, coupure par la limite (`usage_limit`).
+// connexion, diffusion à toutes les connexions, coupure par la limite (`usage_limit`).
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import {
-  CLAUDE_USAGE_PROTOCOL_VERSION,
-  PROTOCOL_VERSION,
-  type BridgeEvent,
-} from "@open-space/shared/contracts";
+import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
@@ -18,7 +14,6 @@ import { createTestBridgeServer } from "./testing/test-bridge-server";
 
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";
-const OLD_VERSION = CLAUDE_USAGE_PROTOCOL_VERSION - 1;
 
 let root: string;
 let server: BridgeServer | undefined;
@@ -119,20 +114,17 @@ describe("claude.usage via WebSocket (#15)", () => {
     expect(c.messages[2]).toEqual({ type: "claude.usage", usage: { status: "unknown" } });
   });
 
-  it("une connexion de version < 14 ne reçoit ni claude.usage ni usage_limit", async () => {
+  it("la limite d'usage : claude.usage limit_reached avant task.failed usage_limit", async () => {
     const s = await start(fakeQuery(limited));
     const recent = await connect(s.port, PROTOCOL_VERSION);
-    const old = await connect(s.port, OLD_VERSION);
     recent.ws.send(assign());
     await vi.waitFor(() => expect(types(recent.messages)).toContain("task.failed"));
-    await vi.waitFor(() => expect(types(old.messages)).toContain("task.failed"));
 
     const failed = (c: typeof recent) =>
       c.messages.find((m): m is Extract<BridgeEvent, { type: "task.failed" }> => {
         return m.type === "task.failed";
       });
     expect(failed(recent)?.reason).toBe("usage_limit");
-    expect(failed(old)?.reason).toBe("execution_error");
 
     // Version récente : claude.usage limit_reached AVANT la fin de tâche.
     const usages = recent.messages.filter((m) => m.type === "claude.usage");
@@ -143,10 +135,9 @@ describe("claude.usage via WebSocket (#15)", () => {
     expect(recent.messages.findLastIndex((m) => m.type === "claude.usage")).toBeLessThan(
       recent.messages.findIndex((m) => m.type === "task.failed"),
     );
-    expect(types(old.messages)).not.toContain("claude.usage");
   });
 
-  it("le rejeu à une connexion tardive : dernier état connu, usage_limit converti pour une version < 14", async () => {
+  it("le rejeu à une connexion tardive : dernier état connu, usage_limit conservé dans l'instantané", async () => {
     const s = await start(fakeQuery(limited));
     const first = await connect(s.port, PROTOCOL_VERSION);
     first.ws.send(assign());
@@ -158,11 +149,6 @@ describe("claude.usage via WebSocket (#15)", () => {
       usage: { status: "available", session: { level: "limit_reached" } },
     });
 
-    const oldLate = await connect(s.port, OLD_VERSION);
-    const snapshot = oldLate.messages.find((m) => m.type === "bridge.snapshot");
-    expect(snapshot).toMatchObject({
-      finished: [{ type: "task.failed", reason: "execution_error" }],
-    });
     const recentSnapshot = late.messages.find((m) => m.type === "bridge.snapshot");
     expect(recentSnapshot).toMatchObject({
       finished: [{ type: "task.failed", reason: "usage_limit" }],

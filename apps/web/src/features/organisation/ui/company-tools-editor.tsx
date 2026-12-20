@@ -1,30 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { PlusIcon } from "@/shared/ui/icons";
-import {
-  FEATURED_CONNECTORS,
-  featuredConnectorId,
-  isFeaturedTool,
-  type FeaturedConnector,
-} from "../domain/catalogue/featured-connectors";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BROWSER_TOOL_ID, type ToolRef } from "../domain/tool";
 import {
   TOOLS_TEXT,
   companyToolsView,
   formErrorsOfFailure,
   removalPrompt,
-  type FeaturedRowView,
   type ToolLinks,
 } from "./company-tools-view";
-import {
-  EMPTY_CONNECTOR_FORM,
-  EMPTY_PLUGIN_FORM,
-  validatePluginForm,
-  type ConnectorForm,
-  type PluginForm,
-} from "./connector-form-view";
-import { useAssistantVersion } from "./assistant-restriction-context";
+import { PlusIcon } from "@/shared/ui/icons";
+import { EMPTY_PLUGIN_FORM, validatePluginForm, type PluginForm } from "./plugin-form-view";
+import { CONNECTORS_TEXT } from "./claude-connectors-view";
+import type { ClaudeConnectorsAccess } from "./claude-connectors-access";
+import { ClaudeConnectorsSection } from "./claude-connectors-section";
 import type { ClaudeImportAccess } from "./claude-import-access";
 import { ClaudeImportSection } from "./claude-import-section";
 import type { ToolLinkView } from "./tool-link-view";
@@ -38,19 +27,11 @@ import {
   secondary,
   type AddTool,
 } from "./tool-form-parts";
-import type { ToolLinkMethod } from "@open-space/shared/domain";
-import type { AddressConnector } from "../application/add-connector-by-address";
 import type { ConnectorSearchApi } from "../application/connector-search-api";
-import { ConnectorFormPanel } from "./connector-form-panel";
 
 const PLUGIN_FIELDS = ["name", "path"] as const;
 
 export type { AddTool };
-/** « Connecter » un connecteur proposé ; rend le message d'un refus, `null` si c'est parti. */
-export type ConnectTool = (
-  connector: FeaturedConnector,
-  existing?: ToolRef,
-) => Promise<string | null>;
 /** Retire l'outil ; rend le message d'un refus, `null` si c'est fait. */
 export type RemoveTool = (toolId: string) => Promise<string | null>;
 
@@ -219,84 +200,6 @@ function Row({
   );
 }
 
-/**
- * Ligne d'un connecteur proposé (#193) : un seul bouton d'état à droite. L'état est annoncé dans une
- * région `role="status"` toujours présente ; pendant la connexion le bouton reste dans la page
- * (`aria-disabled`) pour garder le focus, et si le bouton disparaît le focus passe à la ligne.
- */
-function FeaturedRow({
-  row,
-  pending,
-  onAct,
-  onRemove,
-  confirmation,
-}: {
-  row: FeaturedRowView;
-  pending: boolean;
-  onAct: () => void;
-  onRemove: () => void;
-  confirmation?: ReactNode;
-}) {
-  const item = useRef<HTMLLIElement>(null);
-  const hadFocus = useRef(false);
-  const { action } = row;
-  useEffect(() => {
-    // Le bouton qui avait le focus a disparu (« Connecté ») : le focus reste sur la ligne.
-    const node = item.current;
-    if (node && hadFocus.current && document.activeElement === document.body) node.focus();
-  }, [row.state]);
-  const inactive = pending || action?.disabled === true;
-  const busy = pending || row.state === "connecting";
-  const status = row.statusText ?? "";
-  return (
-    <li
-      ref={item}
-      tabIndex={-1}
-      onFocusCapture={() => (hadFocus.current = true)}
-      onBlurCapture={(event) => {
-        if (!item.current?.contains(event.relatedTarget as Node | null)) hadFocus.current = false;
-      }}
-      className={`flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2 outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]`}
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <ToolBadge initial={row.initial} />
-        <div className="min-w-40 flex-1">
-          <p className="text-sm font-bold">{row.name}</p>
-          {row.description && <p className="text-xs text-[#5B5A66]">{row.description}</p>}
-          <p role="status" className={`text-xs font-semibold ${STATUS_TONES[row.tone]}`}>
-            {status}
-          </p>
-        </div>
-        {(action || pending) && (
-          <button
-            type="button"
-            aria-label={pending ? `Connexion en cours pour ${row.name}` : action?.accessibleLabel}
-            aria-disabled={inactive || undefined}
-            aria-busy={busy || undefined}
-            onClick={() => {
-              if (!inactive) onAct();
-            }}
-            className={`${secondary} shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-          >
-            {pending ? "Connexion en cours…" : action?.label}
-          </button>
-        )}
-        {row.canRemove && (
-          <button
-            type="button"
-            aria-label={`Retirer ${row.name}`}
-            onClick={onRemove}
-            className={`${quiet} shrink-0`}
-          >
-            Retirer
-          </button>
-        )}
-      </div>
-      {confirmation}
-    </li>
-  );
-}
-
 /** Couleur du statut de liaison selon son ton (contraste AA sur fond blanc). */
 const STATUS_TONES = {
   ok: "text-[#065F46]",
@@ -305,18 +208,15 @@ const STATUS_TONES = {
   neutral: "text-[#5B5A66]",
 } as const;
 
-/** `key` change à chaque ouverture : le formulaire est remonté, il ne garde pas le préremplissage précédent. */
-type Section = "connectors" | "plugins" | "browser";
+type Section = "plugins" | "browser";
 
-type Adding =
-  | { kind: "connector"; initial: ConnectorForm; key: number }
-  | { kind: "plugin"; key: number }
-  | null;
+/** `key` change à chaque ouverture : le formulaire est remonté, il ne garde pas la saisie précédente. */
+type Adding = { kind: "plugin"; key: number } | null;
 
 /**
  * Outils de l'entreprise (#118), partagés par les réglages de l'entreprise (écritures par l'API) et
- * l'étape « 3 · Outils » de la création (liste locale, envoyée avec le modèle) : connecteurs (interrupteur,
- * état « Relié » / « À relier »), connecteurs courants, ajout d'un connecteur ou d'un plugin, navigateur.
+ * l'étape « 3 · Outils » de la création (liste locale, envoyée avec le modèle) : les connecteurs de
+ * Claude Code (#290, lus sur l'ordinateur, absents à la création), les plugins locaux et le navigateur.
  * Aucun secret n'est saisi : les identifiants restent sur l'ordinateur.
  */
 export function CompanyToolsEditor({
@@ -325,10 +225,8 @@ export function CompanyToolsEditor({
   onLink,
   onAdd,
   onRemove,
-  onConnect,
-  byAddress,
+  claudeConnectors,
   connectorSearch,
-  linkAfterCreation = false,
   confirmRemoval = false,
   claudeImport,
 }: {
@@ -336,44 +234,34 @@ export function CompanyToolsEditor({
   /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
   links?: ToolLinks;
   /** DEMANDE de liaison d'un outil ; rend un message si elle n'est pas partie, `null` sinon. */
-  onLink?: (tool: ToolRef, method?: ToolLinkMethod) => string | null;
+  onLink?: (tool: ToolRef) => string | null;
   onAdd: AddTool;
   onRemove: RemoveTool;
   /**
-   * « Connecter » un connecteur proposé (#193) : ajoute puis demande la liaison. Rend le message à
-   * afficher sur la ligne, `null` sinon. `existing` : le connecteur est déjà ajouté (réessai).
+   * Connecteurs de Claude Code (#290), fournis par la composition. Absent (création de l'entreprise) :
+   * une note renvoie aux réglages, les connecteurs n'étant pas ceux de l'entreprise.
    */
-  onConnect: ConnectTool;
-  /**
-   * « Ajouter un autre connecteur » en collant son adresse (#194) : détection par le bridge, ajout,
-   * liaison. Absent (création de l'entreprise) : le formulaire avec le choix du mode dans « Avancé ».
-   */
-  byAddress?: AddressConnector;
-  /** Recherche dans le registre officiel MCP (#195) ; absente (création) : pas de champ de recherche. */
+  claudeConnectors?: ClaudeConnectorsAccess;
+  /** Recherche dans le registre officiel MCP (#195) : préremplit « Ajouter un connecteur ». */
   connectorSearch?: ConnectorSearchApi;
-  /** Création de l'entreprise : l'ordinateur est relié, la connexion partira après la création. */
-  linkAfterCreation?: boolean;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
-  /** « Importer depuis mon Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
+  /** « Importer mes plugins depuis Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
   claudeImport?: ClaudeImportAccess;
 }) {
   const uid = useId();
-  const bridgeVersion = useAssistantVersion();
-  const [connecting, setConnecting] = useState<ReadonlySet<string>>(new Set());
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const view = companyToolsView({ tools, links, bridgeVersion, rowErrors, linkAfterCreation });
+  const view = companyToolsView({ tools, links });
   const [adding, setAdding] = useState<Adding>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const connectorButton = useRef<HTMLButtonElement>(null);
+  const pluginButton = useRef<HTMLButtonElement>(null);
   const openings = useRef(0);
   const [confirming, setConfirming] = useState<string | null>(null);
 
-  /** Le formulaire disparaît : le focus revient à « Ajouter un autre connecteur » (le plugin s'ouvre depuis « Avancé »). */
+  /** Le formulaire disparaît : le focus revient à « Ajouter un plugin ». */
   const closeForm = () => {
     setAdding(null);
-    queueMicrotask(() => connectorButton.current?.focus());
+    queueMicrotask(() => pluginButton.current?.focus());
   };
 
   /** « Relier » : demande au bridge ; la réponse est dans le terminal, le statut suit par `tool.status`. */
@@ -444,34 +332,9 @@ export function CompanyToolsEditor({
     return failure;
   };
 
-  const open = (next: { kind: "connector"; initial: ConnectorForm } | { kind: "plugin" }) => {
+  const openPluginForm = () => {
     openings.current += 1;
-    setAdding({ ...next, key: openings.current });
-  };
-
-  /** « Connecter » / « Réessayer » : un geste, l'erreur éventuelle s'affiche sur la ligne. */
-  const act = async (row: FeaturedRowView) => {
-    const connector = FEATURED_CONNECTORS.find((c) => featuredConnectorId(c) === row.id);
-    if (!connector) return;
-    const mark = (set: (ids: Set<string>) => void) =>
-      setConnecting((current) => {
-        const next = new Set(current);
-        set(next);
-        return next;
-      });
-    mark((ids) => ids.add(row.id));
-    setRowErrors((current) =>
-      Object.fromEntries(Object.entries(current).filter(([id]) => id !== row.id)),
-    );
-    try {
-      const failure = await onConnect(
-        connector,
-        tools.find((tool) => isFeaturedTool(tool, connector)),
-      );
-      if (failure) setRowErrors((current) => ({ ...current, [row.id]: failure }));
-    } finally {
-      mark((ids) => ids.delete(row.id));
-    }
+    setAdding({ kind: "plugin", key: openings.current });
   };
 
   return (
@@ -483,81 +346,16 @@ export function CompanyToolsEditor({
         </p>
       )}
 
-      <section aria-labelledby={`${uid}-connectors`} className="flex flex-col gap-3">
-        <h3
-          id={`${uid}-connectors`}
-
-          tabIndex={-1}
-          className="text-lg font-bold"
-        >
-          Connecteurs
-        </h3>
-        <ul className="flex flex-col gap-2">
-          {view.connectors.map((connector) => (
-            <Row
-              key={connector.id}
-              initial={connector.initial}
-              name={connector.name}
-              detail={connector.target}
-              status={connector.status}
-              link={() => requestLink(connector.id)}
-              on
-              switchLabel={`${connector.name} : activé, désactiver retire le connecteur`}
-              disabled={pending}
-              onChange={() => requestRemoval(connector.id, "connectors")}
-              confirmation={askRemoval(connector.id, connector.name, "connectors")}
-            />
-          ))}
-          {view.featured.map((row) => (
-            <FeaturedRow
-              key={row.key}
-              row={row}
-              pending={connecting.has(row.id)}
-              onAct={() => void act(row)}
-              onRemove={() => requestRemoval(row.id, "connectors")}
-              confirmation={askRemoval(row.id, row.name, "connectors")}
-            />
-          ))}
-        </ul>
-        {adding?.kind === "connector" ? (
-          <ConnectorFormPanel
-            key={adding.key}
-            existing={tools}
-            initial={adding.initial}
-            byAddress={byAddress}
-            search={connectorSearch}
-            onAdd={onAdd}
-            onLink={onLink}
-            onOpenPlugin={() => open({ kind: "plugin" })}
-            onDone={(notice) => {
-              closeForm();
-              if (notice) setError(notice);
-            }}
-            onCancel={() => closeForm()}
-          />
-        ) : (
-          <div>
-            <button
-              ref={connectorButton}
-              type="button"
-              disabled={pending}
-              onClick={() => open({ kind: "connector", initial: EMPTY_CONNECTOR_FORM })}
-              className={`${secondary} flex items-center gap-2`}
-            >
-              <PlusIcon className="size-4" />
-              Ajouter un autre connecteur
-            </button>
-          </div>
-        )}
-        {claudeImport && (
-          <ClaudeImportSection
-            access={claudeImport}
-            existing={tools}
-            target={{ add: onAdd }}
-            disabled={pending}
-          />
-        )}
-      </section>
+      {claudeConnectors ? (
+        <ClaudeConnectorsSection access={claudeConnectors} search={connectorSearch} />
+      ) : (
+        <section aria-labelledby={`${uid}-connectors`} className="flex flex-col gap-3">
+          <h3 id={`${uid}-connectors`} className="text-lg font-bold">
+            Connecteurs
+          </h3>
+          <p className="text-sm text-[#5B5A66]">{CONNECTORS_TEXT.afterCreation}</p>
+        </section>
+      )}
 
       <section aria-labelledby={`${uid}-plugins`} className="flex flex-col gap-3">
         <h3 id={`${uid}-plugins`} tabIndex={-1} className="text-lg font-bold">
@@ -583,8 +381,29 @@ export function CompanyToolsEditor({
             />
           ))}
         </ul>
-        {adding?.kind === "plugin" && (
+        {adding?.kind === "plugin" ? (
           <PluginFormPanel key={adding.key} existing={tools} onAdd={add} onCancel={closeForm} />
+        ) : (
+          <div>
+            <button
+              ref={pluginButton}
+              type="button"
+              disabled={pending}
+              onClick={openPluginForm}
+              className={`${secondary} flex items-center gap-2`}
+            >
+              <PlusIcon className="size-4" />
+              Ajouter un plugin
+            </button>
+          </div>
+        )}
+        {claudeImport && (
+          <ClaudeImportSection
+            access={claudeImport}
+            existing={tools}
+            target={{ add: onAdd }}
+            disabled={pending}
+          />
         )}
       </section>
 
@@ -619,8 +438,8 @@ export function CompanyToolsEditor({
       </section>
 
       <p className="text-sm text-[#5B5A66]">
-        Retirer un outil de l&apos;entreprise le retire aussi des bureaux et des agents qui le
-        choisissaient.
+        Retirer un plugin ou le navigateur de l&apos;entreprise le retire aussi des bureaux et des
+        agents qui le choisissaient.
       </p>
     </div>
   );

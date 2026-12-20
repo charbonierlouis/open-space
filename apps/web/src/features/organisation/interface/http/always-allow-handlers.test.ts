@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { agentFixture, toolFixture } from "../../../../testing/organisation-fixtures";
+import { agentFixture } from "../../../../testing/organisation-fixtures";
 import { toolPolicyForLevels } from "../../domain/tool-policy";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
@@ -24,7 +24,6 @@ async function setup(extra: Record<string, unknown> = {}) {
   const world = createHttpWorld();
   world.companyIdOf("user-test");
   await world.uowFor().run(async (tx) => {
-    await tx.tools.save(toolFixture({ id: "atlassian" }));
     await tx.agents.save(agentFixture({ id: AGENT_ID, officeId: null, ...ASKING, ...extra }));
   });
   const call = (body: unknown, agentId: string = AGENT_ID) =>
@@ -42,11 +41,20 @@ describe("POST /api/agents/:agentId/permissions/always-allow", () => {
     expect(body.agent.allowedTools).toContain("Bash");
   });
 
-  it("200 : connecteur passé en Automatique", async () => {
-    const { call } = await setup();
+  it("200 : connecteur Claude Code, droit relevé pour la tâche seulement, fiche inchangée (#290)", async () => {
+    const { call, world } = await setup();
     const body = await json(await call({ tool: "mcp__atlassian__getJiraIssue" }));
-    expect(body.grant).toEqual({ kind: "connector", connectorId: "atlassian", level: "auto" });
-    expect(body.agent.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(body.grant).toEqual({ kind: "connector", server: "atlassian", level: "auto" });
+    expect(body.agent).not.toHaveProperty("connectorLevels");
+    const stored = await world.uowFor().run((tx) => tx.agents.get(AGENT_ID));
+    expect(stored).not.toHaveProperty("connectorLevels");
+    expect(stored?.updatedAt).toBe(agentFixture().updatedAt);
+  });
+
+  it("200 : connecteur claude.ai (nom normalisé par Claude Code)", async () => {
+    const { call } = await setup();
+    const body = await json(await call({ tool: "mcp__claude_ai_Figma__get_design" }));
+    expect(body.grant).toEqual({ kind: "connector", server: "claude_ai_Figma", level: "auto" });
   });
 
   it("400 si la forme est invalide (outil absent, vide, champ en trop)", async () => {
@@ -58,7 +66,12 @@ describe("POST /api/agents/:agentId/permissions/always-allow", () => {
 
   it("422 invalid pour le web ou un outil non rattachable", async () => {
     const { call } = await setup();
-    for (const tool of ["WebFetch", "Agent", "mcp__inconnu__x"]) {
+    for (const tool of [
+      "WebFetch",
+      "Agent",
+      "mcp__open_space_browser__navigate",
+      "mcp__open_space_organisation__list",
+    ]) {
       const response = await call({ tool });
       expect(response.status).toBe(422);
       expect((await json(response)).error).toMatchObject({ code: "invalid", field: "tool" });

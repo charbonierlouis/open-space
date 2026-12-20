@@ -75,7 +75,7 @@ describe("HttpCompanyTemplateApi.apply : POST /api/company/template", () => {
   it("envoie les outils choisis (étape « Outils »), sans autre champ que ceux d'un outil", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(201, { offices: 1, agents: 1 }));
     const tools = [
-      { kind: "connector", name: "Docs", transport: "http", url: "https://docs.example.com/mcp" },
+      { kind: "plugin", name: "Docs", path: "plugins/docs" },
       { kind: "browser", name: "Navigateur" },
     ] as const;
     await new HttpCompanyTemplateApi(fetchFn).apply("content", { writing: "blog" }, tools);
@@ -88,15 +88,15 @@ describe("HttpCompanyTemplateApi.apply : POST /api/company/template", () => {
 
   it("422 sur un outil : le refus garde son champ", async () => {
     const { fetchFn } = fakeFetch(() =>
-      json(422, { error: { code: "invalid", field: "url", message: "URL invalide." } }),
+      json(422, { error: { code: "invalid", field: "path", message: "Chemin invalide." } }),
     );
     expect(
       await new HttpCompanyTemplateApi(fetchFn).apply("content", {}, [
-        { kind: "connector", name: "Docs", transport: "http", url: "x" },
+        { kind: "plugin", name: "Docs", path: "x" },
       ]),
     ).toEqual({
       ok: false,
-      error: { kind: "rejected", code: "invalid", field: "url", message: "URL invalide." },
+      error: { kind: "rejected", code: "invalid", field: "path", message: "Chemin invalide." },
     });
   });
 

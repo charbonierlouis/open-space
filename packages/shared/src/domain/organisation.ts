@@ -5,7 +5,7 @@
  * vivent dans `apps/web/src/features/organisation/domain`, dont les entités étendent ces types.
  */
 import type { Id } from "./ids";
-import type { ConnectorLevels, ToolApprovalPolicy } from "./permissions";
+import type { ToolApprovalPolicy } from "./permissions";
 import type { SkillLevels } from "./skills";
 
 /**
@@ -41,12 +41,6 @@ export interface Agent {
    * auto-approuvés est soumis à l'utilisateur.
    */
   requestableTools?: string[];
-  /**
-   * Niveau par connecteur (#207, `ConnectorLevel`) : identifiant de connecteur → niveau. Absent, ou
-   * connecteur absent : défaut (outil annoté lecture seule automatique, sinon demandé). Ne passe au
-   * bridge que si la version négociée atteint `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
-   */
-  connectorLevels?: ConnectorLevels;
   /**
    * Niveau par skill de l'espace de travail (#209, `SkillLevel`) : nom de skill → niveau. Absent,
    * ou skill absente : chaque appel de `Skill` est demandé. Renseigné par « Toujours autoriser »

@@ -1,0 +1,160 @@
+import { neutralizeControlCharacters } from "../text/neutralize";
+import {
+  MAX_PROMPT_LINE,
+  MAX_PROMPT_LINES,
+  MAX_PROMPT_QUESTION,
+  MAX_PROMPT_TITLE,
+  MAX_PROMPT_WARNING,
+  MAX_PROMPT_WARNINGS,
+  type LinkPrompt,
+} from "../tools/link-prompt";
+import type { ValidConnectorDraft } from "./connector-draft";
+
+// Textes de l'accord LOCAL (terminal du bridge ou fenêtre de la coque) pour ajouter un connecteur à
+// Claude Code ou en retirer un. Tout le texte est neutralisé ici : les afficheurs n'ont jamais à
+// rejeter une demande trop longue (bornes `MAX_PROMPT_*`).
+
+const safe = (text: string): string => neutralizeControlCharacters(text);
+
+/** Coupe à `max` caractères au plus, avec « … » quand le texte est tronqué. */
+const cap = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+/** `npx -y paquet` sans version fixée : le code exécuté change à chaque lancement. */
+function isUnpinnedNpx(program: string, args: readonly string[]): boolean {
+  const base = program.split(/[/\\]/).pop() ?? "";
+  if (!/^npx(?:\.cmd|\.exe)?$/i.test(base)) return false;
+  if (!args.some((arg) => arg === "-y" || arg === "--yes")) return false;
+  const pkg = args.find((arg) => !arg.startsWith("-"));
+  return pkg !== undefined && pkg.lastIndexOf("@") <= 0;
+}
+
+/** Interpréteur lancé avec du code en argument (`node -e`, `python -c`, `bash -c`, `sh -c`). */
+function isInlineEvaluation(program: string, args: readonly string[]): boolean {
+  const base = (program.split(/[/\\]/).pop() ?? "").replace(/\.(?:exe|cmd)$/i, "").toLowerCase();
+  if (/^(?:bash|sh|zsh|dash|fish)$/.test(base)) return args.includes("-c");
+  if (/^python[\d.]*$/.test(base)) return args.includes("-c");
+  if (/^(?:node|deno|bun)$/.test(base)) {
+    return args.some(
+      (arg) => arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print",
+    );
+  }
+  return false;
+}
+
+// eslint-disable-next-line no-control-regex -- vérification d'ASCII imprimable
+const NON_ASCII = /[^\u0000-\u007f]/u;
+
+export interface AddConnectorPromptInput {
+  /** Origine (déjà vérifiée) de la page qui demande l'ajout. */
+  origin: string;
+  draft: ValidConnectorDraft;
+  /** Chemin absolu du programme résolu dans le `PATH` (commande locale). */
+  resolvedProgram?: string;
+}
+
+function describeDraft(input: AddConnectorPromptInput): { lines: string[]; warnings: string[] } {
+  const { draft } = input;
+  if (draft.transport === "stdio") {
+    const warnings = ["Cette commande s'exécutera sur cet ordinateur avec vos droits."];
+    if (isUnpinnedNpx(draft.program, draft.args)) {
+      warnings.push(
+        "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
+      );
+    }
+    if (isInlineEvaluation(draft.program, draft.args)) {
+      warnings.push(
+        "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
+      );
+    }
+    if (draft.args.some((arg) => NON_ASCII.test(arg))) {
+      warnings.push(
+        "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
+      );
+    }
+    return {
+      lines: [
+        `  Programme : ${safe(draft.program)}`,
+        ...(input.resolvedProgram === undefined
+          ? []
+          : [`  Chemin résolu : ${safe(input.resolvedProgram)}`]),
+        ...(draft.args.length > 0
+          ? ["  Arguments :", ...draft.args.map((arg, i) => `    ${i + 1}. ${safe(arg)}`)]
+          : ["  Arguments : (aucun)"]),
+      ],
+      warnings,
+    };
+  }
+  return {
+    lines: [`  Adresse (${draft.transport}) : ${safe(draft.url)}`],
+    warnings: [
+      "Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte.",
+      "L'annotation « lecture seule » des outils est déclarée par le serveur lui-même : le bridge ne peut pas la vérifier.",
+    ],
+  };
+}
+
+/**
+ * Accord local d'un AJOUT (`connector.add`) : origine, nom, ce qui sera lancé ou contacté, et ce que
+ * l'utilisateur peut saisir en plus, masqué (variables d'environnement pour une commande, en-tête pour
+ * un serveur distant). Rien n'est écrit dans la configuration de Claude Code sans « oui ».
+ */
+export function describeAddConnector(input: AddConnectorPromptInput): LinkPrompt {
+  const { lines, warnings } = describeDraft(input);
+  const { draft } = input;
+  return {
+    title: cap(
+      `Demande d'ajout du connecteur « ${safe(draft.name)} » à Claude Code`,
+      MAX_PROMPT_TITLE,
+    ),
+    lines: [
+      `  Origine : ${safe(input.origin)}`,
+      `  Connecteur : ${safe(draft.name)}`,
+      "  Destination : configuration Claude Code de l'utilisateur (portée utilisateur)",
+      ...lines,
+    ]
+      .slice(0, MAX_PROMPT_LINES)
+      .map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: warnings
+      .slice(0, MAX_PROMPT_WARNINGS)
+      .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
+    collects: draft.transport === "stdio" ? "environment" : "access_key",
+    question: cap(
+      "Ajouter ce connecteur à Claude Code ? (oui/non, non par défaut) : ",
+      MAX_PROMPT_QUESTION,
+    ),
+  };
+}
+
+export interface RemoveConnectorPromptInput {
+  origin: string;
+  /** Nom du connecteur dans la configuration de l'utilisateur : texte non fiable, neutralisé. */
+  name: string;
+  transport: "stdio" | "http" | "sse" | "claudeai";
+}
+
+/** Accord local d'un RETRAIT (`connector.remove`) : rien n'est saisi, la réponse par défaut est non. */
+export function describeRemoveConnector(input: RemoveConnectorPromptInput): LinkPrompt {
+  return {
+    title: cap(
+      `Demande de retrait du connecteur « ${safe(input.name)} » de Claude Code`,
+      MAX_PROMPT_TITLE,
+    ),
+    lines: [
+      `  Origine : ${safe(input.origin)}`,
+      `  Connecteur : ${safe(input.name)} (${input.transport})`,
+      "  Portée : utilisateur (configuration Claude Code)",
+    ].map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: [
+      cap(
+        "Le connecteur sera retiré de Claude Code : il ne sera plus disponible dans Claude Code ni pour les agents d'Open Space.",
+        MAX_PROMPT_WARNING,
+      ),
+    ],
+    collects: "none",
+    question: cap(
+      "Retirer ce connecteur de Claude Code ? (oui/non, non par défaut) : ",
+      MAX_PROMPT_QUESTION,
+    ),
+  };
+}

@@ -2,7 +2,6 @@ import type {
   DiscoveryRefusal,
   DiscoverySourceState,
   ToolDiscoverySource,
-  ToolTransport,
 } from "@open-space/shared/domain";
 import type { CandidateRef } from "./candidate";
 import type { DiscoveryOrigin } from "./merge";
@@ -11,28 +10,17 @@ import type { DiscoveryOrigin } from "./merge";
 export interface DiscoverySourceStatus {
   source: ToolDiscoverySource;
   state: DiscoverySourceState;
-  /** Nom du projet d'un `.mcp.json` en échec ; jamais son chemin. */
-  project?: string;
 }
 
-/** Entrée proposée à l'import : aucun secret, aucun chemin de l'ordinateur. */
+/** Entrée proposée à l'import : aucun chemin de l'ordinateur. */
 export type DiscoveredEntry = {
   entryId: string;
   origins: DiscoveryOrigin[];
-  secretCount: number;
-  /** Secrets que le bridge rangerait à la demande (littéraux seulement, voir `storableSecretCount`). */
-  storableSecretCount: number;
   plugin?: string;
   pluginVersion?: string;
 } & (
   | { importable: true; tool: CandidateRef & { id: string } }
-  | {
-      importable: false;
-      refusal: DiscoveryRefusal;
-      kind: "connector" | "plugin";
-      name: string;
-      transport?: ToolTransport;
-    }
+  | { importable: false; refusal: DiscoveryRefusal; kind: "plugin"; name: string }
 );
 
 /** Résultat de `tools.discover` (le DTO `tools.discovered` en est la forme de transport). */

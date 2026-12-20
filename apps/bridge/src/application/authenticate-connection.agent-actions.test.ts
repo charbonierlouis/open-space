@@ -1,4 +1,4 @@
-import { AGENT_ACTIONS_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { PairingDesk } from "../domain/connection/pairing-desk";
 import type { DomainEvent } from "../domain/events";
@@ -42,7 +42,7 @@ function setup() {
 }
 
 describe("AuthenticateConnection — rejeu des actions d'organisation (#212)", () => {
-  it("une connexion v23 reçoit l'action en attente, après les permission.request", async () => {
+  it("une connexion authentifiée reçoit l'action en attente, après les permission.request", async () => {
     const { callbacks, authenticate } = setup();
     void callbacks.askPermission(
       { tool: "Bash", input: { command: "ls" }, toolUseId: "u1" },
@@ -51,24 +51,12 @@ describe("AuthenticateConnection — rejeu des actions d'organisation (#212)", (
     void callbacks.organisation!.createTask({ title: "Doc" });
     const connection = new Connection();
     authenticate.execute(
-      { kind: "hello", protocolVersion: AGENT_ACTIONS_PROTOCOL_VERSION, token: "tok" },
+      { kind: "hello", protocolVersion: PROTOCOL_VERSION, token: "tok" },
       "tok",
       connection,
     );
     const log = connection.log;
     expect(log.indexOf("AgentActionRequested")).toBeGreaterThan(log.indexOf("PermissionRequested"));
     expect(connection.ofKind("AgentActionRequested")).toHaveLength(1);
-  });
-
-  it("une connexion négociée en dessous de la v23 ne reçoit rien", () => {
-    const { callbacks, authenticate } = setup();
-    void callbacks.organisation!.createTask({ title: "Doc" });
-    const connection = new Connection();
-    authenticate.execute(
-      { kind: "hello", protocolVersion: AGENT_ACTIONS_PROTOCOL_VERSION - 1, token: "tok" },
-      "tok",
-      connection,
-    );
-    expect(connection.ofKind("AgentActionRequested")).toHaveLength(0);
   });
 });

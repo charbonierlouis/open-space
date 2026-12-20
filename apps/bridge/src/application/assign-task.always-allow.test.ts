@@ -1,8 +1,5 @@
-import type { ConnectorLevels } from "@open-space/shared/domain";
 import { describe, expect, it, vi } from "vitest";
-import type { ToolRef } from "../domain/tools/tool-ref";
 import { assignCommand, createHarness } from "../testing/session-harness";
-import { remoteRef } from "../testing/tool-harness";
 
 const signal = () => new AbortController().signal;
 const ask = (tool: string, input: Record<string, unknown> = {}) => ({
@@ -11,29 +8,23 @@ const ask = (tool: string, input: Record<string, unknown> = {}) => ({
   toolUseId: "u1",
 });
 
-function started(opts: {
-  connectorLevels?: ConnectorLevels;
-  requestableTools?: string[];
-  allowedTools?: string[];
-}) {
+function started(opts: { requestableTools?: string[]; allowedTools?: string[] }) {
   const h = createHarness();
-  const ref: ToolRef = remoteRef();
-  const inspection = h.tools.core.inspector.inspect(ref);
-  if (inspection.outcome !== "ready") throw new Error("attendu : ready");
-  h.tools.registry.approve(ref.id, inspection.fingerprint);
   h.core.assignTask.execute(
     assignCommand({
-      tools: [ref],
       spec: {
         toolApproval: "ask_always",
         allowedTools: opts.allowedTools ?? ["Read"],
-        ...(opts.connectorLevels ? { connectorLevels: opts.connectorLevels } : {}),
         ...(opts.requestableTools ? { requestableTools: opts.requestableTools } : {}),
       },
     }),
   );
   const { callbacks } = h.launcher.launches[0]!;
-  callbacks.reportMcpServers([{ name: "slack", status: "connected", readOnlyTools: [] }]);
+  callbacks.reportMcpServers([
+    { name: "slack", status: "connected", source: "user", readOnlyTools: [] },
+    { name: "claude.ai Figma", status: "connected", source: "claudeai", readOnlyTools: [] },
+    { name: "compta", status: "connected", source: "project", readOnlyTools: [] },
+  ]);
   let n = 0;
   /** Demande l'outil, puis répond « Toujours autoriser » à cette demande. */
   const alwaysAllow = async (tool: string, input: Record<string, unknown> = {}) => {
@@ -47,8 +38,8 @@ function started(opts: {
 }
 
 describe("AssignTask : « Toujours autoriser » pendant la session (#207)", () => {
-  it("connecteur sur ask : l'appel suivant du connecteur passe sans demande", async () => {
-    const s = started({ connectorLevels: { slack: "ask" } });
+  it("connecteur : l'appel suivant du même serveur passe sans demande, pour la session", async () => {
+    const s = started({});
     await s.alwaysAllow("mcp__slack__post");
     const before = s.requestedCount();
     expect(await s.callbacks.guard({ tool: "mcp__slack__other", input: {} })).toEqual({
@@ -60,14 +51,13 @@ describe("AssignTask : « Toujours autoriser » pendant la session (#207)", () =
     expect(s.requestedCount()).toBe(before);
   });
 
-  it("sans niveaux d'origine : le connecteur passe en auto, les autres suivent la règle par défaut", async () => {
+  it("connecteur claude.ai : le serveur s'ouvre sous son nom normalisé, les autres restent demandés", async () => {
     const s = started({});
-    await s.alwaysAllow("mcp__slack__post");
-    expect(await s.callbacks.guard({ tool: "mcp__slack__post", input: {} })).toEqual({
+    await s.alwaysAllow("mcp__claude_ai_Figma__whoami");
+    expect(await s.callbacks.guard({ tool: "mcp__claude_ai_Figma__create", input: {} })).toEqual({
       decision: "none",
     });
-    // Un serveur non relié reste demandé.
-    expect(await s.callbacks.guard({ tool: "mcp__pirate__x", input: {} })).toEqual({
+    expect(await s.callbacks.guard({ tool: "mcp__slack__post", input: {} })).toEqual({
       decision: "ask",
     });
   });
@@ -106,11 +96,21 @@ describe("AssignTask : « Toujours autoriser » pendant la session (#207)", () =
     ).toEqual({ decision: "ask" });
   });
 
-  it("connecteur non relié : reste demandé", async () => {
-    const s = started({ connectorLevels: { pirate: "ask" } });
-    await s.alwaysAllow("mcp__pirate__x");
-    expect(await s.callbacks.guard({ tool: "mcp__pirate__x", input: {} })).toEqual({
-      decision: "ask",
+  it("serveur inconnu ou d'une source non admise : jamais ouvert", async () => {
+    const s = started({});
+    // Jamais vu par la session : refusé net, il n'y a rien à ouvrir (fermé par défaut).
+    expect(await s.callbacks.guard({ tool: "mcp__pirate__x", input: {} })).toMatchObject({
+      decision: "deny",
+    });
+    expect(await s.callbacks.askPermission(ask("mcp__pirate__x"), signal())).toMatchObject({
+      behavior: "deny",
+    });
+    // Source `project` : refusé net, sans même une demande à ouvrir.
+    expect(await s.callbacks.guard({ tool: "mcp__compta__x", input: {} })).toMatchObject({
+      decision: "deny",
+    });
+    expect(await s.callbacks.askPermission(ask("mcp__compta__x"), signal())).toMatchObject({
+      behavior: "deny",
     });
   });
 

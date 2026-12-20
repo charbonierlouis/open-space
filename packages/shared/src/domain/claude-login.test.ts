@@ -5,17 +5,15 @@ import {
   CLAUDE_LOGIN_FAILURE_REASONS,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TASK_FAILURE_REASONS,
 } from "./index";
 
 describe("version du protocole (#216)", () => {
-  it("v25 : ajout pur, négocié ; la plage reste ouverte aux pairs v12", () => {
-    expect(PROTOCOL_VERSION).toBe(25);
+  it("v25 : connexion à Claude, négociée (minimum relevé ensuite par #290)", () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(25);
     expect(CLAUDE_LOGIN_PROTOCOL_VERSION).toBe(25);
     expect(CLAUDE_LOGIN_PROTOCOL_VERSION).toBeGreaterThan(CLAUDE_USAGE_PROTOCOL_VERSION);
-    expect(MIN_PROTOCOL_VERSION).toBe(12);
   });
 });
 

@@ -31,18 +31,8 @@ function call(path: string, method = "GET", body?: unknown) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
-const docs = {
-  kind: "connector",
-  name: "Documentation",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
-};
-const github = {
-  kind: "connector",
-  name: "GitHub",
-  transport: "stdio",
-  command: "npx -y @modelcontextprotocol/server-github",
-};
+const docs = { kind: "plugin", name: "Documentation", path: "plugins/docs" };
+const github = { kind: "plugin", name: "GitHub", path: "plugins/github" };
 const browser = { kind: "browser", name: "Navigateur" };
 
 function setup() {
@@ -151,6 +141,28 @@ describe("GET et POST /api/company/tools", () => {
     ]);
   });
 
+  it("422 : un connecteur ne se crée plus ici (#290, ils viennent de Claude Code)", async () => {
+    const s = setup();
+    const response = await s.addTool({
+      kind: "connector",
+      name: "Docs",
+      transport: "http",
+      url: "https://docs.example.com/mcp",
+    });
+    expect([400, 422]).toContain(response.status);
+    expect(await s.listTools()).toEqual([]);
+  });
+
+  it.each([
+    { url: "https://docs.example.com/mcp" },
+    { transport: "http" },
+    { command: "server --token=abc" },
+  ])("400 : un outil n'a plus ni adresse, ni transport, ni commande (#290) : %j", async (extra) => {
+    const s = setup();
+    expect((await s.addTool({ ...docs, ...extra })).status).toBe(400);
+    expect(await s.listTools()).toEqual([]);
+  });
+
   it("409 tool_exists pour un identifiant déjà pris", async () => {
     const s = setup();
     await s.addTool(docs);
@@ -160,10 +172,6 @@ describe("GET et POST /api/company/tools", () => {
   });
 
   it.each([
-    [{ ...docs, url: "https://user:pass@docs.example.com/mcp" }, "url"],
-    [{ ...docs, url: "https://docs.example.com/mcp?token=abc" }, "url"],
-    [{ ...docs, url: "http://docs.example.com/mcp" }, "url"],
-    [{ ...github, command: "server --token=abc" }, "command"],
     [{ ...docs, name: "" }, "name"],
     [{ ...docs, id: "Pas Un Slug" }, "id"],
   ])("422 avec le champ fautif : %j", async (body, field) => {

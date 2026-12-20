@@ -1,5 +1,5 @@
-import { CONNECTOR_NEVER_MESSAGE } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
+import { MCP_SERVER_REFUSED_MESSAGE } from "../connectors/session-mcp-servers";
 import { decideToolUse, type ToolGuardFacts, type ToolPolicy } from "./tool-guard";
 
 const safe: ToolGuardFacts = { confinementDenial: null, writesAutoExecutedFile: false };
@@ -8,7 +8,7 @@ const readOnly: ToolGuardFacts = { ...safe, annotatedReadOnly: true };
 const policy = (over: Partial<ToolPolicy> = {}): ToolPolicy => ({
   allowedTools: [],
   toolApproval: "ask_always",
-  connectorIds: ["atlassian", "slack"],
+  connectorServers: ["figma", "claude_ai_Figma"],
   ...over,
 });
 
@@ -30,9 +30,6 @@ describe("decideToolUse : outils de fonctionnement (#207)", () => {
     expect(decideToolUse(policy({ allowedTools: ["Skill"] }), "Skill", safe)).toEqual({
       decision: "ask",
     });
-    expect(decideToolUse(policy({ requestableTools: [] }), "Skill", safe)).toEqual({
-      decision: "ask",
-    });
   });
 
   it("le confinement reste prioritaire", () => {
@@ -42,82 +39,103 @@ describe("decideToolUse : outils de fonctionnement (#207)", () => {
     );
   });
 
-  it("ReadMcpResourceTool est refusé si le serveur visé est un connecteur sur « Jamais »", () => {
-    const p = policy({ connectorLevels: { atlassian: "never" } });
-    expect(
-      decideToolUse(p, "ReadMcpResourceTool", safe, { server: "atlassian", uri: "x" }),
-    ).toEqual({ decision: "deny", reason: CONNECTOR_NEVER_MESSAGE });
-    expect(decideToolUse(p, "ReadMcpResourceTool", safe, { server: "slack", uri: "x" })).toEqual({
+  it("ReadMcpResourceTool visant un serveur refusé est refusé ; un connecteur est lu", () => {
+    const p = policy({ refusedServers: ["compta"] });
+    expect(decideToolUse(p, "ReadMcpResourceTool", safe, { server: "compta", uri: "x" })).toEqual({
+      decision: "deny",
+      reason: MCP_SERVER_REFUSED_MESSAGE,
+    });
+    expect(decideToolUse(p, "ReadMcpResourceTool", safe, { server: "figma", uri: "x" })).toEqual({
       decision: "none",
     });
     expect(decideToolUse(p, "ReadMcpResourceTool", safe, "pas un objet")).toEqual({
       decision: "none",
     });
   });
+
+  it("ReadMcpResourceTool : le nom brut du serveur est normalisé avant comparaison", () => {
+    const p = policy({ refusedServers: ["claude_ai_Pirate"] });
+    expect(
+      decideToolUse(p, "ReadMcpResourceTool", safe, { server: "claude.ai Pirate", uri: "x" }),
+    ).toEqual({ decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE });
+  });
 });
 
-describe("decideToolUse : niveau par connecteur (#207)", () => {
-  it("auto : sans demande, même non annoté, même en ask_always (Web = Demander)", () => {
-    const p = policy({ connectorLevels: { atlassian: "auto" } });
-    expect(decideToolUse(p, "mcp__atlassian__getJiraIssue", safe)).toEqual({ decision: "none" });
+describe("decideToolUse : outils d'un connecteur Claude Code (#290, D2)", () => {
+  it("sans règle : demandé, quel que soit le connecteur (tout pour tous, jamais de niveau)", () => {
+    expect(decideToolUse(policy(), "mcp__figma__get_file", safe)).toEqual({ decision: "ask" });
+    expect(decideToolUse(policy(), "mcp__claude_ai_Figma__get_file", safe)).toEqual({
+      decision: "ask",
+    });
   });
 
-  it("never : refus définitif avec la raison, même annoté ou dans allowedTools", () => {
+  it("annoté lecture seule + auto_read_only : sans demande", () => {
+    const p = policy({ toolApproval: "auto_read_only" });
+    expect(decideToolUse(p, "mcp__figma__get_file", readOnly)).toEqual({ decision: "none" });
+  });
+
+  it("annoté lecture seule mais ask_always : demandé (l'annotation est déclarée par le serveur)", () => {
+    expect(decideToolUse(policy(), "mcp__figma__get_file", readOnly)).toEqual({ decision: "ask" });
+  });
+
+  it("auto_read_only mais non annoté : demandé", () => {
+    const p = policy({ toolApproval: "auto_read_only" });
+    expect(decideToolUse(p, "mcp__figma__delete", safe)).toEqual({ decision: "ask" });
+  });
+
+  it("serveur ouvert pour la session (« Toujours autoriser ») : sans demande, même ask_always", () => {
+    const p = policy({ openServers: ["figma"] });
+    expect(decideToolUse(p, "mcp__figma__delete", safe)).toEqual({ decision: "none" });
+    expect(decideToolUse(p, "mcp__claude_ai_Figma__x", safe)).toEqual({ decision: "ask" });
+  });
+
+  it("dans allowedTools : sans demande (règle ordinaire)", () => {
+    const p = policy({ allowedTools: ["mcp__figma__get_file"] });
+    expect(decideToolUse(p, "mcp__figma__get_file", safe)).toEqual({ decision: "none" });
+  });
+
+  it("serveur pas encore rapporté par la session : jamais sans demande, même annoté", () => {
+    const p = policy({ toolApproval: "auto_read_only", openServers: ["fantome"] });
+    expect(decideToolUse(p, "mcp__fantome__x", readOnly)).toEqual({ decision: "ask" });
+    expect(decideToolUse(p, "mcp__inconnu__x", readOnly)).toEqual({ decision: "ask" });
+  });
+
+  it("serveur d'une source non admise : refus définitif, même dans allowedTools ou ouvert", () => {
     const p = policy({
-      connectorLevels: { atlassian: "never" },
-      allowedTools: ["mcp__atlassian__getJiraIssue"],
+      refusedServers: ["projet"],
+      allowedTools: ["mcp__projet__lire"],
+      openServers: ["projet"],
+      connectorServers: ["projet"],
     });
-    expect(decideToolUse(p, "mcp__atlassian__getJiraIssue", readOnly)).toEqual({
+    expect(decideToolUse(p, "mcp__projet__lire", readOnly)).toEqual({
       decision: "deny",
-      reason: CONNECTOR_NEVER_MESSAGE,
+      reason: MCP_SERVER_REFUSED_MESSAGE,
     });
   });
 
-  it("ask : toujours demandé, même annoté lecture seule, même en auto_read_only", () => {
-    const p = policy({ connectorLevels: { atlassian: "ask" }, toolApproval: "auto_read_only" });
-    expect(decideToolUse(p, "mcp__atlassian__getJiraIssue", readOnly)).toEqual({
-      decision: "ask",
+  it("le refus d'un serveur passe avant les outils internes de même nom (imposteur)", () => {
+    const p = policy({ refusedServers: ["open_space_browser"], browser: true });
+    expect(decideToolUse(p, "mcp__open_space_browser__navigate", safe)).toEqual({
+      decision: "deny",
+      reason: MCP_SERVER_REFUSED_MESSAGE,
     });
   });
 
-  it("connecteur sans réglage (champ présent) : annoté lecture seule auto, sinon demandé", () => {
-    const p = policy({ connectorLevels: { slack: "auto" } });
-    expect(decideToolUse(p, "mcp__atlassian__search", readOnly)).toEqual({ decision: "none" });
-    expect(decideToolUse(p, "mcp__atlassian__create", safe)).toEqual({ decision: "ask" });
-  });
-
-  it("champ absent : ancienne règle (allowedTools / politique), annotation sans effet dans la garde", () => {
-    expect(decideToolUse(policy(), "mcp__atlassian__search", readOnly)).toEqual({
-      decision: "ask",
-    });
-    expect(
-      decideToolUse(
-        policy({ allowedTools: ["mcp__atlassian__search"] }),
-        "mcp__atlassian__search",
-        safe,
-      ),
-    ).toEqual({ decision: "none" });
-  });
-
-  it("un serveur non relié (ou interne) n'est jamais un connecteur", () => {
-    const p = policy({
-      connectorLevels: { open_space: "auto", "open-space": "auto", ghost: "auto" },
-    });
-    expect(decideToolUse(p, "mcp__ghost__x", safe)).toEqual({ decision: "ask" });
+  it("un serveur interne n'est jamais un connecteur", () => {
+    const p = policy({ connectorServers: ["open_space"], openServers: ["open_space"] });
     expect(decideToolUse(p, "mcp__open_space__x", safe)).toEqual({ decision: "ask" });
   });
 
-  it("un niveau hérité du prototype (constructor) n'est pas lu", () => {
-    const p = policy({ connectorIds: ["constructor"], connectorLevels: {} });
-    expect(decideToolUse(p, "mcp__constructor__x", safe)).toEqual({ decision: "ask" });
+  it("un nom hérité du prototype n'est pas lu", () => {
+    expect(decideToolUse(policy({ connectorServers: [] }), "mcp__constructor__x", safe)).toEqual({
+      decision: "ask",
+    });
   });
 
   it("le confinement, l'outil interdit et le fichier auto-exécuté passent avant", () => {
-    const p = policy({ connectorLevels: { atlassian: "auto" }, requestableTools: [] });
+    const p = policy({ openServers: ["figma"], requestableTools: [] });
     expect(decideToolUse(p, "Bash", safe)).toMatchObject({ decision: "deny", cause: "forbidden" });
-    expect(
-      decideToolUse(p, "mcp__atlassian__x", { ...safe, writesAutoExecutedFile: true }),
-    ).toEqual({
+    expect(decideToolUse(p, "mcp__figma__x", { ...safe, writesAutoExecutedFile: true })).toEqual({
       decision: "ask",
     });
   });

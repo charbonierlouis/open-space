@@ -41,20 +41,9 @@ async function main() {
   let rows = 0;
   if (request.collects === "access_key") {
     $("access-key").hidden = false;
-    if (request.storedCredential) {
-      $("key-label").textContent =
-        "Clé d'accès (saisie masquée, vide : garder la clé rangée, - : la supprimer)";
-    }
-  }
-  if (request.collects === "oauth_client") {
-    $("oauth-client").hidden = false;
   }
   if (request.collects === "environment") {
     $("environment").hidden = false;
-    if (request.storedCredential) {
-      $("environment-label").textContent =
-        "Variables d'environnement secrètes (valeurs masquées, vides : garder la clé rangée, nom « - » seul : la supprimer).";
-    }
     addVariableRow();
     rows = 1;
     $("add").addEventListener("click", () => {
@@ -94,8 +83,6 @@ async function main() {
     let input = {};
     if (request.collects === "access_key") {
       input = { header: $("header").value, key: $("key").value };
-    } else if (request.collects === "oauth_client") {
-      input = { clientId: $("client-id").value, clientSecret: $("client-secret").value };
     } else if (request.collects === "environment") {
       input = {
         variables: [...$("variables").children].map((row) => [

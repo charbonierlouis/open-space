@@ -19,7 +19,6 @@ describe("pluginCandidateOf — plugin installé dans Claude Code", () => {
       ref: { kind: "plugin", name: "acme-tools", path: "acme-market/acme-tools/1.2.0" },
       plugin: "acme-tools@acme-market",
       pluginVersion: "1.2.0",
-      secretCount: 0,
       key: "plugin|acme-market/acme-tools/1.2.0",
     });
     expect(JSON.stringify(candidate)).not.toContain("/home/alice");

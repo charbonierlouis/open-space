@@ -24,8 +24,6 @@ describe("garde — outils d'organisation (#212)", () => {
       toolApproval: "ask_always",
       allowedTools: [],
       requestableTools: [],
-      connectorIds: ["github"],
-      connectorLevels: { github: "never" },
       skills: ["revue"],
       skillLevels: { revue: "never" },
     });

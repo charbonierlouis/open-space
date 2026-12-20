@@ -1,10 +1,4 @@
-import type {
-  ConnectorLevels,
-  Id,
-  SkillLevels,
-  StepKind,
-  ToolApprovalPolicy,
-} from "@open-space/shared/domain";
+import type { Id, SkillLevels, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
@@ -135,8 +129,6 @@ export interface TaskAssignment {
     readonly allowedTools: string[];
     /** Outils à demander (#69), absents pour un agent d'avant #69 ; le lien ne les envoie qu'à un bridge v18+. */
     readonly requestableTools?: string[];
-    /** Niveaux par connecteur (#207) ; le lien ne les envoie qu'à un bridge v21+. */
-    readonly connectorLevels?: ConnectorLevels;
     /** Niveaux par skill (#209) ; le lien ne les envoie qu'à un bridge v22+. */
     readonly skillLevels?: SkillLevels;
     readonly toolApproval: ToolApprovalPolicy;
@@ -179,10 +171,7 @@ export function toTaskAssignment(
       ...(agent.requestableTools !== undefined && {
         requestableTools: [...agent.requestableTools],
       }),
-      // Toujours présent (#207) : `{}` pour un agent sans réglage, afin que le bridge applique la
-      // nouvelle règle (lecture seule sans demande) et non l'ancienne ; le lien l'écarte vers un bridge v20.
-      connectorLevels: { ...agent.connectorLevels },
-      // Toujours présent (#209), comme les niveaux par connecteur ; le lien l'écarte vers un bridge v21.
+      // Toujours présent (#209) ; le lien l'écarte vers un bridge v21. Plus de niveaux par connecteur (#290).
       skillLevels: { ...agent.skillLevels },
       toolApproval: agent.toolApproval,
       model: agent.model,

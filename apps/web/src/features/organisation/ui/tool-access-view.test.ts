@@ -340,8 +340,8 @@ describe("effectiveToolsView : outils effectifs de l'agent et niveau qui les lim
       agent: agentFixture({ id: "a", name: "Léa", officeId: null }),
     });
     expect(view.rows.map((row) => [row.initial, row.kindLabel])).toEqual([
-      ["G", "Connecteur"],
-      ["N", "Connecteur"],
+      ["G", "Plugin"],
+      ["N", "Plugin"],
       ["S", "Plugin"],
       ["N", "Navigateur"],
     ]);

@@ -109,16 +109,13 @@ const PROMPT = {
 const SECRET = "SUPER-SECRET-VALUE-123";
 
 describe("accord local : messages de l'hôte (#156)", () => {
-  it("accepte l'indication « clé déjà rangée » de la demande (#148)", () => {
+  it("refuse l'indication « clé déjà rangée » (#290 : plus de coffre)", () => {
     const message = {
       type: "consent-request",
       requestId: 1,
       prompt: { ...PROMPT, storedCredential: true },
     };
-    expect(parseHostMessage(message)).toMatchObject({
-      type: "consent-request",
-      prompt: { storedCredential: true },
-    });
+    expect(parseHostMessage(message)).toBeNull();
   });
 
   it.each([
@@ -198,7 +195,6 @@ describe("accord local : réponses de la coque (#156)", () => {
   it.each([
     [response({ approved: false })],
     [response({ approved: true })],
-    [response({ approved: true, clearCredential: true })],
     [
       response({
         approved: true,
@@ -354,46 +350,22 @@ describe("agents au travail (#81)", () => {
   });
 });
 
-describe("accord local : client OAuth préenregistré (#286)", () => {
-  const request = (collects: string) => ({
-    type: "consent-request",
-    requestId: 1,
-    prompt: { ...PROMPT, collects },
-  });
+describe("accord local : plus de client OAuth ni d'effacement de clé (#290)", () => {
   const response = (decision: unknown) => ({ type: "consent-response", requestId: 3, decision });
 
-  it("accepte une demande qui collecte un client OAuth", () => {
-    expect(parseHostMessage(request("oauth_client"))).toEqual(request("oauth_client"));
+  it("refuse une demande qui collecte un client OAuth", () => {
+    const request = {
+      type: "consent-request",
+      requestId: 1,
+      prompt: { ...PROMPT, collects: "oauth_client" },
+    };
+    expect(parseHostMessage(request)).toBeNull();
   });
 
   it.each([
     [{ approved: true, oauthClient: { clientId: "mon-client" } }],
-    [{ approved: true, oauthClient: { clientId: "mon-client", clientSecret: SECRET } }],
-  ])("accepte la réponse %j", (decision) => {
-    expect(parseShellToHostMessage(response(decision))).toEqual(response(decision));
-  });
-
-  it.each([
-    ["un identifiant client vide", { approved: true, oauthClient: { clientId: "" } }],
-    [
-      "un identifiant client avec un retour à la ligne",
-      { approved: true, oauthClient: { clientId: "a\nb" } },
-    ],
-    [
-      "un identifiant client démesuré",
-      { approved: true, oauthClient: { clientId: "a".repeat(1_025) } },
-    ],
-    [
-      "un secret démesuré",
-      { approved: true, oauthClient: { clientId: "a", clientSecret: "s".repeat(20_000) } },
-    ],
-    [
-      "un champ en trop dans le client",
-      { approved: true, oauthClient: { clientId: "a", extra: 1 } },
-    ],
-    ["un refus qui porte un client", { approved: false, oauthClient: { clientId: "a" } }],
-    ["un client non objet", { approved: true, oauthClient: "a" }],
-  ])("refuse %s", (_name, decision) => {
+    [{ approved: true, clearCredential: true }],
+  ])("refuse la réponse %j", (decision) => {
     expect(parseShellToHostMessage(response(decision))).toBeNull();
   });
 });

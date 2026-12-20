@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { PluginInstall } from "../../domain/tools/discovery/server-declaration";
-import { isRecord } from "./parse-servers";
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Chemin absolu (POSIX ou Windows) : un chemin relatif ne désigne rien de sûr. */
 const isAbsolutePath = (value: string): boolean =>

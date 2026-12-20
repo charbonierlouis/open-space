@@ -26,15 +26,10 @@ export async function alwaysAllowAndAnswer(args: {
   alwaysAllow: (agentId: string, tool: string, skill?: string) => Promise<AlwaysAllowResult>;
   /** Répond `allow` (avec « toujours ») à la demande ; `false` : la réponse n'a pas pu partir. */
   answer: () => boolean;
-  /**
-   * Le bridge relève le droit pour la session en cours (version négociée ≥ 21). Sinon, un connecteur
-   * n'est pris en compte qu'après la mise à jour de l'application : l'annonce le dit.
-   */
-  sessionRaised: boolean;
   /** La demande est-elle toujours en attente ? Relu après l'enregistrement (la file a pu changer). */
   stillPending: () => boolean;
 }): Promise<AlwaysAllowOutcome> {
-  const { offer, agentId, tool, alwaysAllow, answer, sessionRaised, stillPending } = args;
+  const { offer, agentId, tool, alwaysAllow, answer, stillPending } = args;
   const saved =
     offer.kind === "skill"
       ? await alwaysAllow(agentId, tool, offer.skill)
@@ -46,10 +41,7 @@ export async function alwaysAllowAndAnswer(args: {
       announcement: `« Toujours autoriser » n'a pas été enregistré : ${reason} La demande reste ouverte.`,
     };
   }
-  const announced =
-    offer.kind === "connector" && !sessionRaised
-      ? `${offer.announcement} (pris en compte après la mise à jour de l'application)`
-      : offer.announcement;
+  const announced = offer.announcement;
   if (!stillPending()) {
     return { status: "gone", announcement: `${announced}, mais la demande n'attendait plus.` };
   }

@@ -259,7 +259,7 @@ export class DrizzleCompanyToolRepository implements CompanyToolRepository {
       .select()
       .from(companyTools)
       .where(and(eq(companyTools.companyId, this.companyId), eq(companyTools.id, id)));
-    return row ? toTool(row) : null;
+    return row ? toTool(row) : null; // une ligne de connecteur héritée (#290) est ignorée
   }
 
   async list(): Promise<ToolRef[]> {
@@ -268,7 +268,7 @@ export class DrizzleCompanyToolRepository implements CompanyToolRepository {
       .from(companyTools)
       .where(eq(companyTools.companyId, this.companyId))
       .orderBy(asc(companyTools.id));
-    return rows.map(toTool);
+    return rows.flatMap((row) => toTool(row) ?? []);
   }
 
   async save(tool: ToolRef): Promise<void> {

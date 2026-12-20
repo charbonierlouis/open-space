@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { toolPolicyForLevels } from "../domain/tool-policy";
 import { AlwaysAllowTool } from "./always-allow-tool";
@@ -11,10 +11,6 @@ async function setup(agent = agentFixture({ ...asking })) {
   await world.put({
     offices: [officeFixture()],
     agents: [agent],
-    tools: [
-      toolFixture({ id: "atlassian" }),
-      toolFixture({ id: "plug", kind: "plugin", path: "/p" }),
-    ],
   });
   return {
     world,
@@ -36,14 +32,26 @@ describe("AlwaysAllowTool", () => {
     expect(stored?.updatedAt).toBe(1010);
   });
 
-  it("passe un connecteur de l'entreprise en Automatique", async () => {
+  it("connecteur Claude Code : rend le droit pour la tâche, sans écrire la fiche de l'agent (#290)", async () => {
     const { world, run } = await setup();
+    const before = world.uow.snapshot().agents[0];
+    world.clock.advance(10);
     const result = await run("mcp__atlassian__getJiraIssue");
     expect(result).toMatchObject({
       ok: true,
-      value: { grant: { kind: "connector", connectorId: "atlassian", level: "auto" } },
+      value: { grant: { kind: "connector", server: "atlassian", level: "auto" } },
     });
-    expect(world.uow.snapshot().agents[0]?.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(world.uow.snapshot().agents[0]).toEqual(before);
+  });
+
+  it("n'exige aucun outil d'entreprise pour un serveur de Claude Code (claude.ai compris)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()], agents: [agentFixture({ ...asking })] });
+    const result = await new AlwaysAllowTool(world.uow, world.clock).execute(
+      "agent-1",
+      "mcp__claude_ai_Figma__get_design",
+    );
+    expect(result).toMatchObject({ ok: true, value: { grant: { server: "claude_ai_Figma" } } });
   });
 
   it("not_found pour un agent inconnu", async () => {
@@ -56,16 +64,12 @@ describe("AlwaysAllowTool", () => {
     });
   });
 
-  it("refuse un serveur qui n'est pas un connecteur de l'entreprise (inconnu, plugin), sans rien écrire", async () => {
+  it("refuse un serveur interne d'Open Space, sans rien écrire", async () => {
     const { world, run } = await setup();
     const before = world.uow.snapshot().agents[0];
-    expect(await run("mcp__fantome__x")).toMatchObject({
+    expect(await run("mcp__open_space_browser__navigate")).toMatchObject({
       ok: false,
-      error: { code: "invalid", field: "tool" },
-    });
-    expect(await run("mcp__plug__x")).toMatchObject({
-      ok: false,
-      error: { code: "invalid", field: "tool" },
+      error: { code: "invalid" },
     });
     expect(world.uow.snapshot().agents[0]).toEqual(before);
   });

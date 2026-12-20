@@ -8,99 +8,49 @@ import {
 } from "./tool-import";
 import type { ToolRef } from "./tool";
 
-const http = (url: string, id = "github"): ToolRef => ({
+// Import des PLUGINS installés dans Claude Code (#148, réduit aux plugins par #290) : les connecteurs
+// MCP viennent de Claude Code lui-même (`connectors.listed`) et ne s'importent plus.
+
+const plugin = (path: string, id = "outils"): ToolRef => ({
   id,
-  kind: "connector",
+  kind: "plugin",
   name: id,
-  transport: "http",
-  url,
+  path,
 });
 
 const entry = (over: Partial<ImportEntry> & { tool?: ToolRef } = {}): ImportEntry =>
   ({
     entryId: "e1",
-    origins: [{ source: "claude_desktop" }],
-    secretCount: 0,
-    storableSecretCount: 0,
+    origins: [{ source: "claude_code_plugins" }],
     importable: true,
-    tool: http("https://api.example.com/mcp"),
+    tool: plugin("outils/1.0"),
     ...over,
   }) as ImportEntry;
 
 describe("toolDuplicateKey : clé de doublon (#148)", () => {
-  it("normalise l'URL comme new URL(x).href", () => {
-    expect(toolDuplicateKey(http("https://API.Example.com"))).toBe(
-      toolDuplicateKey(http("https://api.example.com/")),
-    );
-    expect(toolDuplicateKey(http("https://api.example.com:443/mcp"))).toBe(
-      toolDuplicateKey(http("https://api.example.com/mcp")),
+  it("utilise le chemin d'un plugin, sans tenir compte du nom ni des blancs en bordure", () => {
+    expect(toolDuplicateKey(plugin("outils/1.0"))).toBe(
+      toolDuplicateKey({ ...plugin(" outils/1.0 "), name: "autre", id: "autre" }),
     );
   });
 
-  it("ignore le fragment, même vide : https://x/# est https://x/", () => {
-    expect(toolDuplicateKey(http("https://x/#"))).toBe(toolDuplicateKey(http("https://x/")));
-    expect(toolDuplicateKey(http("https://x/mcp#jeton"))).toBe(
-      toolDuplicateKey(http("https://x/mcp")),
-    );
-  });
-
-  it("un outil existant https://x/# est un doublon de l'entrée https://x/", () => {
-    const candidate = entry({ tool: http("https://x/") });
-    expect(entryAvailability(candidate, [http("https://x/#", "existant")])).toEqual({
-      selectable: false,
-      reason: "already_in_company",
-    });
-  });
-
-  it("distingue deux URL différentes", () => {
-    expect(toolDuplicateKey(http("https://a.example.com/mcp"))).not.toBe(
-      toolDuplicateKey(http("https://a.example.com/sse")),
-    );
-  });
-
-  it("utilise la commande d'un connecteur stdio, et le chemin d'un plugin", () => {
-    const stdio: ToolRef = {
-      id: "fs",
-      kind: "connector",
-      name: "fs",
-      transport: "stdio",
-      command: "npx -y serveur",
-    };
-    const plugin: ToolRef = { id: "p", kind: "plugin", name: "p", path: "outils/1.0" };
-    expect(toolDuplicateKey(stdio)).toBe(toolDuplicateKey({ ...stdio, id: "autre" }));
-    expect(toolDuplicateKey(plugin)).toBe(toolDuplicateKey({ ...plugin, name: "autre" }));
-    expect(toolDuplicateKey(stdio)).not.toBe(toolDuplicateKey(plugin));
-  });
-
-  it("ne confond pas une commande, une URL et un chemin de même texte", () => {
-    const asUrl = toolDuplicateKey(http("https://a.example.com/"));
-    const asCommand = toolDuplicateKey({
-      id: "x",
-      kind: "connector",
-      name: "x",
-      transport: "stdio",
-      command: "https://a.example.com/",
-    });
-    expect(asUrl).not.toBe(asCommand);
+  it("distingue deux chemins", () => {
+    expect(toolDuplicateKey(plugin("a/1"))).not.toBe(toolDuplicateKey(plugin("a/2")));
   });
 
   it("n'a pas de clé pour le navigateur", () => {
     expect(toolDuplicateKey({ id: "browser", kind: "browser", name: "Navigateur" })).toBeNull();
   });
-
-  it("garde le texte brut d'une URL illisible plutôt que de lever", () => {
-    expect(toolDuplicateKey(http("pas une url"))).not.toBeNull();
-  });
 });
 
 describe("uniqueToolId : identifiant suggéré sans collision (#148)", () => {
   it("garde l'identifiant s'il est libre", () => {
-    expect(uniqueToolId("github", new Set())).toBe("github");
+    expect(uniqueToolId("outils", new Set())).toBe("outils");
   });
 
   it("ajoute un suffixe numérique en cas de collision", () => {
-    expect(uniqueToolId("github", new Set(["github"]))).toBe("github-2");
-    expect(uniqueToolId("github", new Set(["github", "github-2"]))).toBe("github-3");
+    expect(uniqueToolId("outils", new Set(["outils"]))).toBe("outils-2");
+    expect(uniqueToolId("outils", new Set(["outils", "outils-2"]))).toBe("outils-3");
   });
 
   it("reste dans la longueur maximale d'un identifiant", () => {
@@ -120,31 +70,29 @@ describe("draftOfImportEntry : brouillon d'ajout (#148)", () => {
   it("recopie champ par champ la référence, sous l'identifiant choisi", () => {
     expect(draftOfImportEntry(entry(), "mon-id")).toEqual({
       id: "mon-id",
-      kind: "connector",
-      name: "github",
-      transport: "http",
-      url: "https://api.example.com/mcp",
+      kind: "plugin",
+      name: "outils",
+      path: "outils/1.0",
     });
   });
 
   it("n'emporte jamais un champ inconnu (secret glissé dans la référence)", () => {
     const hostile = entry({
-      tool: { ...http("https://a.example.com"), env: { TOKEN: "x" } } as unknown as ToolRef,
+      tool: { ...plugin("outils/1.0"), env: { TOKEN: "x" } } as unknown as ToolRef,
     });
     expect(Object.keys(draftOfImportEntry(hostile, "x")!).sort()).toEqual([
       "id",
       "kind",
       "name",
-      "transport",
-      "url",
+      "path",
     ]);
   });
 
   it("refuse une entrée non importable", () => {
     const refused = entry({
       importable: false,
-      refusal: "secret_in_args",
-      kind: "connector",
+      refusal: "outside_plugins_root",
+      kind: "plugin",
       name: "x",
     } as Partial<ImportEntry>);
     expect(draftOfImportEntry(refused, "x")).toBeNull();
@@ -159,26 +107,26 @@ describe("entryAvailability : une entrée est-elle cochable ? (#148)", () => {
   it("non importable : motif du bridge", () => {
     const refused = entry({
       importable: false,
-      refusal: "shell_metacharacter",
-      kind: "connector",
+      refusal: "outside_plugins_root",
+      kind: "plugin",
       name: "x",
     } as Partial<ImportEntry>);
     expect(entryAvailability(refused, [])).toEqual({
       selectable: false,
       reason: "refused",
-      refusal: "shell_metacharacter",
+      refusal: "outside_plugins_root",
     });
   });
 
-  it("déjà dans l'entreprise (même URL normalisée), sous un autre identifiant", () => {
-    expect(entryAvailability(entry(), [http("https://API.example.com/mcp", "autre-nom")])).toEqual({
+  it("déjà dans l'entreprise (même chemin), sous un autre identifiant", () => {
+    expect(entryAvailability(entry(), [plugin("outils/1.0", "autre-nom")])).toEqual({
       selectable: false,
       reason: "already_in_company",
     });
   });
 
   it("référence refusée par le domaine : invalide", () => {
-    const invalidEntry = entry({ tool: http("http://example.com/mcp") });
+    const invalidEntry = entry({ tool: plugin("../hors") });
     expect(entryAvailability(invalidEntry, [])).toEqual({ selectable: false, reason: "invalid" });
   });
 });

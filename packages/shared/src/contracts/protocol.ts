@@ -70,6 +70,11 @@ import type {
   CeoFailureReason,
   CeoProposalOutcome,
   CeoTaskProposal,
+  ClaudeConnector,
+  ClaudeConnectorAddFailureReason,
+  ClaudeConnectorDraft,
+  ClaudeConnectorLoginFailureReason,
+  ClaudeConnectorRemoveFailureReason,
   DeliverableOrigin,
   DeliverableReadMode,
   DiscoveryRefusal,
@@ -88,10 +93,7 @@ import type {
   TaskStatus,
   TaskUsage,
   ToolDiscoverySource,
-  ToolLinkMethod,
   ToolLinkStatus,
-  ToolSecretsOutcome,
-  ToolTransport,
 } from "../domain";
 import type { BROWSER_TOOL_ID } from "../domain";
 
@@ -111,13 +113,11 @@ export {
   TOOL_DISCOVERY_PROTOCOL_VERSION,
   CEO_CHAT_PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
-  OAUTH_CONNECTION_PROTOCOL_VERSION,
-  TOOL_PROBE_PROTOCOL_VERSION,
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
+  CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -205,23 +205,10 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  *    d'au plus `MAX_AGENT_TOOL_NAME_LENGTH` caractères, sans doublon ; sinon `error` avec `taskId`,
  *    aucune session. Absente = comportement d'avant v18 (tout outil non auto-approuvé est demandé).
  *    `[]` = rien ne peut être demandé. Les outils MCP (`mcp__…`) ne sont pas concernés : ceux des
- *    connecteurs et plugins chargés (`task.assign.tools`, seuls serveurs de la session) suivent
- *    l'ordre ci-dessous, ceux du navigateur et les outils internes du bridge ont leurs règles.
+ *    connecteurs Claude Code et des plugins chargés suivent l'ordre ci-dessous, ceux du navigateur
+ *    et les outils internes du bridge ont leurs règles.
  *    Le bridge ne présente au modèle que les outils intégrés permis (option `tools` du SDK) et
  *    refuse tout autre appel dans sa garde (défense en profondeur).
- *  - `connectorLevels` (#207, v21, facultatif, valeurs NON fiables) : niveau par connecteur
- *    (`ConnectorLevels` : identifiant → `ConnectorLevel`). Objet JSON d'au plus
- *    `MAX_CONNECTOR_LEVELS` entrées, clés conformes à `TOOL_ID_PATTERN` (au plus
- *    `MAX_TOOL_ID_LENGTH`), valeurs `never` | `ask` | `auto` (`isConnectorLevel`) ; sinon `error`
- *    avec `taskId`, aucune session. Une clé qui ne désigne aucun connecteur (`kind: "connector"`) de
- *    `task.assign.tools` est ignorée (connecteur retiré, plugin, navigateur). Lu par
- *    `connectorLevelOf` (propriétés propres). Présent : pour un outil `mcp__<id>__<outil>`
- *    (`connectorIdOfTool`) d'un connecteur relié de la session, la décision est
- *    `effectiveConnectorLevel(niveau, annoté lecture seule)`, indépendante de `toolApproval` et de
- *    `allowedTools` : `never` refus définitif sans demande (`CONNECTOR_NEVER_MESSAGE` renvoyé à
- *    l'agent), `ask` demande, `auto` exécuté. Absent (site ou bridge ≤ v20) : ancienne règle (étape
- *    3 ci-dessous, lecture seule annotée seulement en `auto_read_only`). N'est envoyé que si la
- *    version négociée atteint `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
  *  - `skillLevels` (#209, v22, facultatif, valeurs NON fiables) : niveau par skill de l'espace de
  *    travail (`SkillLevels` : nom de skill → `SkillLevel`). Objet JSON (ni tableau, ni `null`) d'au
  *    plus `MAX_SKILL_LEVELS` entrées, clés conformes à `isSkillName` (`SKILL_NAME_PATTERN`, au plus
@@ -231,22 +218,25 @@ export const MAX_PERMISSION_MESSAGE_LENGTH = 2_000;
  *    `Skill` dont l'entrée désigne une skill de l'espace de travail chargée dans la session
  *    (`skillNameOfToolInput`) : `never` refus définitif sans demande (`SKILL_NEVER_MESSAGE`), `ask`
  *    demande, `auto` exécuté ; indépendant de `toolApproval` et de `allowedTools`. Tout autre appel
- *    de `Skill` (skill d'un plugin relié, nom invalide) reste demandé. N'est envoyé que si la version
- *    négociée atteint `SKILL_LEVELS_PROTOCOL_VERSION`.
+ *    de `Skill` (skill d'un plugin relié, nom invalide) reste demandé.
  *  - `toolApproval` : sort des outils permis (voir `ToolApprovalPolicy`). Ordre de décision du
  *    bridge pour chaque appel d'outil (y compris ceux des sous-agents) :
  *      1. outil fichier (Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep, LS) visant un
  *         chemin hors du dossier de travail de la tâche : refus définitif, jamais soumis ;
  *      2. outil intégré interdit (`requestableTools` présent et outil hors des outils permis) :
- *         refus définitif, jamais soumis, `FORBIDDEN_TOOL_MESSAGE` renvoyé à l'agent ;
+ *         refus définitif, jamais soumis, `FORBIDDEN_TOOL_MESSAGE` renvoyé à l'agent ; outil MCP
+ *         d'un serveur dont la `source` n'est pas admise (`project`, `local`, `dynamic`, `agent`,
+ *         inconnue ; #290, D2) : refus définitif, avec un message à l'agent ;
  *      3. outil de fonctionnement (`SILENT_OPERATING_TOOLS`, #207) : exécuté, sans demande ;
  *         appel de `Skill` d'une skill de l'espace de travail (#209) : selon son niveau
  *         (`skillLevelOf`, voir `skillLevels`) ; autre appel de `Skill` : demandé ;
- *      4. outil d'un connecteur de la session avec `connectorLevels` présent : selon son niveau
- *         (voir ci-dessus) ;
- *      5. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only` : exécuté ;
- *      6. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
+ *      4. outil dans `allowedTools`, ou dans `READ_ONLY_TOOLS` avec `auto_read_only`, ou outil de
+ *         connecteur Claude Code annoté lecture seule (`readOnlyHint`, état lu par
+ *         `mcpServerStatus`) avec `auto_read_only`, ou serveur ouvert pour la session par
+ *         « Toujours autoriser » : exécuté ;
+ *      5. sinon : `permission.request`, l'outil n'est exécuté que sur `permission.response` avec
  *         `allow: true`.
+ *    L'ancienne étape « niveau par connecteur » (`connectorLevels`, #207) a disparu avec #290.
  *    Un outil Bash approuvé dispose des droits complets de l'utilisateur (sandbox : issue #33).
  *  - `model` : identifiant de modèle du SDK (`[A-Za-z0-9._:[\]-]`, commence par un alphanumérique) ; chaîne vide = modèle par défaut du compte.
  */
@@ -257,7 +247,6 @@ export type AgentSessionConfig = Pick<
   | "systemPrompt"
   | "allowedTools"
   | "requestableTools"
-  | "connectorLevels"
   | "skillLevels"
   | "toolApproval"
   | "model"
@@ -265,30 +254,23 @@ export type AgentSessionConfig = Pick<
 
 /**
  * Référence d'un outil transmise au bridge (#117) : la forme publiée d'un outil du catalogue de
- * l'entreprise (`ToolRef` du web, #116), discriminée par `kind` puis par `transport`. Liste FERMÉE
- * de champs, sans aucun secret : ni en-tête, ni variable d'environnement, ni jeton. Le bridge associe
- * chaque référence à ce qu'il détient localement (autorisation, clé) par son EMPREINTE (sorte,
- * transport, programme résolu et arguments, URL, chemin réel du plugin) : une référence modifiée
- * n'hérite jamais de l'autorisation ni de la clé de l'ancienne (`changed`).
+ * l'entreprise (`ToolRef` du web, #116), discriminée par `kind` : plugin ou navigateur. Depuis #290
+ * (v27), plus de forme connecteur : les connecteurs viennent de Claude Code (`connectors.list`) et un
+ * ajout passe par `connector.add` (`ClaudeConnectorDraft`). Liste FERMÉE de champs, sans aucun
+ * secret. Le bridge associe chaque référence à ce qu'il détient localement (autorisation) par son
+ * EMPREINTE (sorte, chemin réel du plugin) : une référence modifiée n'hérite jamais de
+ * l'autorisation de l'ancienne (`changed`).
  *
  * Valeurs NON fiables côté bridge : il les revalide avec les règles partagées
  * (`shared/domain/tools.ts`), puis ses règles locales ; une référence refusée vaut `invalid` et n'est
  * jamais chargée.
- *  - `id` : `TOOL_ID_PATTERN`, au plus `MAX_TOOL_ID_LENGTH` ; nom du serveur MCP dans la session
- *    (outils `mcp__<id>__<outil>`) ; `BROWSER_TOOL_ID` réservé au navigateur.
+ *  - `id` : `TOOL_ID_PATTERN`, au plus `MAX_TOOL_ID_LENGTH` ; `BROWSER_TOOL_ID` réservé au navigateur.
  *  - `name` : nom affiché, 1 à `MAX_TOOL_NAME_LENGTH` caractères, sans caractère de contrôle ; texte
  *    non fiable, neutralisé par le bridge avant tout affichage dans le terminal.
- *  - `command` (`stdio`) : programme nu (`STDIO_PROGRAM_PATTERN`) et arguments séparés par des espaces
- *    (`COMMAND_ARGUMENT_SEPARATOR`), sans métacaractère de shell, guillemet, caractère de contrôle ni
- *    secret visible, au plus `MAX_TOOL_COMMAND_LENGTH`.
- *  - `url` (`http`, `sse`) : `https:` (ou `http:` vers `LOCAL_TOOL_HOSTS`), sans identifiants, sans
- *    fragment, sans paramètre nommé comme un secret, au plus `MAX_TOOL_URL_LENGTH`.
  *  - `path` (plugin) : relatif au dossier des plugins du bridge, sans segment `..`, au plus
  *    `MAX_TOOL_PATH_LENGTH` ; le bridge exige que son chemin réel (liens suivis) reste dedans.
  */
 export type SessionToolRef =
-  | { kind: "connector"; id: string; name: string; transport: "stdio"; command: string }
-  | { kind: "connector"; id: string; name: string; transport: "http" | "sse"; url: string }
   | { kind: "plugin"; id: string; name: string; path: string }
   | { kind: "browser"; id: typeof BROWSER_TOOL_ID; name: string };
 
@@ -304,83 +286,38 @@ export interface ToolLinkReport {
 }
 
 /**
- * Résultat d'une sonde d'adresse MCP (#192, `tools.probed`), discriminé par `outcome`
- * (`ToolProbeOutcome`) : le transport et le nom annoncé n'existent que là où ils ont un sens.
- *  - `open` : `transport` toujours connu ; `serverName` (`serverInfo.title`, sinon `name`) seulement
- *    en `http`, caractères de contrôle et de direction neutralisés, coupé à `MAX_TOOL_NAME_LENGTH` ;
- *  - `oauth` / `key_required` : `transport` absent quand l'authentification le cache (refus dès le
- *    POST) ; le site retombe alors sur sa règle (`/sse` ⇒ `sse`) ;
- *  - autres issues : rien d'autre que l'issue.
+ * Référence d'outil proposée à l'import (#148) : un `SessionToolRef` de plugin (depuis #290, les
+ * connecteurs viennent de Claude Code et ne s'importent plus), conforme aux règles partagées
+ * (`shared/domain/tools.ts`). `id` est l'identifiant SUGGÉRÉ (slug du nom), que le site peut
+ * changer ; `path` est relatif au dossier des plugins du bridge, jamais un chemin absolu.
  */
-export type ToolProbeResult =
-  | { outcome: "open"; transport: "http" | "sse"; serverName?: string }
-  | { outcome: "oauth" | "key_required"; transport?: "http" | "sse" }
-  | { outcome: "not_mcp" | "unreachable" | "invalid" | "forbidden_address" | "rate_limited" };
+export type DiscoveredToolRef = Extract<SessionToolRef, { kind: "plugin" }>;
 
-/**
- * Référence d'outil proposée à l'import (#148) : un `SessionToolRef` de connecteur ou de plugin
- * (jamais le navigateur), conforme aux règles partagées (`shared/domain/tools.ts`). `id` est
- * l'identifiant SUGGÉRÉ (slug du nom, normalisé : Claude Desktop accepte les espaces), que le site
- * peut changer ; `url` est NETTOYÉE (identifiants `user:pass@`, fragment et paramètres nommés comme
- * un secret retirés, et comptés dans `secretCount`) ; `path` (plugin) est relatif au dossier des
- * plugins du bridge, jamais un chemin absolu.
- */
-export type DiscoveredToolRef = Exclude<SessionToolRef, { kind: "browser" }>;
-
-/**
- * Origine d'une entrée découverte. `project` : NOM du projet (dernier segment de son chemin, au plus
- * `MAX_PROJECT_NAME_LENGTH`, caractères de contrôle et de direction neutralisés), présent seulement
- * pour `claude_code_project` ; jamais son chemin.
- */
+/** Origine d'une entrée découverte (aujourd'hui toujours `claude_code_plugins`). */
 export interface DiscoveredToolOrigin {
   source: ToolDiscoverySource;
-  project?: string;
 }
 
-/**
- * État d'une source dans `tools.discovered`. Exactement un état SANS `project` par source de
- * `TOOL_DISCOVERY_SOURCES`, dans cet ordre (pour `claude_code_project`, il décrit la partie
- * `projects` de `~/.claude.json`) ; puis un état AVEC `project` par `.mcp.json` de projet connu
- * illisible, invalide ou trop gros (un `.mcp.json` absent est la norme : pas d'état).
- */
+/** État d'une source dans `tools.discovered` : exactement un par source de `TOOL_DISCOVERY_SOURCES`. */
 export interface DiscoverySourceReport {
   source: ToolDiscoverySource;
   state: DiscoverySourceState;
-  project?: string;
 }
 
 /** Champs communs à toute entrée découverte. */
 interface DiscoveredToolBase {
-  /** Opaque (`DISCOVERY_ENTRY_ID_PATTERN`), unique dans la réponse ; sert à `tools.store_secrets`. */
+  /** Opaque (`DISCOVERY_ENTRY_ID_PATTERN`), unique dans la réponse. */
   entryId: string;
   /**
    * Sources où la même référence a été trouvée (au moins une, sans doublon, au plus
-   * `MAX_DISCOVERED_TOOL_ORIGINS` : au-delà, le bridge coupe et positionne `truncated: true`). Les
-   * doublons entre sources sont FUSIONNÉS par le bridge : même URL nettoyée (le transport n'entre
-   * pas dans la clé : `http` et `sse` vers la même URL sont un doublon), même commande ou même chemin
-   * de plugin. Le doublon face aux outils déjà présents dans l'entreprise est calculé par le site,
-   * avec la même clé.
+   * `MAX_DISCOVERED_TOOL_ORIGINS` : au-delà, le bridge coupe et positionne `truncated: true`). Le
+   * doublon face aux outils déjà présents dans l'entreprise est calculé par le site (même chemin).
    */
   origins: DiscoveredToolOrigin[];
   /**
-   * NOMBRE de secrets détectés et laissés sur l'ordinateur (variables `env`, en-têtes `headers`,
-   * parties retirées de l'URL), de 0 à `MAX_DISCOVERED_SECRET_COUNT` ; jamais leurs noms ni leurs
-   * valeurs. Une référence `${VAR}` dans `env` ou `headers` compte comme un secret.
-   */
-  secretCount: number;
-  /**
-   * NOMBRE de secrets que `tools.store_secrets` peut réellement ranger, de 0 à `secretCount` : en-têtes
-   * `headers` à valeur littérale pour un connecteur distant, variables `env` à valeur littérale pour
-   * une commande locale. Ne comptent PAS : les parties retirées de l'URL ni les références `${VAR}`
-   * (jamais expansées). Le site n'affiche la case « Les garder dans le coffre local » que si
-   * `storableSecretCount > 0`, et explique à part les `secretCount - storableSecretCount` autres
-   * secrets (par exemple « retiré de l'URL : à saisir lors de la liaison »).
-   */
-  storableSecretCount: number;
-  /**
-   * Plugin seulement : `nom@marketplace` du registre des plugins installés (au plus
-   * `MAX_TOOL_NAME_LENGTH`) et sa version (au plus `MAX_PLUGIN_VERSION_LENGTH`). Jamais
-   * `installPath` (chemin absolu de l'ordinateur).
+   * `nom@marketplace` du registre des plugins installés (au plus `MAX_TOOL_NAME_LENGTH`) et sa
+   * version (au plus `MAX_PLUGIN_VERSION_LENGTH`). Jamais `installPath` (chemin absolu de
+   * l'ordinateur). Absents si l'entrée est mal formée.
    */
   plugin?: string;
   pluginVersion?: string;
@@ -388,37 +325,19 @@ interface DiscoveredToolBase {
 
 /**
  * Entrée de `tools.discovered`, discriminée par `importable` :
- *  - `true` : `tool` est la référence à proposer, ajoutée par le site via l'ajout existant (validation
- *    du domaine Organisation, `MAX_COMPANY_TOOLS`) ;
- *  - `false` : motif `refusal`, et seulement `kind`, `name` (au plus `MAX_TOOL_NAME_LENGTH`, coupé,
- *    caractères de contrôle neutralisés) et `transport` s'il fait partie de `TOOL_TRANSPORTS` : ni
- *    commande, ni URL, ni chemin. Le site l'affiche désactivée, non cochable.
+ *  - `true` : `tool` est la référence de plugin à proposer, ajoutée par le site via l'ajout existant
+ *    (validation du domaine Organisation, `MAX_COMPANY_TOOLS`) ;
+ *  - `false` : motif `refusal`, et seulement `kind` et `name` (au plus `MAX_TOOL_NAME_LENGTH`, coupé,
+ *    caractères de contrôle neutralisés) : pas de chemin. Le site l'affiche désactivée, non cochable.
  */
 export type DiscoveredTool =
   | (DiscoveredToolBase & { importable: true; tool: DiscoveredToolRef })
   | (DiscoveredToolBase & {
       importable: false;
       refusal: DiscoveryRefusal;
-      kind: "connector" | "plugin";
+      kind: "plugin";
       name: string;
-      transport?: ToolTransport;
     });
-
-/**
- * Couple de `tools.store_secrets` : ranger les secrets de l'entrée découverte `entryId` pour l'outil
- * `toolId` de l'entreprise (créé par l'import). Aucun secret ne transite : le bridge les relit.
- */
-export interface ToolSecretsImport {
-  entryId: string;
-  toolId: string;
-}
-
-/** Issue du rangement pour un couple de `tools.store_secrets`, dans le même ordre, sans valeur. */
-export interface ToolSecretsResult {
-  entryId: string;
-  toolId: string;
-  outcome: ToolSecretsOutcome;
-}
 
 /**
  * Politique du navigateur pour une session (#120), transmise avec `task.assign` ; ignorée si
@@ -901,7 +820,7 @@ export interface AgentWorkflowContext {
  *  - `workflows` (#213, v24) : catalogue et budgets de workflows (`AgentWorkflowContext`), envoyé
  *    seulement à un bridge négocié ≥ `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION`. Absent : seuls
  *    `list_team` / `create_task` (sans `workflowId`).
- * Contexte hors bornes : `error` avec `taskId`, aucune session (comme `connectorLevels`).
+ * Contexte hors bornes : `error` avec `taskId`, aucune session (comme le reste de `task.assign`).
  */
 export interface AgentOrganisationContext {
   offices: OrganisationOffice[];
@@ -1093,11 +1012,11 @@ export type BridgeEvent =
    * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`
    * portant le même `attemptId`.
    *
-   * `unavailableTools` (#117) : outils de `task.assign.tools` que la session n'a PAS chargés, avec leur
-   * état (jamais `linked`), décidé avant le démarrage. Absent ou vide : tous les outils demandés
-   * sont chargés. La session démarre quand même ; l'agent est informé (prompt système) des outils
-   * manquants ; l'app peut proposer de relier (`tool.link`). Un connecteur chargé qui échoue ensuite
-   * (serveur muet, jeton refusé) est signalé par `tool.status` (`unreachable`, `expired`).
+   * `unavailableTools` (#117) : outils de `task.assign.tools` (plugins, navigateur) que la session
+   * n'a PAS chargés, avec leur état (jamais `linked`), décidé avant le démarrage. Absent ou vide :
+   * tous les outils demandés sont chargés. La session démarre quand même ; l'agent est informé
+   * (prompt système) des outils manquants ; l'app peut proposer de relier (`tool.link`). L'état des
+   * connecteurs Claude Code passe par `connectors.listed` (#290).
    */
   | {
       type: "task.started";
@@ -1140,11 +1059,11 @@ export type BridgeEvent =
    */
   | { type: "ceo.thinking"; requestId: Id; taskId: Id }
   /**
-   * Changement d'état de liaison d'un outil (#117), diffusé à toutes les connexions : demande affichée
-   * sur l'ordinateur (`awaiting_local_approval`), connexion en cours dans le navigateur de
-   * l'ordinateur (`connecting`, v19, #191), puis `linked` (accord), `unlinked` (refus ou abandon,
-   * avec `message`), `invalid`… Aussi émis quand une session découvre un jeton refusé ou impossible
-   * à renouveler (`expired`) ou un serveur muet (`unreachable`). Ne contient jamais de secret.
+   * Changement d'état de liaison d'un outil (plugin ou navigateur, #117), diffusé à toutes les
+   * connexions : demande affichée sur l'ordinateur (`awaiting_local_approval`), puis `linked`
+   * (accord), `unlinked` (refus ou abandon, avec `message`), `invalid`… Aussi émis quand le
+   * navigateur ne peut pas être lancé (`unreachable`). Ne contient jamais de secret. L'état des
+   * connecteurs passe par `connectors.listed` (#290).
    */
   | ({ type: "tool.status" } & ToolLinkReport)
   /**
@@ -1154,10 +1073,10 @@ export type BridgeEvent =
    */
   | { type: "tools.checked"; tools: ToolLinkReport[] }
   /**
-   * Réponse à `tools.discover` (#148), adressée à l'émetteur seul, jamais relayée au serveur ni
-   * journalisée avec ses valeurs. Jamais d'`error` : chaque source a son état. Au plus
-   * `MAX_DISCOVERY_SOURCE_REPORTS` états et `MAX_DISCOVERED_TOOLS` entrées ; `truncated: true` si des
-   * états ou des entrées ont été omis. Aucun secret, aucun chemin de l'ordinateur.
+   * Réponse à `tools.discover` (#148, plugins seulement depuis #290), adressée à l'émetteur seul,
+   * jamais relayée au serveur ni journalisée avec ses valeurs. Jamais d'`error` : la source a son
+   * état. Au plus `MAX_DISCOVERY_SOURCE_REPORTS` états et `MAX_DISCOVERED_TOOLS` entrées ;
+   * `truncated: true` si des états ou des entrées ont été omis. Aucun chemin absolu de l'ordinateur.
    *
    * Valeurs NON fiables côté site : forme et bornes revalidées ; une entrée importable passe par la
    * validation du domaine Organisation avant tout ajout ; textes affichés en texte brut.
@@ -1169,23 +1088,61 @@ export type BridgeEvent =
       truncated: boolean;
     }
   /**
-   * Réponse à `tools.store_secrets` (#148), à l'émetteur seul : une issue par couple reçu, dans le
-   * même ordre. Jamais de valeur ni de nom de secret. Ranger un secret ne RELIE pas l'outil : il
-   * reste soumis à la confirmation locale de #117 (`tool.link`) ; le bridge diffuse ensuite
-   * `tool.status` comme d'habitude.
+   * Liste des connecteurs Claude Code (#290), émise seulement vers une connexion négociée ≥
+   * `CLAUDE_CONNECTORS_PROTOCOL_VERSION` : réponse à `connectors.list` (à l'émetteur seul), puis
+   * DIFFUSÉE à toutes les connexions à chaque changement (après un ajout, une connexion, un retrait,
+   * ou un changement d'état vu pendant une session). Jamais relayée au serveur.
+   *  - `ok` : au plus `MAX_CLAUDE_CONNECTORS` connecteurs (`ClaudeConnector`, noms uniques), triés par
+   *    portée puis par nom ; `truncated: true` si des connecteurs ont été omis ;
+   *  - `unavailable` : la liste n'a pas pu être lue (binaire introuvable, délai dépassé, échec du
+   *    SDK) ; aucun connecteur, même vide.
+   * Valeurs NON fiables côté site : portée, état et transport hors unions, nom non conforme à
+   * `isClaudeConnectorName`, `removable` incohérent avec la portée ⇒ connecteur ignoré ; textes
+   * affichés en texte brut.
    */
-  | { type: "tools.secrets_stored"; requestId: Id; results: ToolSecretsResult[] }
+  | {
+      type: "connectors.listed";
+      state: "ok";
+      connectors: ClaudeConnector[];
+      truncated: boolean;
+    }
+  | { type: "connectors.listed"; state: "unavailable" }
   /**
-   * Réponse à `tools.probe` (#192, v20), à l'émetteur seul, jamais relayée au serveur, une seule par
-   * demande. Ni corps, ni en-tête, ni texte du serveur sondé : seulement l'issue, le transport et le
-   * nom annoncé neutralisé (voir `ToolProbeResult`).
-   *
-   * Valeurs NON fiables côté site : forme revalidée (`requestId`, `outcome` de `TOOL_PROBE_OUTCOMES`,
-   * `transport` `http` ou `sse` là où il est permis, `serverName` de 1 à `MAX_TOOL_NAME_LENGTH`
-   * caractères sans caractère de contrôle) ; le nom est une suggestion affichée en texte brut,
-   * modifiable avant tout ajout.
+   * Réponse à `connector.add` (#290), à l'émetteur seul : le connecteur `name` a été ajouté à Claude
+   * Code en portée `user`. Le bridge diffuse ensuite `connectors.listed`.
    */
-  | ({ type: "tools.probed"; requestId: Id } & ToolProbeResult)
+  | { type: "connector.added"; requestId: Id; name: string }
+  /**
+   * Échec de `connector.add` (#290), à l'émetteur seul : rien n'a été écrit dans Claude Code. Raison
+   * énumérée seulement, jamais la sortie de la CLI. Valeur NON fiable côté web : une raison hors
+   * union est lue `failed`.
+   */
+  | { type: "connector.add_failed"; requestId: Id; reason: ClaudeConnectorAddFailureReason }
+  /**
+   * Réponse à `connector.login` (#290), à l'émetteur seul : un terminal exécutant
+   * `claude mcp login <name>` a été ouvert sur l'ordinateur (ou l'était déjà, anti-rafale). Ne dit
+   * PAS que la connexion a abouti : la liste rediffusée le dira. Aucun chemin, aucune URL.
+   */
+  | { type: "connector.login_started"; name: string }
+  /**
+   * Échec de `connector.login` (#290), à l'émetteur seul : aucun terminal ouvert. Raison énumérée
+   * seulement. Valeur NON fiable côté web : une raison hors union est lue `failed`.
+   */
+  | { type: "connector.login_failed"; name: string; reason: ClaudeConnectorLoginFailureReason }
+  /**
+   * Réponse à `connector.remove` (#290), à l'émetteur seul : le connecteur `name` a été retiré de
+   * Claude Code (ou n'y était déjà plus). Le bridge diffuse ensuite `connectors.listed`.
+   */
+  | { type: "connector.removed"; requestId: Id; name: string }
+  /**
+   * Échec de `connector.remove` (#290), à l'émetteur seul : rien n'a été modifié. Raison énumérée
+   * seulement. Valeur NON fiable côté web : une raison hors union est lue `failed`.
+   */
+  | {
+      type: "connector.remove_failed";
+      requestId: Id;
+      reason: ClaudeConnectorRemoveFailureReason;
+    }
   /**
    * Réponse à `models.check` (#125), adressée à l'émetteur seul. Jamais d'`error` : tout échec
    * donne `unknown`. Rien n'est relayé au serveur.
@@ -1488,19 +1445,21 @@ export type AppCommand =
    * et ajoute au prompt système la consigne de l'appeler ; la fin réussie porte alors `verdict`.
    * Le prompt (contexte de l'étape) est composé par l'app ; le bridge ne l'interprète pas.
    *
-   * `tools` (#117, valeurs NON fiables) : outils effectifs de l'agent (entreprise ∩ bureau ∩ agent,
-   * calculés par le serveur), au plus `MAX_COMPANY_TOOLS`, identifiants uniques ; absent = aucun outil
-   * externe (comportement d'avant v8). Liste mal formée (pas un tableau, trop longue, doublon) :
-   * `error` avec `taskId`, aucune session. Chaque référence est ensuite jugée seule : seules celles
-   * qui sont `linked` sur cet ordinateur sont chargées (serveurs MCP, plugins) ; les autres sont
+   * `tools` (#117, valeurs NON fiables) : plugins et navigateur effectifs de l'agent (entreprise ∩
+   * bureau ∩ agent, calculés par le serveur), au plus `MAX_COMPANY_TOOLS`, identifiants uniques ;
+   * absent = aucun plugin ni navigateur. Liste mal formée (pas un tableau, trop longue, doublon,
+   * référence de sorte inconnue) : `error` avec `taskId`, aucune session. Chaque référence est ensuite
+   * jugée seule : seules celles qui sont `linked` sur cet ordinateur sont chargées ; les autres sont
    * ignorées et listées dans `task.started.unavailableTools`. Aucune demande de liaison n'est
-   * affichée sur l'ordinateur à cette occasion (jamais de démarrage automatique). La liste ne fait
-   * que RESTREINDRE : un outil absent n'est jamais chargé (aucun réglage local, `.mcp.json` ni
-   * plugin du projet), et une référence ne peut rien ajouter que l'utilisateur n'ait relié
-   * lui-même sur l'ordinateur. Tout appel d'un outil de connecteur suit l'ordre de décision de
-   * `AgentSessionConfig` : avec `agent.connectorLevels` (v21), selon le niveau du connecteur ;
-   * sinon demandé, sauf s'il est dans `allowedTools`, ou annoté en lecture seule (`readOnlyHint`)
-   * par un connecteur relié avec la politique `auto_read_only`.
+   * affichée sur l'ordinateur à cette occasion.
+   *
+   * Connecteurs (#290, D3) : ils ne passent plus par `tools`. Toute session d'agent charge TOUS les
+   * connecteurs Claude Code de l'ordinateur (portées `user`, `claudeai`, `managed`), avec les jetons
+   * gérés par la CLI ; jamais ceux de `project`, `local`, `dynamic`, `agent` (la garde refuse tout
+   * outil d'un serveur de source non admise). Tout appel d'un outil de connecteur suit l'ordre de
+   * décision de `AgentSessionConfig` : exécuté s'il est dans `allowedTools`, ou annoté en lecture
+   * seule (`readOnlyHint`) avec la politique `auto_read_only` ; sinon demandé. Un connecteur
+   * `needs_auth` ou `failed` au démarrage est signalé à l'agent dans son prompt système.
    *
    * Navigateur (#120) : si `tools` contient l'outil `browser` et qu'il est `linked`, la session reçoit
    * les outils `BROWSER_AGENT_TOOLS` (serveur `BROWSER_MCP_SERVER_NAME`). Ils ne passent pas par
@@ -1567,27 +1526,26 @@ export type AppCommand =
    * `MAX_PERMISSION_MESSAGE_LENGTH`) : raison du refus transmise à l'agent, ignorée si
    * `allow: true`. Identifiant inconnu ou déjà résolu : `error` avec `requestId`.
    *
-   * Sans `alwaysAllow`, l'accord ne vaut que pour cet appel d'outil. `alwaysAllow: true` (v21,
-   * #207, seulement avec `allow: true`) : « Toujours autoriser ». L'appel est autorisé et, pour le
-   * reste de la session de cette demande (la tâche en cours de l'agent), le bridge relève le droit
-   * désigné par `alwaysAllowTargetOf(tool, input)` (entrée originale de l'appel) :
-   *  - `connector` : connecteur relié de la session (`task.assign.tools`, `kind: "connector"`) →
-   *    niveau `auto` ;
+   * Sans `alwaysAllow`, l'accord ne vaut que pour cet appel d'outil. `alwaysAllow: true` (#207,
+   * seulement avec `allow: true`) : « Toujours autoriser ». L'appel est autorisé et, pour le reste de
+   * la session de cette demande (la tâche en cours de l'agent), le bridge relève le droit désigné par
+   * `alwaysAllowTargetOf(tool, input)` (entrée originale de l'appel) :
+   *  - `connector` (#290) : serveur MCP d'un connecteur Claude Code chargé dans la session (source
+   *    `user`, `claudeai` ou `managed`) → tous ses outils sans demande jusqu'à la fin de la tâche.
+   *    Rien n'est enregistré sur la fiche de l'agent : la tâche suivante redemande ;
    *  - `capability` : les outils de cette capacité (`CAPABILITY_TOOLS`) s'ajoutent aux outils
    *    exécutés sans demande ;
    *  - `skill` (v22, #209) : skill de l'espace de travail chargée dans la session → niveau `auto`
    *    (les autres skills restent demandées).
    * Le bridge ignore le drapeau (simple accord pour cet appel, sans erreur) si l'outil n'a pas de
-   * cible (capacité `web`, `Skill` sans nom valide ou d'un autre plugin, outil non rattachable), si
-   * le connecteur n'est pas relié à la session (plugin, serveur interne, navigateur) ou y est réglé
-   * sur `never`, si la skill n'est pas une skill de l'espace de travail de la session, ou si la
-   * demande portait sur un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`, toujours demandé). Le relèvement ne
-   * survit pas à la session et ne rend jamais permis un outil interdit. Valeur non fiable : tout
-   * autre type que `true` (ou absent) est refusé (`error` avec `requestId`). Le site enregistre
-   * d'abord le droit sur la fiche de l'agent (sessions suivantes), puis n'envoie le drapeau qu'à
-   * un bridge ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION` ; un bridge ≤ v20 reçoit un simple accord.
-   * Pour un appel de `Skill`, le site ne propose « Toujours autoriser » qu'à un bridge ≥
-   * `SKILL_LEVELS_PROTOCOL_VERSION` (un bridge v21 l'ignorerait pour `Skill`).
+   * cible (capacité `web`, `Skill` sans nom valide ou d'un autre plugin, serveur interne), si le
+   * serveur n'est pas un connecteur Claude Code chargé dans la session (plugin…), si la skill n'est
+   * pas une skill de l'espace de travail de la session, ou si la demande portait sur un fichier
+   * auto-exécuté (`AUTO_EXECUTED_PATHS`, toujours demandé). Le relèvement ne survit pas à la session
+   * et ne rend jamais permis un outil interdit. Valeur non fiable : tout autre type que `true` (ou
+   * absent) est refusé (`error` avec `requestId`). Pour une capacité ou une skill, le site enregistre
+   * d'abord le droit sur la fiche de l'agent (sessions suivantes) ; pour un connecteur, il n'enregistre
+   * rien et présente le bouton comme valant « pour cette tâche ».
    */
   | {
       type: "permission.response";
@@ -1682,91 +1640,99 @@ export type AppCommand =
    */
   | { type: "ceo.chat_cancel"; requestId: Id }
   /**
-   * DEMANDE de liaison d'un outil sur cet ordinateur (#117) : le navigateur ne peut que demander,
-   * jamais accorder ; aucune commande du protocole ne relie un outil ni ne transporte de secret.
-   * Référence invalide : `tool.status` `invalid`. Déjà reliée : `tool.status` `linked`, rien
-   * d'affiché. Sinon le bridge affiche la demande DANS SON TERMINAL (la référence complète :
-   * programme résolu et arguments, adresse, ou chemin réel du plugin, texte neutralisé, avec
-   * l'avertissement qu'une commande ou un plugin s'exécute sur l'ordinateur avec les droits de
-   * l'utilisateur) et diffuse `tool.status` `awaiting_local_approval` ; l'utilisateur y accepte (et
-   * saisit la clé d'accès d'un connecteur distant, en saisie masquée) ou refuse. Résultat :
-   * `tool.status` `linked` ou `unlinked`. Une demande à la fois est affichée ; les demandes pour une
-   * même référence sont fusionnées, les autres attendent (file bornée, au-delà : `error`). Bridge
-   * sans terminal interactif : `awaiting_local_approval` avec un `message` qui le dit.
-   *
-   * Connexion OAuth (#191, v19) : avec `method` absent ou `auto`, le bridge interroge d'abord le
-   * connecteur distant (requête bornée, sans en-tête ni cookie, dans la file des demandes). S'il
-   * exige OAuth et permet l'enregistrement dynamique, la demande locale devient « Ouvrir la connexion
-   * à <domaine> ? » (rien à saisir) ; accordée, le bridge ouvre la page du service dans le
-   * navigateur de l'ordinateur et diffuse `connecting`, puis `linked` (jetons rangés dans le coffre
-   * local) ou `unlinked` (refus chez le service, délai dépassé : `message` le dit). Refusée : aucune
-   * page ouverte, `unlinked`. Service qui refuse ou n'offre pas l'enregistrement dynamique (#286) :
-   * la demande locale le dit, affiche l'adresse de retour fixe (sur `127.0.0.1`) à déclarer chez le
-   * service et fait saisir SUR L'ORDINATEUR l'identifiant d'un client OAuth préenregistré par
-   * l'utilisateur (secret facultatif, masqué) ; le parcours continue alors comme ci-dessus. Refus,
-   * délai ou saisie invalide : `unlinked` avec `message` ; bridge sans terminal interactif :
-   * `awaiting_local_approval` avec `message`, comme pour tout outil. Jamais le formulaire de clé
-   * pour un serveur OAuth. Avec
-   * `method: "access_key"` : jamais OAuth, clé saisie sur l'ordinateur comme ci-dessus. Valeur NON
-   * fiable : `method` autre que `TOOL_LINK_METHODS` ⇒ `error`, rien d'affiché. Ni l'adresse de la
-   * page d'autorisation, ni `state`, ni le port de retour, ni aucun jeton ne passent par le
-   * protocole.
+   * DEMANDE de liaison d'un outil (plugin ou navigateur) sur cet ordinateur (#117) : le navigateur
+   * ne peut que demander, jamais accorder ; aucune commande du protocole ne relie un outil ni ne
+   * transporte de secret. Référence invalide : `tool.status` `invalid`. Déjà reliée : `tool.status`
+   * `linked`, rien d'affiché. Sinon le bridge affiche la demande sur l'ordinateur (terminal du bridge
+   * ou fenêtre de la coque : chemin réel du plugin, texte neutralisé, avec l'avertissement qu'un
+   * plugin s'exécute avec les droits de l'utilisateur ; ou téléchargement de Chromium pour le
+   * navigateur) et diffuse `tool.status` `awaiting_local_approval` ; l'utilisateur y accepte ou
+   * refuse. Résultat : `tool.status` `linked` ou `unlinked`. Une demande à la fois est affichée ; les
+   * demandes pour une même référence sont fusionnées, les autres attendent (file bornée, au-delà :
+   * `error`). Bridge sans accord local affichable : `awaiting_local_approval` avec un `message` qui le
+   * dit. Depuis #290 (v27) : plus de connecteur (ils viennent de Claude Code, `connector.add`), plus
+   * de `method`, plus d'OAuth.
    */
-  | { type: "tool.link"; tool: SessionToolRef; method?: ToolLinkMethod }
+  | { type: "tool.link"; tool: SessionToolRef }
   /**
    * Demande l'état de liaison de ces outils sur cet ordinateur (au plus `MAX_COMPANY_TOOLS`) ;
    * réponse `tools.checked` à l'émetteur seul. Liste mal formée : `error`.
    */
   | { type: "tools.check"; tools: SessionToolRef[] }
   /**
-   * Demande les connecteurs et plugins déjà installés dans Claude Code et Claude Desktop (#148),
-   * version négociée ≥ `TOOL_DISCOVERY_PROTOCOL_VERSION` (sinon `error`). Sans champ : le site ne
-   * désigne aucun fichier. Réponse `tools.discovered` à l'émetteur seul.
+   * Demande les plugins déjà installés dans Claude Code (#148, réduite aux plugins par #290), version
+   * négociée ≥ `TOOL_DISCOVERY_PROTOCOL_VERSION` (sinon `error`). Sans champ : le site ne désigne
+   * aucun fichier. Réponse `tools.discovered` à l'émetteur seul.
    *
-   * Contrat (bridge) : lecture SEULE des sources de `TOOL_DISCOVERY_SOURCES`, rien n'est écrit dans
-   * la configuration de Claude ; taille lue bornée par fichier (`too_large`) ; un message de
-   * `JSON.parse` n'est jamais relayé ni journalisé ; une seule découverte en cours par connexion (une
-   * demande reçue pendant la lecture reçoit la même réponse) ; les correspondances `entryId` → source
-   * restent en mémoire du bridge (jamais les valeurs secrètes) et expirent après
-   * `DISCOVERY_ENTRY_TTL_MS`. Les sessions des agents gardent `settingSources: []` : l'import copie des
-   * références, il ne charge jamais la configuration de l'utilisateur.
+   * Contrat (bridge) : lecture SEULE du registre des plugins installés, rien n'est écrit dans la
+   * configuration de Claude ; taille lue bornée (`too_large`) ; un message de `JSON.parse` n'est
+   * jamais relayé ni journalisé ; une seule découverte en cours par connexion (une demande reçue
+   * pendant la lecture reçoit la même réponse).
    */
   | { type: "tools.discover" }
   /**
-   * Range dans le coffre local (#117) les secrets d'entrées importées (#148), à la demande explicite
-   * de l'utilisateur ; version négociée ≥ `TOOL_DISCOVERY_PROTOCOL_VERSION` (sinon `error`). Réponse
-   * `tools.secrets_stored` à l'émetteur seul.
+   * Demande la liste des connecteurs Claude Code (#290, version négociée ≥
+   * `CLAUDE_CONNECTORS_PROTOCOL_VERSION`, sinon `error`). Réponse `connectors.listed` à l'émetteur
+   * seul. Sans `refresh` : la dernière liste en cache du bridge si elle existe, sinon une lecture.
+   * `refresh: true` : nouvelle lecture (bouton « Actualiser »). Une seule lecture à la fois : les
+   * demandes concurrentes partagent la même réponse. Valeur NON fiable : `refresh` autre que `true`
+   * (ou absent) ⇒ `error`.
    *
-   * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
-   *  - `requestId` : `TOOL_SECRETS_REQUEST_ID_PATTERN` ; `entries` : 1 à `MAX_STORED_SECRETS_ENTRIES`
-   *    couples, `entryId` conformes à `DISCOVERY_ENTRY_ID_PATTERN` et sans doublon ; sinon `error`
-   *    (avec `requestId` s'il est lisible), rien n'est rangé ;
-   *  - `toolId` invalide : `invalid_tool_id` pour ce couple ;
-   *  - le bridge RELIT la source de l'entrée (aucun secret ne transite par le protocole) et range ses
-   *    secrets sous l'identifiant de l'outil ET l'empreinte de la référence découverte : un `toolId`
-   *    qui désigne une autre référence (autre URL, autre commande) n'en hérite jamais ;
-   *  - ranger n'est pas relier : l'outil n'est chargé qu'après la confirmation locale de #117 ;
-   *  - aucune valeur, aucun nom de secret n'est journalisé.
+   * Contrat (bridge) : lecture par le binaire Claude du bridge, sans tour de modèle, dans un dossier
+   * de travail temporaire vide (ni `.mcp.json` ni portée `local`), sans serveur interne ; filtrage
+   * par `source` (D1) ; aucune configuration, argument ni en-tête ne sort du bridge.
    */
-  | { type: "tools.store_secrets"; requestId: Id; entries: ToolSecretsImport[] }
+  | { type: "connectors.list"; refresh?: true }
   /**
-   * Sonde une adresse de serveur MCP (#192), version négociée ≥ `TOOL_PROBE_PROTOCOL_VERSION`
-   * (sinon `error` avec `requestId`). Réponse `tools.probed` à l'émetteur seul.
+   * Demande d'AJOUT d'un connecteur à Claude Code (#290, D4 ; version négociée ≥
+   * `CLAUDE_CONNECTORS_PROTOCOL_VERSION`, sinon `error`). Le site ne peut que demander : rien n'est
+   * écrit sans l'accord LOCAL de l'utilisateur (terminal du bridge ou fenêtre de la coque), car un
+   * connecteur `stdio` exécute une commande. Réponse à l'émetteur seul : `connector.added` (puis
+   * `connectors.listed` diffusé) ou `connector.add_failed`.
    *
    * Contrat de sécurité (valeurs NON fiables, venant de l'app) :
-   *  - `requestId` : `TOOL_PROBE_REQUEST_ID_PATTERN`, sinon `error` ; `url` : chaîne de 1 à
-   *    `MAX_TOOL_URL_LENGTH` caractères, sinon `error` avec `requestId` ;
-   *  - avant toute requête : adresse refusée par les règles partagées ⇒ `invalid` ; hôte non local en
-   *    IP littérale de bouclage, privée ou lien-local ⇒ `forbidden_address` ; budget épuisé
-   *    (`MAX_TOOL_PROBES_PER_WINDOW` par `TOOL_PROBE_WINDOW_MS`) ou sonde déjà en cours pour cette
-   *    connexion ⇒ `rate_limited` ;
-   *  - requêtes bornées (délai, taille), sans cookie ni identifiant (jamais le coffre local) : un POST
-   *    `initialize` (streamable HTTP), puis, sur 4xx hors 401, 403 et 429, un GET SSE (ancien
-   *    transport) ; jamais `notifications/initialized` ni appel d'outil ; la session éventuellement
-   *    ouverte (`Mcp-Session-Id`) est fermée par un DELETE ;
-   *  - au plus `TOOL_PROBE_DEADLINE_MS` en tout, sinon `unreachable`.
+   *  - `requestId` : `CLAUDE_CONNECTOR_REQUEST_ID_PATTERN`, sinon `error` ;
+   *  - `connector` (`ClaudeConnectorDraft`) revalidé par les règles partagées (`tools.ts`) puis
+   *    locales (programme résolu dans le `PATH`), sinon `connector.add_failed` `invalid_connector`
+   *    sans rien afficher ;
+   *  - l'accord local affiche la commande complète ou l'adresse, avec l'avertissement d'exécution, et
+   *    permet d'y saisir, masqués et facultatifs, des en-têtes ou des variables d'environnement ;
+   *  - le bridge construit alors la configuration et la passe à
+   *    `claude mcp add-json <nom> - --scope user` sur l'ENTRÉE STANDARD : aucun secret dans les
+   *    arguments du processus, les journaux ni le protocole ;
+   *  - une demande à la fois est affichée (file bornée, comme `tool.link`).
    */
-  | { type: "tools.probe"; requestId: Id; url: string }
+  | { type: "connector.add"; requestId: Id; connector: ClaudeConnectorDraft }
+  /**
+   * « Se connecter » à un connecteur Claude Code (#290, D6 ; version négociée ≥
+   * `CLAUDE_CONNECTORS_PROTOCOL_VERSION`, sinon `error`) : le bridge ouvre sur l'ordinateur un
+   * terminal du système qui exécute `claude mcp login <nom>` avec son binaire Claude ; la connexion
+   * se fait dans la CLI officielle et le navigateur de l'ordinateur. Pas d'accord local (comme
+   * `claude.login`) : seule la page du service s'ouvre. Réponse à l'émetteur seul
+   * `connector.login_started` ou `connector.login_failed` ; à la fermeture du terminal, le bridge
+   * relit la liste et diffuse `connectors.listed`.
+   *
+   * Contrat de sécurité (valeurs NON fiables) : `name` conforme à `isClaudeConnectorName`, sinon
+   * `error` ; présent dans la DERNIÈRE liste du bridge, sinon `unknown_connector` ; état permettant
+   * la connexion (`canLogInClaudeConnector`), sinon `not_loginable` ; dans les deux cas aucun
+   * processus lancé. Le nom passe au terminal par une variable d'environnement, jamais interpolé dans
+   * une ligne de commande ; sortie jamais relayée. Anti-rafale par nom : une demande répétée de près
+   * reçoit `connector.login_started` sans rien relancer.
+   */
+  | { type: "connector.login"; name: string }
+  /**
+   * Demande de RETRAIT d'un connecteur de Claude Code (#290, D5 ; version négociée ≥
+   * `CLAUDE_CONNECTORS_PROTOCOL_VERSION`, sinon `error`) : la configuration Claude Code de
+   * l'utilisateur est modifiée, donc accord LOCAL d'abord, puis `claude mcp remove <nom> --scope user`.
+   * Réponse à l'émetteur seul : `connector.removed` (puis `connectors.listed` diffusé) ou
+   * `connector.remove_failed`.
+   *
+   * Contrat de sécurité (valeurs NON fiables) : `requestId` conforme à
+   * `CLAUDE_CONNECTOR_REQUEST_ID_PATTERN` et `name` à `isClaudeConnectorName`, sinon `error` ; nom
+   * présent dans la DERNIÈRE liste du bridge, sinon `unknown_connector`, et de portée `user`, sinon
+   * `not_removable` (claude.ai : à retirer sur claude.ai) ; aucun processus lancé dans ces cas.
+   */
+  | { type: "connector.remove"; requestId: Id; name: string }
   /**
    * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
    * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
@@ -1886,8 +1852,10 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "tool.link": true,
   "tools.check": true,
   "tools.discover": true,
-  "tools.store_secrets": true,
-  "tools.probe": true,
+  "connectors.list": true,
+  "connector.add": true,
+  "connector.login": true,
+  "connector.remove": true,
   "models.check": true,
   "claude.check": true,
   "claude.login": true,
@@ -1932,8 +1900,13 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "tool.status": true,
   "tools.checked": true,
   "tools.discovered": true,
-  "tools.secrets_stored": true,
-  "tools.probed": true,
+  "connectors.listed": true,
+  "connector.added": true,
+  "connector.add_failed": true,
+  "connector.login_started": true,
+  "connector.login_failed": true,
+  "connector.removed": true,
+  "connector.remove_failed": true,
   "models.checked": true,
   "claude.checked": true,
   "claude.login_started": true,

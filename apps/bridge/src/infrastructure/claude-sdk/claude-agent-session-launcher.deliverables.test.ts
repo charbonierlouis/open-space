@@ -62,7 +62,7 @@ describe("ClaudeAgentSessionLauncher — livrables (#124)", () => {
         type: "sdk",
         name: "open_space_deliverables",
       });
-      expect(options.allowedTools).toContain(DECLARE_DELIVERABLE_TOOL_NAME);
+      expect(options.allowedTools).toBeUndefined();
     },
   );
 
@@ -76,6 +76,6 @@ describe("ClaudeAgentSessionLauncher — livrables (#124)", () => {
   it("ne change ni le mode de permission ni la configuration MCP stricte", () => {
     const options = launch();
     expect(options.permissionMode).toBe("default");
-    expect(options.strictMcpConfig).toBe(true);
+    expect(options.strictMcpConfig).not.toBe(true);
   });
 });

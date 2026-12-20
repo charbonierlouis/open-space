@@ -29,32 +29,23 @@ class FakeChannel implements ChannelLike {
 
 const importable = {
   entryId: "abc_DEF-123",
-  origins: [{ source: "claude_code_project", project: "site" }, { source: "claude_desktop" }],
-  secretCount: 2,
-  storableSecretCount: 1,
+  origins: [{ source: "claude_code_plugins" }],
   importable: true,
-  tool: {
-    id: "github",
-    kind: "connector",
-    name: "GitHub",
-    transport: "http",
-    url: "https://api.example.com/mcp",
-  },
+  plugin: "outils@marche",
+  pluginVersion: "1.2.3",
+  tool: { id: "outils", kind: "plugin", name: "Outils", path: "plugins/outils" },
 };
 
 const refusedEntry = {
   entryId: "ref-1",
-  origins: [{ source: "claude_desktop" }],
-  secretCount: 1,
-  storableSecretCount: 0,
+  origins: [{ source: "claude_code_plugins" }],
   importable: false,
-  refusal: "secret_in_args",
-  kind: "connector",
+  refusal: "outside_plugins_root",
+  kind: "plugin",
   name: "Piégé",
-  transport: "stdio",
 };
 
-describe("BridgeToolDiscovery", () => {
+describe("BridgeToolDiscovery : plugins installés (#148, #290)", () => {
   let channel: FakeChannel;
   let bridge: BridgeToolDiscovery;
   let notices: DiscoveryNotice[];
@@ -66,44 +57,21 @@ describe("BridgeToolDiscovery", () => {
     bridge.subscribe((n) => notices.push(n));
   });
 
-  describe("commandes", () => {
-    it("discover envoie tools.discover sans paramètre", () => {
-      expect(bridge.discover()).toBe(true);
-      expect(channel.posted).toEqual([{ type: "tools.discover" }]);
-    });
+  it("discover envoie tools.discover sans paramètre, et rend false quand rien n'est parti", () => {
+    expect(bridge.discover()).toBe(true);
+    expect(channel.posted).toEqual([{ type: "tools.discover" }]);
+    channel.open = false;
+    expect(bridge.discover()).toBe(false);
+  });
 
-    it("discover renvoie false quand rien n'est parti", () => {
-      channel.open = false;
-      expect(bridge.discover()).toBe(false);
-    });
-
-    it("storeSecrets envoie les couples entryId → toolId, sans aucune valeur", () => {
-      expect(bridge.storeSecrets("req-1", [{ entryId: "e1", toolId: "github" }])).toBe(true);
-      expect(channel.posted).toEqual([
-        {
-          type: "tools.store_secrets",
-          requestId: "req-1",
-          entries: [{ entryId: "e1", toolId: "github" }],
-        },
-      ]);
-    });
-
-    it("storeSecrets borne le nombre de couples", () => {
-      const many = Array.from({ length: 80 }, (_, i) => ({ entryId: `e${i}`, toolId: "x" }));
-      bridge.storeSecrets("req-1", many);
-      const sent = channel.posted[0]!.entries as unknown[];
-      expect(sent).toHaveLength(50);
-    });
+  it("n'a plus de rangement de secrets", () => {
+    expect(bridge).not.toHaveProperty("storeSecrets");
   });
 
   describe("tools.discovered", () => {
     const message = (over: Record<string, unknown> = {}): ChannelMessage => ({
       type: "tools.discovered",
-      sources: [
-        { source: "claude_code_user", state: "ok" },
-        { source: "claude_desktop", state: "absent" },
-        { source: "claude_code_project", state: "invalid", project: "site" },
-      ],
+      sources: [{ source: "claude_code_plugins", state: "ok" }],
       entries: [importable, refusedEntry],
       truncated: true,
       ...over,
@@ -115,33 +83,23 @@ describe("BridgeToolDiscovery", () => {
         {
           type: "discovered",
           report: {
-            sources: [
-              { source: "claude_code_user", state: "ok" },
-              { source: "claude_desktop", state: "absent" },
-              { source: "claude_code_project", state: "invalid", project: "site" },
-            ],
+            sources: [{ source: "claude_code_plugins", state: "ok" }],
             entries: [
               {
                 entryId: "abc_DEF-123",
-                origins: [
-                  { source: "claude_code_project", project: "site" },
-                  { source: "claude_desktop" },
-                ],
-                secretCount: 2,
-                storableSecretCount: 1,
+                origins: [{ source: "claude_code_plugins" }],
                 importable: true,
+                plugin: "outils@marche",
+                pluginVersion: "1.2.3",
                 tool: importable.tool,
               },
               {
                 entryId: "ref-1",
-                origins: [{ source: "claude_desktop" }],
-                secretCount: 1,
-                storableSecretCount: 0,
+                origins: [{ source: "claude_code_plugins" }],
                 importable: false,
-                refusal: "secret_in_args",
-                kind: "connector",
+                refusal: "outside_plugins_root",
+                kind: "plugin",
                 name: "Piégé",
-                transport: "stdio",
               },
             ],
             truncated: true,
@@ -150,46 +108,66 @@ describe("BridgeToolDiscovery", () => {
       ]);
     });
 
-    it("conserve le nom@marketplace et la version d'un plugin", () => {
-      channel.receive(
-        message({
-          entries: [
-            {
-              ...refusedEntry,
-              entryId: "p1",
-              refusal: "outside_plugins_root",
-              kind: "plugin",
-              transport: undefined,
-              plugin: "outils@marche",
-              pluginVersion: "1.2.3",
-            },
-          ],
-        }),
-      );
-      const report = (notices[0] as Extract<DiscoveryNotice, { type: "discovered" }>).report;
-      expect(report.entries[0]).toMatchObject({ plugin: "outils@marche", pluginVersion: "1.2.3" });
-    });
-
-    it("recopie champ par champ : un champ en trop (secret) n'est jamais relayé", () => {
+    it("recopie champ par champ : un champ en trop (secret, commande, adresse) n'est jamais relayé", () => {
       channel.receive(
         message({
           entries: [
             {
               ...importable,
               env: { TOKEN: "ghp_secret" },
-              tool: { ...importable.tool, headers: { A: "b" } },
+              secretCount: 2,
+              tool: {
+                ...importable.tool,
+                headers: { A: "b" },
+                command: "npx x",
+                url: "https://x.example.com",
+              },
             },
           ],
         }),
       );
-      expect(JSON.stringify(notices)).not.toContain("ghp_secret");
-      expect(JSON.stringify(notices)).not.toContain("headers");
+      const text = JSON.stringify(notices);
+      expect(text).not.toContain("ghp_secret");
+      expect(text).not.toContain("headers");
+      expect(text).not.toContain("npx x");
+      expect(text).not.toContain("secretCount");
     });
 
-    it("écarte l'entrée mal formée sans perdre les autres", () => {
-      channel.receive(message({ entries: [null, { importable: true }, importable] }));
+    it("écarte une entrée de connecteur (plus un type d'outil) et une entrée mal formée, sans perdre les autres", () => {
+      channel.receive(
+        message({
+          entries: [
+            null,
+            { importable: true },
+            { ...importable, entryId: "conn", tool: { ...importable.tool, kind: "connector" } },
+            importable,
+          ],
+        }),
+      );
       const report = (notices[0] as Extract<DiscoveryNotice, { type: "discovered" }>).report;
       expect(report.entries.map((e) => e.entryId)).toEqual(["abc_DEF-123"]);
+    });
+
+    it("écarte une source inconnue et un identifiant d'entrée invalide", () => {
+      channel.receive(
+        message({
+          sources: [
+            { source: "claude_desktop", state: "ok" },
+            { source: "claude_code_plugins", state: "ok" },
+          ],
+          entries: [{ ...importable, entryId: "a b" }],
+        }),
+      );
+      expect(notices).toEqual([
+        {
+          type: "discovered",
+          report: {
+            sources: [{ source: "claude_code_plugins", state: "ok" }],
+            entries: [],
+            truncated: true,
+          },
+        },
+      ]);
     });
 
     it("ignore une réponse dont la forme est invalide", () => {
@@ -205,79 +183,8 @@ describe("BridgeToolDiscovery", () => {
     });
   });
 
-  describe("tools.secrets_stored", () => {
-    it("traduit les issues par entrée", () => {
-      channel.receive({
-        type: "tools.secrets_stored",
-        requestId: "req-1",
-        results: [
-          { entryId: "e1", toolId: "github", outcome: "stored" },
-          { entryId: "e2", toolId: "notion", outcome: "expired" },
-        ],
-      });
-      expect(notices).toEqual([
-        {
-          type: "secrets_stored",
-          requestId: "req-1",
-          results: [
-            { entryId: "e1", toolId: "github", outcome: "stored" },
-            { entryId: "e2", toolId: "notion", outcome: "expired" },
-          ],
-        },
-      ]);
-    });
-
-    it("écarte une issue inconnue ou un résultat mal formé", () => {
-      channel.receive({
-        type: "tools.secrets_stored",
-        requestId: "req-1",
-        results: [
-          { entryId: "e1", toolId: "github", outcome: "peut-être" },
-          null,
-          { entryId: "e2", toolId: "notion", outcome: "stored", value: "ghp_x" },
-        ],
-      });
-      expect(notices).toEqual([
-        {
-          type: "secrets_stored",
-          requestId: "req-1",
-          results: [{ entryId: "e2", toolId: "notion", outcome: "stored" }],
-        },
-      ]);
-      expect(JSON.stringify(notices)).not.toContain("ghp_x");
-    });
-
-    it("ignore une réponse sans requestId", () => {
-      channel.receive({ type: "tools.secrets_stored", results: [] });
-      expect(notices).toEqual([]);
-    });
-  });
-
-  it("écarte une entrée sans storableSecretCount valide, ou supérieur à secretCount", () => {
-    for (const storableSecretCount of [undefined, -1, 3, 0.5, "1"]) {
-      channel.receive({
-        type: "tools.discovered",
-        sources: [],
-        entries: [{ ...importable, storableSecretCount }],
-        truncated: false,
-      });
-    }
-    expect(notices).toEqual(
-      Array.from({ length: 5 }, () => ({
-        type: "discovered",
-        report: { sources: [], entries: [], truncated: false },
-      })),
-    );
-  });
-
-  it("une erreur du bridge portant un requestId est signalée, sans son message", () => {
+  it("ignore les erreurs du bridge : plus aucune demande n'attend de réponse ici", () => {
     channel.receive({ type: "error", message: "détail interne", requestId: "req-1" });
-    expect(notices).toEqual([{ type: "secrets_error", requestId: "req-1" }]);
-  });
-
-  it("une erreur sans requestId est ignorée", () => {
-    channel.receive({ type: "error", message: "x" });
-    channel.receive({ type: "error", message: "x", requestId: "" });
     expect(notices).toEqual([]);
   });
 

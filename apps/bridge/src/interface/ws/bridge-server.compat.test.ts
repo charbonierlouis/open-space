@@ -3,6 +3,7 @@
 import {
   BRIDGE_CLOSE_CODES,
   MAINTENANCE_SESSION_TIMEOUT_MS,
+  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   type BridgeEvent,
 } from "@open-space/shared/contracts";
@@ -97,28 +98,20 @@ describe("écoute", () => {
 });
 
 describe("poignée de main : plage négociée", () => {
-  it("site v13 [12,13] : bridge.hello porte la version négociée, la version du bridge et le mode", async () => {
+  it("site à la version courante : bridge.hello porte la version négociée, la version du bridge et le mode", async () => {
     const s = await start();
-    const c = await open(s.port, hello(12, 13));
+    const c = await open(s.port, hello(MIN_PROTOCOL_VERSION, PROTOCOL_VERSION));
     expect(await c.nextMessage()).toEqual({
       type: "bridge.hello",
-      protocolVersion: 13,
+      protocolVersion: PROTOCOL_VERSION,
       bridgeVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/),
       launchMode: "cli",
     });
   });
 
-  it("site v12 (sans max) face à ce bridge v13 : négocie 12, connexion conservée", async () => {
-    const s = await start();
-    const c = await open(s.port, hello(12));
-    expect(await c.nextMessage()).toMatchObject({ type: "bridge.hello", protocolVersion: 12 });
-    expect(await c.nextMessage()).toMatchObject({ type: "bridge.snapshot" });
-    expect(c.ws.readyState).toBe(WebSocket.OPEN);
-  });
-
   it("site plus récent que le bridge mais avec le minimum commun : négocie la version du bridge", async () => {
     const s = await start();
-    const c = await open(s.port, hello(12, 99));
+    const c = await open(s.port, hello(MIN_PROTOCOL_VERSION, 99));
     expect(await c.nextMessage()).toMatchObject({
       type: "bridge.hello",
       protocolVersion: PROTOCOL_VERSION,
@@ -127,13 +120,13 @@ describe("poignée de main : plage négociée", () => {
 
   it("annonce le mode de lancement fourni à la composition", async () => {
     const s = await start({ launchMode: "desktop" });
-    const c = await open(s.port, hello(12, 13));
+    const c = await open(s.port, hello(PROTOCOL_VERSION));
     expect(await c.nextMessage()).toMatchObject({ type: "bridge.hello", launchMode: "desktop" });
   });
 
   it("une plage illisible (min > max) : invalid_message (4004)", async () => {
     const s = await start();
-    const c = await open(s.port, hello(13, 12));
+    const c = await open(s.port, hello(PROTOCOL_VERSION, MIN_PROTOCOL_VERSION - 1));
     expect(await c.nextMessage()).toMatchObject({
       type: "bridge.rejected",
       reason: "invalid_message",
@@ -145,12 +138,12 @@ describe("poignée de main : plage négociée", () => {
 describe("refus protocol_mismatch enrichi", () => {
   it("app trop ancienne : outdated app, plage et mode du bridge, fermeture 4002 (sans max, sans token vérifié)", async () => {
     const s = await start();
-    const c = await open(s.port, hello(3, 11, "faux"));
+    const c = await open(s.port, hello(3, MIN_PROTOCOL_VERSION - 1, "faux"));
     expect(await c.nextMessage()).toEqual({
       type: "bridge.rejected",
       reason: "protocol_mismatch",
       protocolVersion: PROTOCOL_VERSION,
-      minProtocolVersion: 12,
+      minProtocolVersion: MIN_PROTOCOL_VERSION,
       outdated: "app",
       launchMode: "cli",
     });
@@ -204,7 +197,7 @@ describe("session de maintenance", () => {
       type: "bridge.rejected",
       reason: "protocol_mismatch",
       protocolVersion: PROTOCOL_VERSION,
-      minProtocolVersion: 12,
+      minProtocolVersion: MIN_PROTOCOL_VERSION,
       outdated: "bridge",
       launchMode: "cli",
       maintenance: true,
@@ -313,9 +306,10 @@ class RecordingUpdater implements BridgeUpdater {
 describe("bridge.update en session normale", () => {
   it("bridge en ligne de commande : unsupported, à l'émetteur seul", async () => {
     const s = await start();
-    const a = await open(s.port, hello(12, 13));
-    const b = await open(s.port, hello(12, 13));
+    const a = await open(s.port, hello(PROTOCOL_VERSION));
+    const b = await open(s.port, hello(PROTOCOL_VERSION));
     for (const c of [a, b]) {
+      await c.nextMessage();
       await c.nextMessage();
       await c.nextMessage();
     }
@@ -329,19 +323,11 @@ describe("bridge.update en session normale", () => {
     expect(b.messages).toEqual([]);
   });
 
-  it("pair négocié en v12 : bridge.update est refusé comme une commande inconnue (error)", async () => {
-    const s = await start();
-    const c = await open(s.port, hello(12));
-    await c.nextMessage();
-    await c.nextMessage();
-    c.ws.send(JSON.stringify({ type: "bridge.update", requestId: "r1" }));
-    expect(await c.nextMessage()).toMatchObject({ type: "error" });
-  });
-
   it("application de bureau : checking, progression, installing", async () => {
     const updater = new RecordingUpdater({ kind: "ready", version: "2.0.0" });
     const s = await start({ launchMode: "desktop", updater });
-    const c = await open(s.port, hello(12, 13));
+    const c = await open(s.port, hello(PROTOCOL_VERSION));
+    await c.nextMessage();
     await c.nextMessage();
     await c.nextMessage();
     c.ws.send(JSON.stringify({ type: "bridge.update", requestId: "r1", force: true }));
@@ -370,7 +356,7 @@ describe("refus : marche à suivre dans la console du bridge en ligne de command
   it("app trop ancienne : recharger la page", async () => {
     const logger = new FakeLogger();
     const s = await start({ logger });
-    const c = await open(s.port, hello(3, 11));
+    const c = await open(s.port, hello(3, MIN_PROTOCOL_VERSION - 1));
     await c.nextMessage();
     expect(logger.infos.join("\n")).toContain("Rechargez la page d'Open Space");
   });

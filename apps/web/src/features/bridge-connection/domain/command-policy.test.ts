@@ -1,8 +1,13 @@
-import { TOOL_DISCOVERY_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import {
+  CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  TOOL_DISCOVERY_PROTOCOL_VERSION,
+} from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
+  isClaudeConnectorsAvailable,
   isCommandAllowedAt,
   isToolDiscoveryAvailable,
+  supportsClaudeConnectors,
   supportsToolDiscovery,
 } from "./command-policy";
 
@@ -31,14 +36,11 @@ describe("claude.login (#216)", () => {
 });
 
 describe("isCommandAllowedAt (#148)", () => {
-  it.each(["tools.discover", "tools.store_secrets"])(
-    "%s n'est envoyée qu'à partir de la v16 négociée",
-    (type) => {
-      expect(isCommandAllowedAt(type, 15)).toBe(false);
-      expect(isCommandAllowedAt(type, null)).toBe(false);
-      expect(isCommandAllowedAt(type, 16)).toBe(true);
-    },
-  );
+  it("tools.discover n'est envoyée qu'à partir de la v16 négociée", () => {
+    expect(isCommandAllowedAt("tools.discover", 15)).toBe(false);
+    expect(isCommandAllowedAt("tools.discover", null)).toBe(false);
+    expect(isCommandAllowedAt("tools.discover", 16)).toBe(true);
+  });
 
   it("les autres commandes ne dépendent pas de la version négociée", () => {
     expect(isCommandAllowedAt("tools.check", 12)).toBe(true);
@@ -68,4 +70,38 @@ describe("isToolDiscoveryAvailable : bouton « Importer depuis mon Claude » (#1
       expect(isToolDiscoveryAvailable({ status, negotiatedProtocolVersion: 16 })).toBe(false);
     },
   );
+});
+
+describe("connecteurs Claude Code (#290)", () => {
+  it("le protocole des connecteurs est la v27", () => {
+    expect(CLAUDE_CONNECTORS_PROTOCOL_VERSION).toBe(27);
+  });
+
+  it.each(["connectors.list", "connector.add", "connector.login", "connector.remove"])(
+    "%s n'est envoyée qu'à partir de la version négociée des connecteurs",
+    (type) => {
+      expect(isCommandAllowedAt(type, CLAUDE_CONNECTORS_PROTOCOL_VERSION - 1)).toBe(false);
+      expect(isCommandAllowedAt(type, null)).toBe(false);
+      expect(isCommandAllowedAt(type, CLAUDE_CONNECTORS_PROTOCOL_VERSION)).toBe(true);
+      expect(isCommandAllowedAt(type, CLAUDE_CONNECTORS_PROTOCOL_VERSION + 1)).toBe(true);
+    },
+  );
+
+  it("supportsClaudeConnectors : refuse sans version négociée ou en dessous", () => {
+    expect(supportsClaudeConnectors(null)).toBe(false);
+    expect(supportsClaudeConnectors(26)).toBe(false);
+    expect(supportsClaudeConnectors(27)).toBe(true);
+  });
+
+  it("isClaudeConnectorsAvailable : ordinateur relié ET version négociée", () => {
+    expect(
+      isClaudeConnectorsAvailable({ status: "connected", negotiatedProtocolVersion: 27 }),
+    ).toBe(true);
+    expect(
+      isClaudeConnectorsAvailable({ status: "connected", negotiatedProtocolVersion: null }),
+    ).toBe(false);
+    expect(
+      isClaudeConnectorsAvailable({ status: "disconnected", negotiatedProtocolVersion: 27 }),
+    ).toBe(false);
+  });
 });

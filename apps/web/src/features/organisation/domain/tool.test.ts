@@ -3,6 +3,7 @@ import {
   BROWSER_TOOL_ID,
   MAX_COMPANY_TOOLS,
   TOOL_FIELDS,
+  TOOL_KINDS,
   addTool,
   createTool,
   slugifyToolName,
@@ -10,18 +11,10 @@ import {
   type ToolRef,
 } from "./tool";
 
-const stdio: ToolDraft = {
-  kind: "connector",
-  name: "Dépôt GitHub",
-  transport: "stdio",
-  command: "npx -y @modelcontextprotocol/server-github",
-};
-const http: ToolDraft = {
-  kind: "connector",
-  name: "Documentation",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
-};
+// Outils de l'entreprise (#116) : depuis #290 (v27), plugin local ou navigateur seulement. Les
+// connecteurs MCP viennent de Claude Code (`claude-connector-draft.ts`).
+
+const base: ToolDraft = { kind: "plugin", name: "Dépôt GitHub", path: "plugins/depot-github" };
 
 function created(draft: ToolDraft): ToolRef {
   const result = createTool(draft);
@@ -37,7 +30,7 @@ function refusal(draft: ToolDraft) {
 
 describe("identifiant stable d'un outil", () => {
   it("dérive un slug du nom quand aucun identifiant n'est donné", () => {
-    expect(created(stdio).id).toBe("depot-github");
+    expect(created(base).id).toBe("depot-github");
   });
 
   it("slugifie : accents retirés, minuscules, tirets", () => {
@@ -45,201 +38,33 @@ describe("identifiant stable d'un outil", () => {
   });
 
   it("garde l'identifiant fourni s'il est un slug valide", () => {
-    expect(created({ ...stdio, id: "gh" }).id).toBe("gh");
+    expect(created({ ...base, id: "gh" }).id).toBe("gh");
   });
 
   it.each(["", "GH", "a b", "-a", "a-", "a--b", "é", "x".repeat(41)])(
     "refuse l'identifiant %j",
     (id) => {
-      expect(refusal({ ...stdio, id })).toMatchObject({ code: "invalid", field: "id" });
+      expect(refusal({ ...base, id })).toMatchObject({ code: "invalid", field: "id" });
     },
   );
 
-  it("réserve le slug « browser » au navigateur : un connecteur ou un plugin nommé « Browser » est refusé", () => {
-    expect(refusal({ ...stdio, name: "Browser" })).toMatchObject({ code: "invalid", field: "id" });
-    expect(refusal({ ...stdio, id: "browser" })).toMatchObject({ field: "id" });
-    expect(refusal({ kind: "plugin", name: "Browser", path: "plugins/b" })).toMatchObject({
-      field: "id",
-    });
+  it("réserve le slug « browser » au navigateur : un plugin nommé « Browser » est refusé", () => {
+    expect(refusal({ ...base, name: "Browser" })).toMatchObject({ code: "invalid", field: "id" });
+    expect(refusal({ ...base, id: "browser" })).toMatchObject({ field: "id" });
   });
 
   it("refuse un nom dont le slug est vide", () => {
-    expect(refusal({ ...stdio, name: "???" })).toMatchObject({ code: "invalid", field: "id" });
+    expect(refusal({ ...base, name: "???" })).toMatchObject({ code: "invalid", field: "id" });
   });
 });
 
 describe("nom", () => {
   it("est rogné", () => {
-    expect(created({ ...stdio, name: "  GitHub  " }).name).toBe("GitHub");
+    expect(created({ ...base, name: "  GitHub  " }).name).toBe("GitHub");
   });
 
   it.each(["", "   ", "x".repeat(81)])("refuse le nom %j", (name) => {
-    expect(refusal({ ...stdio, name })).toMatchObject({ code: "invalid", field: "name" });
-  });
-});
-
-describe("connecteur stdio", () => {
-  it("garde la commande (nom et arguments) et aucune URL", () => {
-    expect(created(stdio)).toEqual({
-      id: "depot-github",
-      kind: "connector",
-      name: "Dépôt GitHub",
-      transport: "stdio",
-      command: "npx -y @modelcontextprotocol/server-github",
-    });
-  });
-
-  it("exige une commande", () => {
-    expect(refusal({ ...stdio, command: undefined })).toMatchObject({ field: "command" });
-    expect(refusal({ ...stdio, command: "  " })).toMatchObject({ field: "command" });
-  });
-
-  it("refuse une URL (réservée à http et sse)", () => {
-    expect(refusal({ ...stdio, url: "https://x.example.com" })).toMatchObject({ field: "url" });
-  });
-
-  it("borne la longueur de la commande et refuse les retours à la ligne", () => {
-    expect(refusal({ ...stdio, command: "x".repeat(301) })).toMatchObject({ field: "command" });
-    expect(refusal({ ...stdio, command: "npx a\nrm -rf /" })).toMatchObject({ field: "command" });
-  });
-
-  it.each([
-    "npx server; rm -rf x",
-    "npx server | tee x",
-    "npx server & x",
-    "npx server && x",
-    "npx $HOME/server",
-    "npx `id`",
-    "npx server > out",
-    "npx server < in",
-    "npx server\nrm x",
-  ])("refuse un métacaractère de shell : %j", (command) => {
-    expect(refusal({ ...stdio, command })).toMatchObject({ code: "invalid", field: "command" });
-  });
-
-  it.each([
-    "npx -y tokenizer-mcp",
-    "npx -y @scope/server --tokenizer fast",
-    "uvx desk-tools --verbose",
-    "npx -y @modelcontextprotocol/server-github",
-  ])("accepte une commande sans secret (pas de faux positif) : %s", (command) => {
-    expect(created({ ...stdio, command }).command).toBe(command);
-  });
-
-  it.each([
-    "npx server ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-    "npx server gho_abcdefghijklmnopqrstuvwxyz0123456789",
-    "npx server github_pat_11ABCDEFG0abcdefghijkl",
-    "npx server sk-abcdefghijklmnop1234",
-    "npx server xoxb-1234-5678-abcdef",
-    "npx server xoxp-1234-5678-abcdef",
-    "npx server AKIAABCDEFGHIJKLMNOP",
-    "curl -H Authorization:xyz",
-    "server Authorization: abc",
-    "server Bearer abc123",
-    "server Basic dXNlcjpwYXNz",
-  ])("refuse un jeton connu ou un en-tête d'autorisation en argument : %s", (command) => {
-    expect(refusal({ ...stdio, command })).toMatchObject({ code: "invalid", field: "command" });
-  });
-
-  it.each([
-    "server --token=abc123",
-    "server --api-key abc123",
-    "server --password hunter2",
-    "GITHUB_TOKEN=ghp_x server",
-    "server --secret=x",
-  ])("refuse une commande qui porte un secret : %s", (command) => {
-    expect(refusal({ ...stdio, command })).toMatchObject({ code: "invalid", field: "command" });
-  });
-});
-
-describe("connecteur http ou sse", () => {
-  it.each(["http", "sse"] as const)("accepte une URL https en %s", (transport) => {
-    expect(created({ ...http, transport })).toMatchObject({
-      transport,
-      url: "https://docs.example.com/mcp",
-    });
-  });
-
-  it.each(["http://127.0.0.1:8080/mcp", "http://localhost:3001/sse", "http://[::1]:9/mcp"])(
-    "accepte l'URL locale %s",
-    (url) => {
-      expect(created({ ...http, url }).url).toBe(url);
-    },
-  );
-
-  it.each([
-    ["tabulation", "https://bon.example\t.pirate.com/mcp"],
-    ["retour à la ligne", "https://docs.example.com/\nmcp"],
-    ["espace", "https://docs.example.com/m cp"],
-    ["caractère de contrôle", "https://docs.example.com/\u0001mcp"],
-  ])("refuse une URL qui contient un caractère blanc ou de contrôle : %s", (_label, url) => {
-    expect(refusal({ ...http, url })).toMatchObject({ field: "url" });
-  });
-
-  it("exige une URL, et refuse une commande", () => {
-    expect(refusal({ ...http, url: undefined })).toMatchObject({ field: "url" });
-    expect(refusal({ ...http, command: "npx x" })).toMatchObject({ field: "command" });
-  });
-
-  it.each([
-    "http://docs.example.com/mcp",
-    "ftp://docs.example.com/mcp",
-    "javascript:alert(1)",
-    "pas une url",
-    "https://",
-    `https://docs.example.com/${"a".repeat(500)}`,
-  ])("refuse l'URL %s", (url) => {
-    expect(refusal({ ...http, url })).toMatchObject({ code: "invalid", field: "url" });
-  });
-
-  it("refuse une URL qui contient des identifiants", () => {
-    expect(refusal({ ...http, url: "https://user:pass@docs.example.com/mcp" })).toMatchObject({
-      field: "url",
-    });
-    expect(refusal({ ...http, url: "https://user@docs.example.com/mcp" })).toMatchObject({
-      field: "url",
-    });
-  });
-
-  it.each(["?token=abc", "?api_key=abc", "?key=abc", "?access_token=x", "?a=1&secret=2", "?sig=x"])(
-    "refuse une query string suspecte %s",
-    (query) => {
-      expect(refusal({ ...http, url: `https://docs.example.com/mcp${query}` })).toMatchObject({
-        field: "url",
-      });
-    },
-  );
-
-  it.each(["#access_token=abc", "#section", "#x"])(
-    "refuse un fragment non vide %s (jeton de redirection OAuth)",
-    (fragment) => {
-      expect(refusal({ ...http, url: `https://docs.example.com/mcp${fragment}` })).toMatchObject({
-        field: "url",
-      });
-    },
-  );
-
-  it("accepte une URL sans fragment ; un secret dans le chemin reste indétectable (limite assumée)", () => {
-    expect(created({ ...http, url: "https://docs.example.com/mcp" }).url).toBe(
-      "https://docs.example.com/mcp",
-    );
-  });
-
-  it("accepte une query string anodine", () => {
-    expect(created({ ...http, url: "https://docs.example.com/mcp?lang=fr" }).url).toBe(
-      "https://docs.example.com/mcp?lang=fr",
-    );
-  });
-});
-
-describe("connecteur : transport", () => {
-  it("est requis", () => {
-    expect(refusal({ ...http, transport: undefined })).toMatchObject({ field: "transport" });
-  });
-
-  it("doit être connu", () => {
-    expect(refusal({ ...http, transport: "ws" as "http" })).toMatchObject({ field: "transport" });
+    expect(refusal({ ...base, name })).toMatchObject({ code: "invalid", field: "name" });
   });
 });
 
@@ -281,7 +106,7 @@ describe("plugin local", () => {
     );
   });
 
-  it("refuse transport, URL et commande", () => {
+  it("refuse transport, URL et commande (un plugin n'a que son chemin)", () => {
     expect(refusal({ ...plugin, transport: "stdio" })).toMatchObject({ field: "transport" });
     expect(refusal({ ...plugin, url: "https://x.example.com" })).toMatchObject({ field: "url" });
     expect(refusal({ ...plugin, command: "x" })).toMatchObject({ field: "command" });
@@ -315,15 +140,27 @@ describe("navigateur", () => {
 });
 
 describe("type d'outil", () => {
-  it("doit être connu", () => {
-    expect(refusal({ ...stdio, kind: "skill" as "plugin" })).toMatchObject({ field: "kind" });
+  it("doit être connu : plugin ou navigateur", () => {
+    expect(TOOL_KINDS).toEqual(["plugin", "browser"]);
+    expect(refusal({ ...base, kind: "skill" as "plugin" })).toMatchObject({ field: "kind" });
+  });
+
+  it("n'accepte plus la sorte « connecteur » (les connecteurs viennent de Claude Code)", () => {
+    expect(
+      refusal({
+        kind: "connector" as "plugin",
+        name: "Docs",
+        transport: "http",
+        url: "https://docs.example.com/mcp",
+      } as ToolDraft),
+    ).toMatchObject({ field: "kind" });
   });
 });
 
 describe("aucun secret dans un outil", () => {
   it("ne garde que les champs connus, même si l'entrée en porte d'autres", () => {
     const tool = created({
-      ...stdio,
+      ...base,
       token: "ghp_secret",
       env: { GITHUB_TOKEN: "x" },
       headers: { Authorization: "Bearer x" },
@@ -332,7 +169,8 @@ describe("aucun secret dans un outil", () => {
     expect(JSON.stringify(tool)).not.toMatch(/ghp_secret|Bearer|GITHUB_TOKEN/);
   });
 
-  it("la liste des champs n'a aucun nom de secret", () => {
+  it("la liste des champs n'a aucun nom de secret ni champ de connecteur", () => {
+    expect(TOOL_FIELDS).toEqual(["id", "kind", "name", "path"]);
     expect(TOOL_FIELDS.join(" ")).not.toMatch(
       /token|secret|password|key|header|env|credential|auth/i,
     );
@@ -341,12 +179,12 @@ describe("aucun secret dans un outil", () => {
 
 describe("ajout à l'entreprise", () => {
   it("ajoute l'outil", () => {
-    const result = addTool([], stdio);
+    const result = addTool([], base);
     expect(result).toEqual({ ok: true, value: expect.objectContaining({ id: "depot-github" }) });
   });
 
   it("refuse un identifiant déjà pris dans l'entreprise (conflit)", () => {
-    const result = addTool([created(stdio)], stdio);
+    const result = addTool([created(base)], base);
     expect(result).toMatchObject({ ok: false, error: { code: "tool_exists" } });
   });
 
@@ -360,45 +198,15 @@ describe("ajout à l'entreprise", () => {
 
   it("borne le nombre d'outils de l'entreprise", () => {
     const full = Array.from({ length: MAX_COMPANY_TOOLS }, (_, i) =>
-      created({ ...stdio, id: `outil-${i}`, name: `Outil ${i}` }),
+      created({ ...base, id: `outil-${i}`, name: `Outil ${i}`, path: `plugins/p${i}` }),
     );
-    expect(addTool(full, http)).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(addTool(full, base)).toMatchObject({ ok: false, error: { code: "invalid" } });
   });
 
   it("propage les refus de validation", () => {
-    expect(addTool([], { ...http, url: "http://example.com" })).toMatchObject({
+    expect(addTool([], { ...base, path: "../hors" })).toMatchObject({
       ok: false,
-      error: { field: "url" },
+      error: { field: "path" },
     });
-  });
-});
-
-describe("commande stdio : guillemets et programme (#117, règles du shared kernel)", () => {
-  const command = (value: string) => refusal({ ...stdio, command: value });
-
-  it.each([
-    ['npx "mon serveur"', "guillemet double"],
-    ["npx 'x'", "guillemet simple"],
-    ["npx a\\ b", "barre oblique inverse"],
-  ])("refuse %s (%s) sur le champ command", (value) => {
-    expect(command(value)).toMatchObject({ code: "invalid", field: "command" });
-    expect(command(value).message).toMatch(/guillemet/i);
-  });
-
-  it.each(["./serveur --x", "/usr/bin/node x.js", "../x", "-y serveur", "~/bin/x"])(
-    "refuse le programme qui n'est pas un nom nu : %s",
-    (value) => {
-      expect(command(value)).toMatchObject({ code: "invalid", field: "command" });
-      expect(command(value).message).toMatch(/nom de programme/i);
-    },
-  );
-
-  it.each([
-    "npx -y @modelcontextprotocol/server-github",
-    "uvx mcp-server-git",
-    "docker run x",
-    "node",
-  ])("accepte %s", (value) => {
-    expect(created({ ...stdio, command: value }).command).toBe(value);
   });
 });

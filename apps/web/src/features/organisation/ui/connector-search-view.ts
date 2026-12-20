@@ -57,10 +57,11 @@ export function connectorSearchReducer(
   }
 }
 
-/** `connect` : détection puis connexion ; `key` : « Avancé › Clé d'accès » prérempli. */
-export type SuggestionAction =
-  | { readonly kind: "connect"; readonly label: string }
-  | { readonly kind: "key"; readonly label: string };
+/** Le registre ne fait que PRÉREMPLIR « Ajouter un connecteur » (#290) : l'ajout passe par Claude Code. */
+export interface SuggestionAction {
+  readonly kind: "prefill";
+  readonly label: string;
+}
 
 export interface SuggestionItem {
   readonly key: string;
@@ -95,27 +96,27 @@ function itemOf(suggestion: ConnectorSuggestion, index: number): SuggestionItem 
     notice: UNVERIFIED_NOTICE,
     suggestion,
   };
-  const label = `Connecter ${suggestion.name}`;
+  const label = `Préremplir ${suggestion.name}`;
   switch (suggestion.kind) {
     case "connectable":
       return {
         ...base,
         kindLabel: "Connexion directe",
         hint: null,
-        action: { kind: "connect", label },
+        action: { kind: "prefill", label },
       };
     case "key_required":
       return {
         ...base,
         kindLabel: "Demande une clé d'accès",
         hint: `La clé se saisit sur votre ordinateur, jamais dans cette page. ${keyHeaderNotice(suggestion.headerName)}`,
-        action: { kind: "key", label },
+        action: { kind: "prefill", label },
       };
     case "local_install":
       return {
         ...base,
-        kindLabel: "Installation locale (Avancé)",
-        hint: "Ouvrez « Avancé » pour saisir la commande locale.",
+        kindLabel: "Installation locale",
+        hint: "Saisissez la commande dans « Ajouter un connecteur » (programme local) : elle s'exécute sur votre ordinateur.",
         action: null,
       };
   }

@@ -2,7 +2,6 @@ import { MAX_EVENT_TEXT_LENGTH, MAX_REPLAYED_FINISHES } from "@open-space/shared
 import {
   AGENT_ACTIONS_PROTOCOL_VERSION,
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   DELIVERABLE_ORIGINS,
   MAX_DELIVERABLES_PER_TASK,
@@ -238,9 +237,6 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     // lui-même les outils interdits). Une restriction n'est jamais retirée pour un bridge v18.
     const version = this.negotiatedVersion();
     const sendsRequestable = version !== null && version >= REQUESTABLE_TOOLS_PROTOCOL_VERSION;
-    // Les niveaux par connecteur (#207) sont un ajout de la v21 : un bridge v20 (ou version inconnue)
-    // garde l'ancien comportement (décision par `toolApproval`), le champ n'est pas envoyé.
-    const sendsConnectorLevels = version !== null && version >= CONNECTOR_LEVELS_PROTOCOL_VERSION;
     // Les niveaux par skill (#209) sont un ajout de la v22 : un bridge plus ancien refuserait le champ.
     const sendsSkillLevels = version !== null && version >= SKILL_LEVELS_PROTOCOL_VERSION;
     // Le contexte d'organisation (#212) est un ajout de la v23 : un bridge plus ancien refuserait le champ.
@@ -260,8 +256,6 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
           agent.requestableTools !== undefined && {
             requestableTools: [...agent.requestableTools],
           }),
-        // `{}` pour un agent sans réglage : le bridge v21 applique alors la nouvelle règle.
-        ...(sendsConnectorLevels && { connectorLevels: { ...agent.connectorLevels } }),
         ...(sendsSkillLevels && { skillLevels: { ...agent.skillLevels } }),
         toolApproval: agent.toolApproval,
         model: agent.model,

@@ -6,7 +6,6 @@ import type {
   McpServerState,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
@@ -102,10 +101,10 @@ const SSE: LaunchTool = {
 const PLUGIN: LaunchTool = { kind: "plugin", id: "mon-plugin", path: "/p/acme/outils" };
 
 describe("ClaudeAgentSessionLauncher — outils reliés", () => {
-  it("sans outil : strictMcpConfig et settingSources [] gardés, aucun serveur ni plugin", () => {
+  it("sans outil : réglages utilisateur lus et MCP non strict (#290, D3), aucun serveur ni plugin", () => {
     const o = options();
-    expect(o.strictMcpConfig).toBe(true);
-    expect(o.settingSources).toEqual([]);
+    expect(o.strictMcpConfig).not.toBe(true);
+    expect(o.settingSources).toEqual(["user"]);
     // Seul le serveur des livrables (#124) est chargé.
     expect(Object.keys(o.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
     expect(o).not.toHaveProperty("plugins");
@@ -154,8 +153,7 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
       "open_space_deliverables",
       "slack",
     ]);
-    expect(o.allowedTools).toContain(VERDICT_TOOL_NAME);
-    expect(o.allowedTools).not.toContain("mcp__github__x");
+    expect(o.allowedTools).toBeUndefined();
   });
 
   it("un outil dont l'identifiant est celui du serveur de verdict n'est jamais chargé", () => {
@@ -173,11 +171,8 @@ describe("ClaudeAgentSessionLauncher — outils reliés", () => {
     expect(text).not.toContain("IGNORE");
   });
 
-  it("aucun outil auto-approuvé en plus pour un connecteur (allowedTools inchangé)", () => {
-    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toEqual([
-      "Read",
-      "mcp__open_space_deliverables__declare_deliverable",
-    ]);
+  it("aucun outil auto-approuvé par le moteur pour un connecteur (pas d'allowedTools)", () => {
+    expect(options({ tools: [STDIO, REMOTE, PLUGIN] }).allowedTools).toBeUndefined();
   });
 });
 
@@ -215,7 +210,7 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
     });
   });
 
-  it("ne relaie que les serveurs reliés de la session (ni verdict ni inconnus)", async () => {
+  it("relaie tous les serveurs chargés, avec leur source : le cœur décide de la confiance (#290)", async () => {
     const reported: McpServerState[][] = [];
     const q = fakeQuery([INIT, SUCCESS], [answer("failed")]);
     await drain(
@@ -226,11 +221,11 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
       ),
     );
     await vi.waitFor(() => expect(reported).toHaveLength(1));
-    expect(reported[0]!.map((s) => s.name)).toEqual(["slack"]);
+    expect(reported[0]!.map((s) => s.name)).toEqual(["slack", "inconnu"]);
     expect(reported[0]![0]!.status).toBe("failed");
   });
 
-  it("sans outil relié : aucune interrogation du moteur", async () => {
+  it("même sans outil relié, le moteur est interrogé : les connecteurs Claude Code sont chargés (#290)", async () => {
     const q = fakeQuery([INIT, SUCCESS], [answer("connected")]);
     await drain(
       new ClaudeAgentSessionLauncher(q.queryFn).launch(
@@ -239,7 +234,7 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
         new AbortController().signal,
       ),
     );
-    expect(q.statusCalls()).toBe(0);
+    expect(q.statusCalls()).toBeGreaterThan(0);
   });
 
   it("serveur encore en attente : nouvel essai tant que la session dure, jusqu'à un état définitif", async () => {
@@ -253,8 +248,12 @@ describe("ClaudeAgentSessionLauncher — statuts des serveurs (mcpServerStatus)"
     );
     const iterator = stream[Symbol.asyncIterator]();
     await iterator.next(); // session en cours (flux suspendu, non terminé)
-    await vi.waitFor(() => expect(reported.at(-1)?.[0]?.status).toBe("connected"));
-    expect(q.statusCalls()).toBe(2);
+    await vi.waitFor(() =>
+      expect(reported.flat().some((s) => s.name === "slack" && s.status === "connected")).toBe(
+        true,
+      ),
+    );
+    expect(q.statusCalls()).toBeGreaterThanOrEqual(2);
     await iterator.return?.();
   });
 

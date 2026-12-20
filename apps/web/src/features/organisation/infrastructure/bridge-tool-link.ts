@@ -1,11 +1,9 @@
 import {
   MAX_COMPANY_TOOLS,
   MAX_TOOL_ID_LENGTH,
-  OAUTH_CONNECTION_PROTOCOL_VERSION,
   MAX_TOOL_LINK_MESSAGE_LENGTH,
   TOOL_ID_PATTERN,
   TOOL_LINK_STATUSES,
-  type ToolLinkMethod,
   type ToolLinkStatus,
 } from "@open-space/shared/domain";
 import type { ToolLinkBridge, ToolLinkNotice } from "../application/tool-link-bridge";
@@ -70,23 +68,16 @@ function toNotice(m: ChannelMessage): ToolLinkNotice | null {
 /**
  * Couche anti-corruption : la liaison des outils, vue à travers le canal vers le bridge
  * (`tool.link`, `tools.check` → `tool.status`, `tools.checked`, `task.started.unavailableTools`).
- * Aucun secret ne passe par ici : la clé se saisit sur l'ordinateur (terminal du bridge ou
- * fenêtre de l'app de bureau).
+ * Aucun secret ne passe par ici. Depuis #290 seuls les plugins et le navigateur se relient : les
+ * connecteurs sont gérés par Claude Code.
  */
 export class BridgeToolLink implements ToolLinkBridge {
-  /** `negotiatedVersion` : version négociée avec le bridge (`null` : inconnue, aucun champ récent). */
-  constructor(
-    private readonly channel: ChannelLike,
-    private readonly negotiatedVersion: () => number | null = () => null,
-  ) {}
+  constructor(private readonly channel: ChannelLike) {}
 
-  link(tool: ToolRef, method?: ToolLinkMethod): boolean {
+  link(tool: ToolRef): boolean {
     const ref = toSessionToolRef(tool);
     if (ref === null) return false;
-    const version = this.negotiatedVersion();
-    const withMethod =
-      method !== undefined && version !== null && version >= OAUTH_CONNECTION_PROTOCOL_VERSION;
-    return this.channel.post({ type: "tool.link", tool: ref, ...(withMethod && { method }) });
+    return this.channel.post({ type: "tool.link", tool: ref });
   }
 
   check(tools: readonly ToolRef[]): boolean {

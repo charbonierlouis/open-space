@@ -25,7 +25,6 @@ import type {
   AgentWorkflowStep,
   AgentWorkflowWorkStep,
   Id,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   SILENT_ORGANISATION_TOOLS,
 } from "../domain";
@@ -45,7 +44,7 @@ type Expect<T extends true> = T;
 type AgentActionEvent = Extract<BridgeEvent, { type: "agent.action" }>;
 
 export type AgentWorkflowsContractTypeTests = [
-  // Protocole v24 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v23.
+  // Protocole v24 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   // (au moins v24 : les versions suivantes gardent les workflows créés par un agent)
   Expect<
     Equal<
@@ -78,7 +77,6 @@ export type AgentWorkflowsContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION, 24>>,
   Expect<Equal<typeof CONTRACT_AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION, 24>>,
   // Cinq outils silencieux, noms complets du serveur d'organisation.

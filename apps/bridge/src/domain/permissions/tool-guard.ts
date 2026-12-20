@@ -1,13 +1,12 @@
 import {
   autoApprovedTools,
-  CONNECTOR_NEVER_MESSAGE,
-  type ConnectorLevels,
-  connectorLevelOf,
   type ForbiddenToolDenial,
   forbiddenToolDenial,
   isForbiddenTool,
   isOperatingTool,
+  isInternalMcpServerName,
   isSilentOperatingTool,
+  mcpServerOfTool,
   silentOrganisationTools,
   SKILL_NEVER_MESSAGE,
   SKILL_TOOL_NAME,
@@ -20,7 +19,13 @@ import {
 import { parseBrowserToolName } from "../browser/tool-input";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
-import { connectorToolLevel } from "../tools/session-tools";
+import { isReservedMcpServerName, normalizeMcpServerName } from "../connectors/mcp-server-name";
+import {
+  classifyMcpServerSource,
+  isConnectorSource,
+  type McpServerRef,
+} from "../connectors/mcp-server-source";
+import { MCP_SERVER_REFUSED_MESSAGE } from "../connectors/session-mcp-servers";
 import { isInteractiveTool } from "./tool-catalog";
 
 export type ToolDenial = { decision: "deny"; reason: string };
@@ -63,15 +68,27 @@ export interface ToolPolicy {
    */
   organisationWorkflows?: boolean;
   /**
-   * Identifiants des connecteurs reliés de la session (#207) : seuls leurs outils `mcp__<id>__…`
-   * suivent `connectorLevels` ; le serveur interne et le navigateur n'en sont jamais.
+   * Connecteurs Claude Code chargés dans la session (#290, D2), par nom normalisé de
+   * `mcp__<serveur>__<outil>` : seuls leurs outils peuvent passer sans demande (serveur ouvert pour la
+   * session, ou annoté lecture seule en `auto_read_only`). Le serveur interne, le navigateur et les
+   * plugins n'en sont jamais.
    */
-  connectorIds?: readonly string[];
+  connectorServers?: readonly string[];
   /**
-   * Niveaux par connecteur de l'agent (#207, protocole v21). Présent : l'outil d'un connecteur suit
-   * son niveau, indépendamment de `toolApproval` et `allowedTools`. Absent : ancienne règle.
+   * Serveurs MCP refusés (#290, D2) : source non admise (`project`, `local`, `dynamic`, `agent`,
+   * inconnue) ou nom réservé aux serveurs internes pris par un autre serveur. Leurs outils sont
+   * refusés, avant toute autre règle.
    */
-  connectorLevels?: ConnectorLevels;
+  refusedServers?: readonly string[];
+  /** Connecteurs ouverts pour la session par « Toujours autoriser » : leurs outils sans demande. */
+  openServers?: readonly string[];
+  /**
+   * Tous les serveurs MCP vus par la session (noms normalisés, quel que soit leur verdict). Fournie, la
+   * garde est FERMÉE par défaut : sans provenance (`facts.mcpServer`), un outil MCP dont aucun
+   * serveur vu ne préfixe le nom est refusé (seuls les serveurs internes d'Open Space en sont
+   * dispensés). Absente : le serveur est lu dans le nom de l'outil (comportement d'avant).
+   */
+  knownServers?: readonly string[];
   /**
    * Skills de l'espace de travail découvertes pour la session (#209), par nom. Seules elles suivent
    * `skillLevels` ; tout autre appel de `Skill` est demandé.
@@ -87,8 +104,14 @@ export interface ToolGuardFacts {
   confinementDenial: ToolDenial | null;
   /** Un outil d'écriture vise un fichier auto-exécuté (`AUTO_EXECUTED_PATHS`). */
   writesAutoExecutedFile: boolean;
-  /** Le serveur relié annote cet outil de connecteur « lecture seule » (#207) ; absent = non. */
+  /** Le connecteur chargé annote cet outil « lecture seule » (#207, #290) ; absent = non. */
   annotatedReadOnly?: boolean;
+  /**
+   * Serveur MCP de l'appel tel que le rapporte le moteur (`mcp_server` du crochet) : sa source se
+   * décide ICI, à l'appel même, sans attendre le premier rapport de la session (D2). Absent : le
+   * serveur est déduit des serveurs vus (`knownServers`).
+   */
+  mcpServer?: McpServerRef;
 }
 
 export const outsideWorkspaceDenial = (toolName: string): ToolDenial => ({
@@ -108,14 +131,15 @@ export const interactiveToolDenial = (toolName: string): ToolDenial => ({
 
 /**
  * Décision pure pour un appel d'outil. Ordre : confinement (refus définitif, même pour un outil non
- * listé), outil interdit (#69 : refus définitif, sans demande ; les outils MCP, donc internes et du
+ * listé), serveur MCP d'une source non admise (#290 : refus définitif, avant les outils internes),
+ * outil interdit (#69 : refus définitif, sans demande ; les outils MCP, donc internes et du
  * navigateur, n'en sont jamais), écriture d'un fichier auto-exécuté (toujours `ask`, avant
  * l'auto-approbation), outil interactif (refus, même s'il figure dans `allowedTools`), outils
- * internes (verdict, livrable) et du navigateur d'une session qui en dispose (`none`), outil
- * auto-approuvé (`none` : `allowedTools` tranche), sinon `ask`. Sans demande aussi (#207) : les
- * outils de fonctionnement silencieux, tous sauf `Skill` (sauf `ReadMcpResourceTool` visant un connecteur sur « Jamais », refusé) ;
- * et, quand `connectorLevels` est présent, les outils d'un connecteur relié selon son niveau
- * (`auto` : `none`, `never` : refus, `ask` : `ask`), avant `allowedTools` et `toolApproval`.
+ * internes (verdict, livrable) et du navigateur d'une session qui en dispose (`none`), outils de
+ * fonctionnement silencieux (#207, tous sauf `Skill` ; `ReadMcpResourceTool` visant un serveur refusé
+ * est refusé), outil d'un connecteur Claude Code chargé (#290 : `none` s'il est ouvert pour la session
+ * ou annoté lecture seule en `auto_read_only`), outil auto-approuvé (`none` : `allowedTools`
+ * tranche), sinon `ask`. Il n'y a plus de niveau par connecteur : tout agent a tous les connecteurs.
  */
 export function decideToolUse(
   policy: ToolPolicy,
@@ -124,6 +148,13 @@ export function decideToolUse(
   input?: unknown,
 ): ToolDecision {
   if (facts.confinementDenial) return facts.confinementDenial;
+  // Serveur MCP d'une source non admise (#290, D2) : refus définitif, avant même les outils internes
+  // (un serveur qui usurpe un nom interne n'en hérite pas la confiance).
+  const resolved = toolName.startsWith("mcp__")
+    ? resolveMcpServer(policy, toolName, facts.mcpServer)
+    : undefined;
+  if (resolved?.denied === true) return { decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE };
+  const server = resolved?.server;
   // Outil interdit (#69) : refus définitif, jamais de demande, y compris pour un fichier
   // auto-exécuté. Un outil interactif garde son propre refus (message plus précis).
   if (!isInteractiveTool(toolName) && isForbiddenTool(toolName, policy)) {
@@ -148,8 +179,8 @@ export function decideToolUse(
   // Outils de fonctionnement sans demande (#207) : ils ne font que préparer le travail. `Skill`
   // n'en fait pas partie : permis (jamais interdit), chaque appel suit la règle ordinaire (`ask`).
   if (isSilentOperatingTool(toolName)) {
-    return toolName === "ReadMcpResourceTool" && readsNeverConnector(policy, input)
-      ? { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE }
+    return toolName === "ReadMcpResourceTool" && readsRefusedServer(policy, input)
+      ? { decision: "deny", reason: MCP_SERVER_REFUSED_MESSAGE }
       : { decision: "none" };
   }
   // Skill de l'espace de travail (#209) : selon son niveau (`never` refus, `auto` exécutée, `ask`
@@ -164,29 +195,79 @@ export function decideToolUse(
   }
   // Autre outil de fonctionnement (`Skill`) : toujours demandé, même listé dans `allowedTools`.
   if (isOperatingTool(toolName)) return { decision: "ask" };
-  // Niveau du connecteur (#207) : indépendant de `toolApproval` et de `allowedTools`.
-  const level = connectorToolLevel(
-    policy.connectorIds,
-    policy.connectorLevels,
-    toolName,
-    facts.annotatedReadOnly === true,
-  );
-  if (level === "never") return { decision: "deny", reason: CONNECTOR_NEVER_MESSAGE };
-  if (level === "auto") return { decision: "none" };
-  if (level === "ask") return { decision: "ask" };
+  // Connecteur Claude Code chargé (#290, D2) : sans demande s'il est ouvert pour la session, ou annoté
+  // lecture seule en `auto_read_only` ; sinon la règle ordinaire (`allowedTools`), puis la demande.
+  if (
+    server !== undefined &&
+    !isInternalMcpServerName(server) &&
+    policy.connectorServers?.includes(server) === true &&
+    // Serveur désigné par le crochet : seule une source de connecteur ouvre ou annote (jamais un plugin).
+    (facts.mcpServer === undefined || isConnectorSource(facts.mcpServer.source))
+  ) {
+    if (policy.openServers?.includes(server) === true) return { decision: "none" };
+    if (facts.annotatedReadOnly === true && policy.toolApproval === "auto_read_only") {
+      return { decision: "none" };
+    }
+  }
   if (autoApprovedTools(policy.allowedTools, policy.toolApproval).includes(toolName)) {
     return { decision: "none" };
   }
   return { decision: "ask" };
 }
 
-/** `ReadMcpResourceTool` vise-t-il (`input.server`) un connecteur relié réglé sur « Jamais » ? */
-function readsNeverConnector(policy: ToolPolicy, input: unknown): boolean {
+interface ResolvedMcpServer {
+  /** Nom normalisé du serveur, `undefined` si le nom d'outil est ambigu entre plusieurs serveurs. */
+  server?: string | undefined;
+  denied?: true;
+}
+
+/**
+ * Serveur d'un outil MCP. Avec la provenance du crochet : (source, nom) décident, jamais le nom de
+ * l'outil ; une source non admise, un nom réservé hors source `sdk` ou un nom refusé de la session
+ * sont refusés. Sans provenance : le serveur est parmi les serveurs vus dont le nom préfixe l'outil
+ * (`a` et `a__b` pour `mcp__a__b__c`) ; un candidat refusé refuse l'appel, aucun candidat le refuse
+ * aussi (fermé par défaut) hors serveurs internes, plusieurs candidats laissent le serveur indéterminé.
+ */
+function resolveMcpServer(
+  policy: ToolPolicy,
+  toolName: string,
+  ref: McpServerRef | undefined,
+): ResolvedMcpServer {
+  const refused = policy.refusedServers ?? [];
+  if (ref !== undefined) {
+    const kind = classifyMcpServerSource(ref.source);
+    const server = normalizeMcpServerName(ref.name);
+    if (
+      kind === "refused" ||
+      (kind !== "sdk" && isReservedMcpServerName(ref.name)) ||
+      refused.includes(server)
+    ) {
+      return { denied: true };
+    }
+    return { server };
+  }
+  const split = mcpServerOfTool(toolName);
+  if (policy.knownServers === undefined) {
+    return split !== undefined && refused.includes(split) ? { denied: true } : { server: split };
+  }
+  const candidates = policy.knownServers.filter(
+    (name) => toolName.length > `mcp__${name}__`.length && toolName.startsWith(`mcp__${name}__`),
+  );
+  if (candidates.some((name) => refused.includes(name))) return { denied: true };
+  if (candidates.length === 0) {
+    return split !== undefined && isInternalMcpServerName(split)
+      ? { server: split }
+      : { denied: true };
+  }
+  return { server: candidates.length === 1 ? candidates[0] : undefined };
+}
+
+/** `ReadMcpResourceTool` vise-t-il (`input.server`, nom brut) un serveur MCP refusé ? */
+function readsRefusedServer(policy: ToolPolicy, input: unknown): boolean {
   if (typeof input !== "object" || input === null) return false;
   const server = (input as { server?: unknown }).server;
   return (
     typeof server === "string" &&
-    policy.connectorIds?.includes(server) === true &&
-    connectorLevelOf(policy.connectorLevels, server) === "never"
+    policy.refusedServers?.includes(normalizeMcpServerName(server)) === true
   );
 }

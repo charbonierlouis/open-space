@@ -1,5 +1,6 @@
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import type { ToolCall } from "../../application/ports/agent-session-launcher";
+import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type { ToolDecision } from "../../domain/permissions/tool-guard";
 
 /**
@@ -12,10 +13,26 @@ import type { ToolDecision } from "../../domain/permissions/tool-guard";
  */
 export function buildPreToolUseHook(
   guard: (call: ToolCall) => Promise<ToolDecision>,
+  /** Retient la provenance d'un appel MCP pour `canUseTool` (qui ne la reçoit pas), par `tool_use_id`. */
+  rememberMcpServer?: (toolUseId: string, server: McpServerRef) => void,
 ): HookCallback {
   return async (hookInput) => {
     if (hookInput.hook_event_name !== "PreToolUse") return {};
-    const result = await guard({ tool: hookInput.tool_name, input: hookInput.tool_input });
+    const { mcp_server: mcpServer } = hookInput;
+    if (mcpServer !== undefined) {
+      rememberMcpServer?.(hookInput.tool_use_id, {
+        name: mcpServer.name,
+        source: mcpServer.source,
+      });
+    }
+    const result = await guard({
+      tool: hookInput.tool_name,
+      input: hookInput.tool_input,
+      // Provenance du serveur MCP rapportée par le moteur : la confiance se décide sur la source.
+      ...(mcpServer === undefined
+        ? {}
+        : { mcpServer: { name: mcpServer.name, source: mcpServer.source } }),
+    });
     if (result.decision === "none") return {};
     if (result.decision === "ask") {
       // `ask` (jamais `allow`) force le passage par `canUseTool`, donc par `permission.request`.

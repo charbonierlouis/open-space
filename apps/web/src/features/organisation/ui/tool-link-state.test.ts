@@ -17,10 +17,10 @@ describe("applyToolLinkNotice : état des liaisons connu du navigateur", () => {
     });
     state = applyToolLinkNotice(state, {
       type: "status",
-      report: { toolId: "docs", status: "expired" },
+      report: { toolId: "docs", status: "changed" },
     });
     expect(state.reports).toEqual({
-      docs: { toolId: "docs", status: "expired" },
+      docs: { toolId: "docs", status: "changed" },
       slack: { toolId: "slack", status: "unlinked" },
     });
   });

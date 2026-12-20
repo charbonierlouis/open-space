@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture } from "../../../testing/organisation-fixtures";
-import { permissionChange } from "./connector-levels-view";
+import { permissionChange } from "./agent-levels-view";
 import {
   focusAfterSkillRemoval,
   isSkillsDirty,
@@ -56,12 +56,10 @@ describe("skill-levels-view : les skills réglées d'un agent (#209)", () => {
     expect(rebaseSkillLevels(base, draft, fresh)).toEqual({ a: "never", b: "ask", c: "auto" });
   });
 
-  it("permissionChange : le retrait d'une skill part dans skillLevels, sans levels ni connectorLevels", () => {
+  it("permissionChange : le retrait d'une skill part dans skillLevels, sans levels", () => {
     const agent = agentFixture({ skillLevels: { "jira-ticket-analysis": "auto" } });
-    expect(permissionChange(agent, {} as never, {}, [], [], {})).toEqual({ skillLevels: {} });
-    expect(
-      permissionChange(agent, {} as never, {}, [], [], { "jira-ticket-analysis": "auto" }),
-    ).toBeNull();
+    expect(permissionChange(agent, {} as never, {})).toEqual({ skillLevels: {} });
+    expect(permissionChange(agent, {} as never, { "jira-ticket-analysis": "auto" })).toBeNull();
   });
 
   it("retrait : le focus passe sur la ligne suivante, sinon la précédente, sinon l'enregistrement", () => {

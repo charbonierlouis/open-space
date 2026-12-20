@@ -37,7 +37,6 @@ import {
   hireAgent as domainHireAgent,
   restrictAgent as applyRestriction,
   alwaysAllow as applyAlwaysAllow,
-  setAgentConnectorLevels as applyConnectorLevels,
   setAgentSkillLevels as applySkillLevels,
   setAgentPermissions as applyPermissions,
   updateAgent as applyAgentChanges,
@@ -64,7 +63,7 @@ import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
-import type { ConnectorLevels, SkillLevels } from "@open-space/shared/domain";
+import type { SkillLevels } from "@open-space/shared/domain";
 import { ensureAgentIdle, ensureSeatAvailable } from "@/features/organisation/domain/staffing";
 
 const NOT_FOUND: OrganisationApiFailure = {
@@ -385,18 +384,14 @@ export class FakeOrganisationApi implements OrganisationApi {
   async setAgentPermissions(
     id: string,
     levels: CapabilityLevels | undefined,
-    connectorLevels?: ConnectorLevels,
     skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
-    this.permissionCalls.push({ id, levels, connectorLevels, skillLevels });
+    this.permissionCalls.push({ id, levels, skillLevels });
     const index = this.agents.findIndex((agent) => agent.id === id);
     const agent = this.agents[index];
     if (!agent) return err(NOT_FOUND_AGENT);
     let updated: Result<Agent, OrganisationError> = ok(agent);
     if (levels !== undefined) updated = applyPermissions(agent, levels, 1);
-    if (updated.ok && connectorLevels !== undefined) {
-      updated = applyConnectorLevels(updated.value, connectorLevels, 1);
-    }
     if (updated.ok && skillLevels !== undefined) {
       updated = applySkillLevels(updated.value, skillLevels, 1);
     }
@@ -409,7 +404,6 @@ export class FakeOrganisationApi implements OrganisationApi {
   readonly permissionCalls: {
     id: string;
     levels: CapabilityLevels | undefined;
-    connectorLevels: ConnectorLevels | undefined;
     skillLevels: SkillLevels | undefined;
   }[] = [];
 

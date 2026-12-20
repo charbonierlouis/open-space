@@ -1,16 +1,12 @@
 import {
-  CLEAR_STORED_CREDENTIAL_INPUT,
   environmentCredential,
   headerCredential,
-  MAX_CLIENT_ID_LENGTH,
   MAX_ENVIRONMENT_VARIABLES,
-  preregisteredOAuthClient,
   type Credential,
 } from "open-space-bridge/consent";
 import { z } from "zod";
 import type {
   ConsentAnswer,
-  ConsentOAuthClient,
   ConsentPresenter,
   ConsentPrompt,
 } from "../application/ports/consent-presenter";
@@ -122,11 +118,6 @@ const environmentInput = z.strictObject({
   variables: z.array(z.tuple([z.string().max(MAX_NAME), secret])).max(MAX_ENVIRONMENT_VARIABLES),
 });
 
-const oauthClientInput = z.strictObject({
-  clientId: z.string().max(MAX_CLIENT_ID_LENGTH),
-  clientSecret: secret,
-});
-
 const noInput = z.strictObject({});
 
 /** Hauteur de la fenêtre selon ce qu'elle collecte. */
@@ -134,7 +125,6 @@ const WINDOW_HEIGHTS: Record<ConsentPrompt["collects"], number> = {
   none: 400,
   access_key: 540,
   environment: 640,
-  oauth_client: 560,
 };
 
 const REFUSED: ConsentAnswer = { approved: false };
@@ -217,7 +207,6 @@ export class ElectronConsentWindow implements ConsentPresenter {
               warnings: prompt.warnings,
               collects: prompt.collects,
               question: prompt.question,
-              storedCredential: prompt.storedCredential,
               maxVariables: MAX_ENVIRONMENT_VARIABLES,
             }
           : null,
@@ -231,13 +220,9 @@ export class ElectronConsentWindow implements ConsentPresenter {
         const result = credentialFrom(prompt, input);
         if (result.ok) {
           finish(
-            result.oauthClient
-              ? { approved: true, oauthClient: result.oauthClient }
-              : result.credential
-                ? { approved: true, credential: result.credential }
-                : result.clear
-                  ? { approved: true, clearCredential: true }
-                  : { approved: true },
+            result.credential
+              ? { approved: true, credential: result.credential }
+              : { approved: true },
           );
           return { ok: true };
         }
@@ -279,30 +264,15 @@ export class ElectronConsentWindow implements ConsentPresenter {
   }
 }
 
-type Parsed =
-  | { ok: true; credential: Credential | undefined; clear?: true; oauthClient?: ConsentOAuthClient }
-  | { ok: false; message: string };
+type Parsed = { ok: true; credential: Credential | undefined } | { ok: false; message: string };
 
 /** Saisie de la page (non fiable) → identifiant, avec les règles du domaine du bridge. */
 function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
-  if (prompt.collects === "oauth_client") {
-    const parsed = oauthClientInput.safeParse(input);
-    if (!parsed.success) return INVALID;
-    // Mêmes règles que le terminal (domaine du bridge) ; secret vide : client public.
-    const result = preregisteredOAuthClient(parsed.data.clientId, parsed.data.clientSecret);
-    return result.ok
-      ? { ok: true, credential: undefined, oauthClient: result.client }
-      : { ok: false, message: result.message };
-  }
   if (prompt.collects === "access_key") {
     const parsed = keyInput.safeParse(input);
     if (!parsed.success) return INVALID;
-    // Clé vide : accord sans clé (le bridge garde alors la clé déjà rangée, s'il y en a une).
+    // Clé vide : accord sans clé.
     if (parsed.data.key.trim() === "") return { ok: true, credential: undefined };
-    // « - » : suppression de la clé rangée (geste explicite, seulement quand la demande en annonce une).
-    if (prompt.storedCredential && parsed.data.key.trim() === CLEAR_STORED_CREDENTIAL_INPUT) {
-      return { ok: true, credential: undefined, clear: true };
-    }
     return headerCredential(parsed.data.header, parsed.data.key);
   }
   if (prompt.collects === "environment") {
@@ -311,16 +281,6 @@ function credentialFrom(prompt: ConsentPrompt, input: unknown): Parsed {
     const entries = parsed.data.variables
       .map(([name, value]) => [name.trim(), value] as const)
       .filter(([name, value]) => name !== "" || value !== "");
-    // Un seul nom « - » sans valeur : suppression de la clé rangée.
-    const [only] = entries;
-    if (
-      prompt.storedCredential &&
-      entries.length === 1 &&
-      only![0] === CLEAR_STORED_CREDENTIAL_INPUT &&
-      only![1] === ""
-    ) {
-      return { ok: true, credential: undefined, clear: true };
-    }
     // Jamais d'écrasement silencieux d'une valeur par une autre.
     if (new Set(entries.map(([name]) => name)).size !== entries.length) {
       return { ok: false, message: "Nom de variable en double." };

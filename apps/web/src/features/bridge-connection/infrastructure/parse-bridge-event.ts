@@ -1,8 +1,8 @@
 import { BRIDGE_EVENT_TYPES, type BridgeEvent } from "@open-space/shared/contracts";
 import { CEO_REQUEST_ID_PATTERN } from "@open-space/shared/domain";
 
-import { isValidSecretsStored, sanitizeToolsDiscovered } from "./discovery-event-validation";
-import { sanitizeToolsProbed } from "./probe-event-validation";
+import { sanitizeConnectorReply, sanitizeConnectorsListed } from "./connector-event-validation";
+import { sanitizeToolsDiscovered } from "./discovery-event-validation";
 
 const EVENT_TYPES: ReadonlySet<string> = new Set(BRIDGE_EVENT_TYPES);
 /** Événements de la discussion avec le CEO (#126) : rattachés à une demande par `requestId`. */
@@ -25,12 +25,13 @@ export function parseBridgeEvent(data: unknown): BridgeEvent | null {
   if (typeof value !== "object" || value === null) return null;
   const type = (value as { type?: unknown }).type;
   if (typeof type !== "string" || !EVENT_TYPES.has(type)) return null;
-  // Événements dont le contenu est revalidé ici (#148) : références proposées à l'import.
+  // Événements dont le contenu est revalidé ici (#148) : références de plugin proposées à l'import.
   const fields = value as Record<string, unknown>;
   if (type === "tools.discovered") return sanitizeToolsDiscovered(fields) as BridgeEvent | null;
-  if (type === "tools.secrets_stored" && !isValidSecretsStored(fields)) return null;
-  // Sonde d'adresse MCP (#192) : réponse recopiée champ par champ (nom annoncé par le serveur).
-  if (type === "tools.probed") return sanitizeToolsProbed(fields);
+  // Connecteurs de Claude Code (#290) : noms, états et adresses viennent de la configuration de
+  // l'utilisateur ou de son compte, recopiés champ par champ.
+  if (type === "connectors.listed") return sanitizeConnectorsListed(fields);
+  if (type.startsWith("connector.")) return sanitizeConnectorReply(type, fields);
   // Discussion avec le CEO (#126) : sans `requestId` lisible, l'événement ne peut être rattaché à rien ;
   // le contenu est revalidé par la couche anti-corruption de l'Organisation (jamais supposé conforme).
   if (

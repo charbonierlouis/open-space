@@ -1,7 +1,4 @@
-import {
-  AGENT_ACTIONS_PROTOCOL_VERSION,
-  AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
-} from "@open-space/shared/domain";
+import { PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { PairingDesk } from "../domain/connection/pairing-desk";
 import type { DomainEvent } from "../domain/events";
@@ -57,27 +54,19 @@ describe("AuthenticateConnection — rejeu des actions de workflow (#213)", () =
     protocolVersion: number,
   ) => authenticate.execute({ kind: "hello", protocolVersion, token: "tok" }, "tok", connection);
 
-  it("une connexion v24 reçoit un create_workflow en attente", () => {
+  it("une connexion authentifiée reçoit un create_workflow en attente", () => {
     const { callbacks, authenticate } = setup();
     void callbacks.organisation!.workflows!.createWorkflow(workflowDraftInput);
     const connection = new Connection();
-    hello(connection, authenticate, AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION);
+    hello(connection, authenticate, PROTOCOL_VERSION);
     expect(connection.ofKind("AgentActionRequested")).toHaveLength(1);
   });
 
-  it("une connexion v23 ne reçoit jamais un create_workflow ni un create_task avec workflowId", () => {
-    const { callbacks, authenticate } = setup();
-    void callbacks.organisation!.workflows!.createWorkflow(workflowDraftInput);
-    const connection = new Connection();
-    hello(connection, authenticate, AGENT_ACTIONS_PROTOCOL_VERSION);
-    expect(connection.ofKind("AgentActionRequested")).toHaveLength(0);
-  });
-
-  it("une connexion v23 reçoit un create_task sans workflowId, comme en #212", () => {
+  it("une connexion authentifiée reçoit un create_task sans workflowId", () => {
     const { callbacks, authenticate } = setup();
     void callbacks.organisation!.createTask({ title: "Doc" });
     const connection = new Connection();
-    hello(connection, authenticate, AGENT_ACTIONS_PROTOCOL_VERSION);
+    hello(connection, authenticate, PROTOCOL_VERSION);
     expect(connection.ofKind("AgentActionRequested")).toHaveLength(1);
   });
 });

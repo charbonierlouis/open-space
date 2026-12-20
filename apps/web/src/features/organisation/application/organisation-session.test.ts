@@ -1977,26 +1977,16 @@ describe("OrganisationSession : droits par connecteur et « Toujours autoriser �
   const find = (session: OrganisationSession, id: string) =>
     session.getState().agentsByOffice["a"]?.find((agent) => agent.id === id);
 
-  it("règle les connecteurs d'un agent non restreint, sans relecture", async () => {
-    const { api, session } = setup(world);
-    await session.load();
-    const reads = api.listOfficesCalls;
-    const result = await session.setAgentPermissions("old", undefined, { docs: "never" });
-    expect(result.ok).toBe(true);
-    expect(find(session, "old")?.connectorLevels).toEqual({ docs: "never" });
-    expect(api.listOfficesCalls).toBe(reads);
-  });
-
-  it("« Toujours autoriser » un connecteur : l'agent de l'état porte Automatique", async () => {
+  it("« Toujours autoriser » un connecteur : droit pour la tâche, l'agent de l'état est inchangé (#290)", async () => {
     const { api, session } = setup(world);
     await session.load();
     const reads = api.listOfficesCalls;
     const result = await session.alwaysAllow("old", "mcp__atlassian__getJiraIssue");
     expect(result).toMatchObject({
       ok: true,
-      value: { grant: { kind: "connector", connectorId: "atlassian" } },
+      value: { grant: { kind: "connector", server: "atlassian" } },
     });
-    expect(find(session, "old")?.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(find(session, "old")).not.toHaveProperty("connectorLevels");
     expect(api.listOfficesCalls).toBe(reads);
   });
 

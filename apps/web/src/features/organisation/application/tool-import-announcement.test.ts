@@ -7,11 +7,9 @@ import { EMPTY_IMPORT_SELECTION } from "./tool-import-list";
 const entry = (id: string) =>
   ({
     entryId: id,
-    origins: [{ source: "claude_desktop" }],
-    secretCount: 0,
-    storableSecretCount: 0,
+    origins: [{ source: "claude_code_plugins" }],
     importable: true,
-    tool: { id, kind: "connector", name: id, transport: "http", url: `https://${id}.example.com` },
+    tool: { id, kind: "plugin", name: id, path: `plugins/${id}` },
   }) as const;
 
 const report = (n: number): DiscoveryReport => ({
@@ -21,31 +19,31 @@ const report = (n: number): DiscoveryReport => ({
 });
 
 const outcome: ImportOutcome = {
-  added: [{ entryId: "e0", tool: { id: "a", kind: "connector", name: "A" } }],
+  added: [{ entryId: "e0", tool: { id: "a", kind: "plugin", name: "A", path: "plugins/a" } }],
   failed: [{ entryId: "e1", name: "B", message: "refusé" }],
-  secrets: { requested: 0, requestId: null, sent: true },
 };
 
-describe("importAnnouncement : texte de la région vocale permanente (#148)", () => {
-  it("rien quand la boîte est fermée", () => {
+describe("importAnnouncement : texte de la région vocale permanente (#148, #290)", () => {
+  it("rien quand la boîte est fermée ou indisponible (l'alerte porte le message)", () => {
     expect(importAnnouncement({ phase: "idle" })).toBe("");
+    expect(importAnnouncement({ phase: "unavailable" })).toBe("");
   });
 
-  it("recherche en cours", () => {
+  it("recherche en cours : parle de plugins", () => {
     expect(importAnnouncement({ phase: "loading" })).toBe(
-      "Recherche des connecteurs et plugins installés sur votre ordinateur…",
+      "Recherche des plugins installés sur votre ordinateur…",
     );
   });
 
-  it("liste prête : le nombre d'entrées, ou l'état vide", () => {
+  it("liste prête : le nombre de plugins, ou l'état vide", () => {
     const ready = (n: number) =>
       importAnnouncement({ phase: "ready", report: report(n), selection: EMPTY_IMPORT_SELECTION });
-    expect(ready(1)).toBe("1 connecteur ou plugin trouvé");
-    expect(ready(3)).toBe("3 connecteurs et plugins trouvés");
-    expect(ready(0)).toBe("Aucun connecteur ni plugin trouvé dans Claude Code ou Claude Desktop");
+    expect(ready(0)).toBe("Aucun plugin trouvé dans Claude Code");
+    expect(ready(1)).toBe("1 plugin trouvé");
+    expect(ready(3)).toBe("3 plugins trouvés");
   });
 
-  it("import en cours", () => {
+  it("import en cours, puis terminé (partiel ou non)", () => {
     expect(
       importAnnouncement({
         phase: "importing",
@@ -53,18 +51,11 @@ describe("importAnnouncement : texte de la région vocale permanente (#148)", ()
         selection: EMPTY_IMPORT_SELECTION,
       }),
     ).toBe("Import en cours…");
-  });
-
-  it("résultat : le résumé, précédé de « Import partiel » s'il y a un refus", () => {
-    expect(importAnnouncement({ phase: "done", outcome, reply: null })).toBe(
+    expect(importAnnouncement({ phase: "done", outcome })).toBe(
       "Import partiel : 1 outil ajouté, 1 non ajouté",
     );
     expect(
-      importAnnouncement({ phase: "done", outcome: { ...outcome, failed: [] }, reply: null }),
+      importAnnouncement({ phase: "done", outcome: { added: outcome.added, failed: [] } }),
     ).toBe("Import terminé : 1 outil ajouté");
-  });
-
-  it("indisponible : l'alerte porte déjà le message, la région reste vide", () => {
-    expect(importAnnouncement({ phase: "unavailable" })).toBe("");
   });
 });

@@ -7,7 +7,6 @@ import {
 } from "@open-space/shared/domain";
 import type { OrganisationContext } from "../domain/organisation/organisation-context";
 import type { BrowserPolicy } from "../domain/browser/browser-policy";
-import { parseBrowserToolName } from "../domain/browser/tool-input";
 import { errorMessage } from "../domain/errors";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../domain/sessions/not-signed-in";
 import type { AgentSession } from "../domain/sessions/agent-session";
@@ -19,8 +18,8 @@ import {
   skillTriggerNotice,
 } from "../domain/sessions/skill-trigger";
 import type { DiscoveredSkill } from "../domain/workspace/skill-discovery";
-import { connectorToolLevel, isAutoApprovedConnectorTool } from "../domain/tools/session-tools";
 import type { ToolRef } from "../domain/tools/tool-ref";
+import type { ListConnectors } from "./list-connectors";
 import type { AgentActionDesk } from "./agent-action-desk";
 import { organisationCallbacks } from "./create-agent-task";
 import type { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
@@ -44,7 +43,7 @@ import type { RequestPermission } from "./request-permission";
 import type { RunBrowserTool } from "./run-browser-tool";
 import { resolveWorkingDirectory } from "./resolve-working-directory";
 import type { SessionRuns } from "./session-runs";
-import type { LoadedTool, ToolSelection } from "./select-session-tools";
+import type { ToolSelection } from "./select-session-tools";
 import type { SessionToolsPort } from "./tool-core";
 
 export interface AssignTaskCommand {
@@ -75,8 +74,10 @@ export interface AssignTaskDeps {
   finish: FinishSession;
   handleMessage: HandleSessionMessage;
   requestPermission: RequestPermission;
-  /** Outils reliés (#117) : sélection au démarrage, statuts rapportés par le moteur. */
+  /** Outils reliés (#117) : sélection au démarrage. */
   tools: SessionToolsPort;
+  /** Liste des connecteurs Claude Code (#290) : reçoit l'état des serveurs vus par la session. */
+  connectors?: Pick<ListConnectors, "observe">;
   /** Navigateur piloté (#120) : sessions de navigation et exécution des outils. */
   browser: { sessions: BrowserSessions; run: RunBrowserTool };
   /** Actions d'organisation (#212) : création de tâches demandée par l'agent. */
@@ -148,18 +149,13 @@ export class AssignTask {
     selection: ToolSelection,
     organisation: OrganisationContext | undefined,
   ): Promise<void> {
-    const { launcher, finish, handleMessage, tools } = this.deps;
+    const { launcher, finish, handleMessage } = this.deps;
     try {
       // Skills de l'espace de travail (#209) : découvertes une fois, au démarrage de la tâche ; une
       // lecture du disque qui échoue fait échouer la tâche proprement (jamais d'agent bloqué).
       const skills: readonly DiscoveredSkill[] =
         this.deps.skills?.execute(cwd, this.deps.workspaceRoot) ?? [];
-      // Jetons OAuth proches de l'échéance : renouvelés avant le lancement (#191). Sans eux, le
-      // lancement reste immédiat ; un jeton échu et non renouvelable retire l'outil (`expired`).
-      const { loaded, expired } = tools.oauthRenewal.hasWork(selection.loaded)
-        ? await tools.oauthRenewal.prepare(selection.loaded)
-        : { loaded: selection.loaded, expired: [] };
-      if (session.finished) return;
+      const { loaded } = selection;
       // Une skill sur « Jamais » n'est pas fournie à la session ; les autres sont citables par `/nom`.
       const provided = skills.filter(
         (skill) => skillLevelOf(session.skillLevels, skill.name) !== "never",
@@ -180,13 +176,12 @@ export class AssignTask {
           stepKind: session.stepKind,
           cwd,
           tools: loaded.map((tool) => tool.launch),
-          unavailableTools: [...selection.unavailable, ...expired],
+          unavailableTools: [...selection.unavailable],
           browser: selection.browser !== undefined,
         },
         this.callbacks(
           session,
           cwd,
-          loaded,
           signal,
           selection.browser !== undefined,
           skills.map((skill) => skill.name),
@@ -212,25 +207,28 @@ export class AssignTask {
   private callbacks(
     session: AgentSession,
     cwd: string,
-    loaded: readonly LoadedTool[],
     signal: AbortSignal,
     hasBrowser: boolean,
     skillNames: readonly string[],
     organisation: OrganisationContext | undefined,
   ): SessionCallbacks {
-    const { fs, requestPermission, tools, browser, logger, agentActions } = this.deps;
+    const { fs, requestPermission, connectors, browser, logger, agentActions } = this.deps;
     const { toolApproval, requestableTools } = session.spec;
-    // Connecteurs reliés (#207) : les plugins n'en sont pas, ni le serveur interne ni le navigateur.
-    const connectorIds = loaded.filter((t) => t.launch.kind !== "plugin").map((t) => t.id);
+    // Serveurs MCP chargés par cette session (#290) : connecteurs Claude Code admis, serveurs refusés
+    // (source non admise), connecteurs ouverts par « Toujours autoriser ».
+    const { mcpServers } = session;
     // Relu à chaque appel : « Toujours autoriser » relève les droits de la session en cours (#207).
     const guardOptions = (): ToolGuardOptions => {
-      const { allowedTools, connectorLevels, skillLevels } = session;
+      const { allowedTools, skillLevels } = session;
       return {
         cwd,
         allowedTools,
         toolApproval,
         ...(requestableTools === undefined ? {} : { requestableTools }),
-        ...(connectorLevels === undefined ? {} : { connectorLevels, connectorIds }),
+        connectorServers: mcpServers.connectorNames(),
+        refusedServers: mcpServers.refusedNames(),
+        openServers: mcpServers.openNames(),
+        knownServers: mcpServers.knownNames(),
         ...(skillNames.length === 0
           ? {}
           : { skills: skillNames, ...(skillLevels === undefined ? {} : { skillLevels }) }),
@@ -245,10 +243,8 @@ export class AssignTask {
       const options = guardOptions();
       const raise = alwaysAllowRaise({
         tool: ask.tool,
-        connectorIds,
-        ...(session.connectorLevels === undefined
-          ? {}
-          : { connectorLevels: session.connectorLevels }),
+        connectorServers: mcpServers.connectorNames(),
+        refusedServers: mcpServers.refusedNames(),
         input: ask.input,
         skills: skillNames,
         ...(session.skillLevels === undefined ? {} : { skillLevels: session.skillLevels }),
@@ -257,12 +253,10 @@ export class AssignTask {
         ...(requestableTools === undefined ? {} : { requestableTools }),
         writesAutoExecutedFile: writesAutoExecutedFile(fs, options, ask.tool, ask.input),
       });
-      if (raise?.kind === "connector") session.raiseConnector(raise.connectorId);
+      if (raise?.kind === "connector") mcpServers.open(raise.server);
       else if (raise?.kind === "tools") session.allowWithoutAsking(raise.tools);
       else if (raise?.kind === "skill") session.raiseSkill(raise.skill);
     };
-    // Outils de connecteurs annotés lecture seule par un serveur RELIÉ de cette session.
-    const readOnlyTools = new Set<string>();
     return {
       guard: async (call) => {
         const decision = guardToolUse(
@@ -270,7 +264,8 @@ export class AssignTask {
           guardOptions(),
           call.tool,
           call.input,
-          readOnlyTools.has(call.tool),
+          mcpServers.isReadOnlyTool(call.tool, call.mcpServer),
+          call.mcpServer,
         );
         // Outil interdit (#69) : trace locale de l'agent et de l'outil, jamais de l'entrée.
         if (isForbiddenToolDenial(decision)) {
@@ -285,20 +280,17 @@ export class AssignTask {
           guardOptions(),
           ask.tool,
           ask.input,
-          readOnlyTools.has(ask.tool),
+          mcpServers.isReadOnlyTool(ask.tool, ask.mcpServer),
+          ask.mcpServer,
         );
         if (decision.decision === "deny") {
           return Promise.resolve({ behavior: "deny", message: decision.reason });
         }
-        // Les outils du navigateur se jugent dans leur gestionnaire (#120) : jamais accordés ici.
-        if (decision.decision === "none" && parseBrowserToolName(ask.tool) === undefined) {
-          return Promise.resolve({ behavior: "allow" });
-        }
-        // `ask` : sans niveaux (ancienne règle), lecture seule + auto_read_only passe sans demande.
-        return connectorToolLevel(connectorIds, session.connectorLevels, ask.tool, false) ===
-          undefined && isAutoApprovedConnectorTool(toolApproval, readOnlyTools, ask.tool)
-          ? Promise.resolve({ behavior: "allow" })
-          : requestPermission.execute(session, ask, signal, undefined, raiseFor(ask));
+        // Le moteur n'a plus aucune règle d'autorisation (#290, verrou sur les règles de permission) :
+        // c'est ici que « sans demande » devient `allow`. Les outils du navigateur relié en font
+        // partie : leur gestionnaire juge ensuite l'action elle-même (#120).
+        if (decision.decision === "none") return Promise.resolve({ behavior: "allow" });
+        return requestPermission.execute(session, ask, signal, undefined, raiseFor(ask));
       },
       recordVerdict: (input) => session.recordVerdict(input),
       declareDeliverable: (input) => new DeclareDeliverable(fs).execute(session, input),
@@ -307,7 +299,8 @@ export class AssignTask {
         ? {}
         : { organisation: organisationCallbacks(agentActions, session, organisation) }),
       reportMcpServers: (states) => {
-        for (const name of tools.runtimeStatus.apply(loaded, states)) readOnlyTools.add(name);
+        mcpServers.report(states);
+        connectors?.observe(states.map(({ name, status, source }) => ({ name, status, source })));
       },
     };
   }

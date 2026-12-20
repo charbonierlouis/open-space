@@ -63,21 +63,31 @@ bridge** la demande de téléchargement de Chromium (≈ 150 Mo, dans `~/.open-s
 accord (réponse « oui », « non » par défaut), rien n'est téléchargé. Les adresses du réseau local (`localhost`, `192.168.x.x`,
 `.local`…) demandent toujours votre accord, sauf entrée explicite dans la liste des domaines autorisés.
 
-Pour **relier un outil** (connecteur, plugin), la demande s'affiche dans le terminal du bridge : sous
+Pour **relier un outil** (plugin, navigateur), ou **ajouter / retirer un connecteur**, la demande s'affiche dans le terminal du bridge : sous
 `pnpm dev`, Turborepo ne lui transmet pas l'entrée ; lancez le bridge dans un terminal séparé
 (`pnpm --filter open-space-bridge dev`). Dans l'**app de bureau**, c'est une petite fenêtre Open Space
-qui s'ouvre sur l'ordinateur (« Refuser » par défaut, saisie masquée de la clé ou des variables).
+qui s'ouvre sur l'ordinateur (« Refuser » par défaut, saisie masquée d'une clé ou de variables).
 
-**Connecteurs protégés par OAuth** (#191) : quand un connecteur distant (`http` / `sse`) répond 401 avec
-des métadonnées OAuth et que son serveur d'autorisation permet l'enregistrement dynamique du client,
-la liaison ne demande plus de clé : le terminal (ou la fenêtre de l'app de bureau) affiche **« Ouvrir
-la connexion à <domaine> ? »**, sans rien à saisir. Un clic ouvre la page de connexion du service dans
-le navigateur par défaut ; le retour se fait sur un port éphémère de `127.0.0.1`, fermé aussitôt. Les
-jetons restent dans le coffre local (`~/.open-space/credentials.json`, chiffré par le trousseau) et sont
-renouvelés avant chaque session ; si c'est impossible, le connecteur passe à « Expiré ». Refuser la
-confirmation n'ouvre aucune page. Un service sans enregistrement dynamique se relie par une
-clé d'accès saisie sur l'ordinateur (demandée directement). Détail et modèle de menace :
-`docs/architecture.md`, § « Connexion OAuth des connecteurs ».
+**Connecteurs : ceux de Claude Code** (#290) : les connecteurs MCP d'Open Space sont exactement ceux
+de Claude Code sur l'ordinateur relié, de portée utilisateur (`~/.claude.json`) et ceux du compte
+claude.ai (plus les connecteurs gérés par l'organisation, en lecture seule), avec leur état. Tout agent
+y a accès. Depuis la fenêtre « Outils » du site :
+
+- **Ajouter** un connecteur (nom, transport, commande ou adresse ; jamais de clé sur le site) affiche
+  une demande d'accord sur l'ordinateur, qui montre la commande ou l'adresse complète et permet d'y
+  saisir, masquées, une clé ou des variables ; accepté, le bridge lance
+  `claude mcp add-json <nom> - --scope user` (configuration sur l'entrée standard, jamais dans la ligne
+  de commande).
+- **Se connecter** (connecteur « authentification requise ») ouvre un terminal qui exécute
+  `claude mcp login <nom>` : la connexion se fait dans Claude Code et le navigateur de l'ordinateur.
+  Open Space ne range aucun jeton et n'ouvre aucun port de retour OAuth.
+- **Retirer** (portée utilisateur seulement, après accord sur l'ordinateur) lance
+  `claude mcp remove <nom> --scope user` : le connecteur disparaît aussi de Claude Code. Un connecteur
+  claude.ai se retire sur claude.ai (Paramètres → Connecteurs).
+
+Le binaire utilisé est celui du bridge (celui de l'app de bureau, sinon celui du SDK) : pas besoin de
+`claude` dans le `PATH`. Détail : `docs/architecture.md`, § « Connecteurs : Claude Code seule
+source (#290, v27) ».
 
 Ces variables fonctionnent aussi avec `pnpm dev` : `apps/bridge/turbo.json` transmet au bridge
 seul les variables `OPEN_SPACE_*` et celles de l'authentification Claude (`ANTHROPIC_*`,
@@ -113,12 +123,12 @@ agents de confiance.
 - Modifier des fichiers et lancer des commandes ne sont automatiques (dans `allowedTools`) que par choix
   explicite de l'utilisateur, depuis la fiche d'un agent restreint (niveau « Automatique », #203) ; le
   web ne l'est jamais.
-- Connecteurs (outils `mcp__<serveur>__…`, protocole v21, #207) : niveau par agent et par connecteur
-  (Jamais / Vous demande avant / Automatique) réglable depuis la fiche, indépendant de `toolApproval` ;
-  sans réglage, un outil annoté « lecture seule » par le serveur passe sans demande, les autres sont
-  demandés. Le bouton « Toujours autoriser » d'une demande passe le droit concerné (capacité ou
-  connecteur) en « Automatique » ; il n'est jamais proposé pour le web, le CEO ni l'écriture d'un
-  fichier auto-exécuté.
+- Connecteurs (outils `mcp__<serveur>__…`, #290) : plus de niveau par connecteur. Un outil de
+  connecteur est demandé, sauf s'il est dans `allowedTools` ou annoté « lecture seule » par le serveur
+  avec `auto_read_only`. Un serveur de portée projet, locale ou inconnue est refusé. Le bouton
+  « Toujours autoriser » passe la capacité concernée en « Automatique » sur la fiche ; pour un
+  connecteur, il vaut **pour cette tâche** seulement (rien n'est enregistré sur l'agent). Il n'est
+  jamais proposé pour le web, le CEO ni l'écriture d'un fichier auto-exécuté.
 - Outils de fonctionnement (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`) :
   jamais de demande.
 - Skills de l'espace de travail (protocole v22, #209) : placez-les dans `.claude/skills/<nom>/SKILL.md`,
@@ -169,7 +179,7 @@ erreur claire immédiate), et la réponse d'une connexion plus ancienne est refu
 
 Le bridge n'approuve jamais de lui-même. Pour chaque appel d'outil, il applique dans l'ordre :
 confinement (refus), outil interdit (refus), écriture d'un fichier auto-exécuté (demande), outils
-interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), outil de fonctionnement, niveau de la skill et niveau du connecteur (exécuté, refusé ou demandé selon son niveau), outil
+interactifs `AskUserQuestion` / `EnterPlanMode` / `ExitPlanMode` (refus : pas d'interface), serveur MCP de source non admise (refus), outil de fonctionnement, niveau de la skill (exécuté, refusé ou demandé selon son niveau), outil
 auto-approuvé (exécuté), sinon demande à l'utilisateur. Pendant
 l'attente, l'agent passe en `waiting_permission`. Sans réponse sous 5 minutes, l'outil est refusé
 (`permission.resolved` avec `timeout`) et l'agent poursuit sa tâche. Une demande est annulée
@@ -185,10 +195,10 @@ un `utilityProcess` d'Electron (le Node embarqué) et réutilise la racine de co
 toujours que sur `ws://127.0.0.1:4317`. L'empaquetage, la signature et les mises à jour (#81) ne sont
 pas encore là.
 
-**Relier un outil** (connecteur, plugin, navigateur) : la demande d'accord local s'affiche dans une
-petite fenêtre dédiée de l'app (tout l'outil, son empreinte, ce qu'il pourra faire). « Refuser » est le
-bouton par défaut (Échap et la fermeture refusent aussi) ; la clé d'accès ou les variables secrètes se
-saisissent là, masquées. Sans réponse en 2 minutes, ou si le bridge s'arrête, la fenêtre se ferme et
+**Relier un outil** (plugin, navigateur), **ajouter ou retirer un connecteur** : la demande d'accord
+local s'affiche dans une petite fenêtre dédiée de l'app (tout l'outil ou la commande, ce qu'il pourra
+faire). « Refuser » est le bouton par défaut (Échap et la fermeture refusent aussi) ; la clé d'accès ou
+les variables d'un connecteur ajouté se saisissent là, masquées, et sont confiées à Claude Code. Sans réponse en 2 minutes, ou si le bridge s'arrête, la fenêtre se ferme et
 l'outil reste non relié.
 
 ```bash

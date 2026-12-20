@@ -1,6 +1,8 @@
 /**
- * Shared kernel — outils d'un agent (#116, #117) : connecteurs (serveurs MCP), plugins locaux et
- * navigateur. Vocabulaire et règles de validation que le web (catalogue de l'entreprise, contexte
+ * Shared kernel — outils d'un agent (#116, #117) : plugins locaux et navigateur, plus les règles de
+ * validation d'un connecteur à ajouter à Claude Code (`ClaudeConnectorDraft`, #290). Depuis #290
+ * (v27), les connecteurs MCP ne sont plus des outils du catalogue de l'entreprise : ils viennent de
+ * Claude Code (`claude-connectors.ts`). Vocabulaire et règles de validation que le web (catalogue de l'entreprise, contexte
  * Organisation) et le bridge (liaison des outils sur l'ordinateur) doivent partager à l'identique :
  * une commande acceptée par le web mais refusée par le bridge resterait « invalide » sans que
  * l'utilisateur l'ait vu à la saisie (voir docs/architecture.md, « Outils dans les sessions (#117) »).
@@ -9,17 +11,25 @@
  * et bornes) : les fonctions de validation restent dans chaque app, qui y ajoute ses règles propres
  * (le bridge : programme résolu dans le `PATH`, dossier des plugins, empreinte, autorisation locale).
  *
- * Aucun type de ce fichier ne porte de secret : les identifiants (clés, jetons) restent dans le
- * coffre local du bridge et ne transitent ni par le serveur ni par le protocole.
+ * Aucun type de ce fichier ne porte de secret : les clés éventuelles d'un connecteur se saisissent sur
+ * l'ordinateur et sont confiées à Claude Code ; elles ne transitent ni par le serveur ni par le
+ * protocole.
  */
 
-/** Sorte d'outil : connecteur (serveur MCP), plugin local ou navigateur (#119). */
-export type ToolKind = "connector" | "plugin" | "browser";
+/**
+ * Sorte d'outil du catalogue de l'entreprise : plugin local ou navigateur (#119). La sorte
+ * `connector` a disparu avec #290 (les lignes `company_tools` de cette sorte restent en base, ignorées
+ * à la lecture).
+ */
+export type ToolKind = "plugin" | "browser";
 
-/** Transport d'un connecteur : commande locale (`stdio`) ou serveur distant (`http`, `sse`). */
+/**
+ * Transport d'un connecteur à ajouter à Claude Code (`ClaudeConnectorDraft`) : commande locale
+ * (`stdio`) ou serveur distant (`http`, `sse`).
+ */
 export type ToolTransport = "stdio" | "http" | "sse";
 
-export const TOOL_KINDS = ["connector", "plugin", "browser"] as const satisfies readonly ToolKind[];
+export const TOOL_KINDS = ["plugin", "browser"] as const satisfies readonly ToolKind[];
 export const TOOL_TRANSPORTS = ["stdio", "http", "sse"] as const satisfies readonly ToolTransport[];
 
 /** Identifiant (et unique instance) de l'outil « navigateur » (#119), réservé. */
@@ -122,29 +132,23 @@ export const PARENT_PATH_SEGMENT = "..";
 export const LOCAL_TOOL_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "[::1]"];
 
 /**
- * État de liaison d'un outil SUR CET ORDINATEUR, calculé par le bridge à partir de la référence
- * reçue, de ses autorisations locales et de son coffre. Un outil n'est chargé dans une session que
- * s'il est `linked`.
+ * État de liaison d'un outil (plugin ou navigateur) SUR CET ORDINATEUR, calculé par le bridge à
+ * partir de la référence reçue et de ses autorisations locales. Un outil n'est chargé dans une
+ * session que s'il est `linked`.
  *  - `linked` : relié, c'est-à-dire accord LOCAL de l'utilisateur (terminal du bridge ou fenêtre de la
- *    coque) pour cette référence EXACTE (son empreinte). Une clé rangée dans le coffre (saisie à la
- *    liaison, ou importée par `tools.store_secrets`) ne suffit JAMAIS : ranger n'est pas relier.
+ *    coque) pour cette référence EXACTE (son empreinte).
  *  - `unlinked` : rien sur cet ordinateur pour cet outil : à relier (`tool.link`).
- *  - `changed` : relié autrefois, mais la commande, l'adresse ou le chemin a changé depuis :
- *    l'ancienne autorisation et l'ancienne clé ne valent PAS pour la nouvelle référence ; à relier.
- *  - `awaiting_local_approval` : une demande de liaison est affichée sur l'ordinateur (terminal du
- *    bridge) et attend la réponse de l'utilisateur, ou ne peut pas être affichée (`message` le dit).
- *  - `connecting` (#191, v19) : l'utilisateur a accordé la connexion sur l'ordinateur et la page de
- *    connexion du service (OAuth) est ouverte dans le navigateur de l'ordinateur ; le bridge attend
- *    le retour (au plus quelques minutes), puis `linked` ou `unlinked` avec un `message`. N'est émis
- *    que vers une connexion négociée en v19 ou plus ; en dessous, le bridge envoie à la place
- *    `awaiting_local_approval` avec le même `message`.
- *  - `expired` : la clé ou le jeton enregistré est refusé par le service, ou le jeton OAuth n'a pas
- *    pu être renouvelé (#191) : à relier de nouveau.
- *  - `unreachable` : le serveur n'a pas répondu (ou la commande n'a pas démarré) au dernier essai.
- *  - `invalid` : la référence est refusée par les règles du bridge (secret visible, métacaractère,
- *    programme non nu, URL non sûre, chemin hors du dossier des plugins…) ; jamais chargée.
- *  - `unsupported` : sorte d'outil pas encore prise en charge par ce bridge (depuis v9, le navigateur
- *    est pris en charge : réservé aux sortes futures).
+ *  - `changed` : relié autrefois, mais le chemin a changé depuis : l'ancienne autorisation ne vaut PAS
+ *    pour la nouvelle référence ; à relier.
+ *  - `awaiting_local_approval` : une demande de liaison est affichée sur l'ordinateur et attend la
+ *    réponse de l'utilisateur, ou ne peut pas être affichée (`message` le dit).
+ *  - `unreachable` : le dernier essai a échoué (téléchargement ou lancement du navigateur).
+ *  - `invalid` : la référence est refusée par les règles du bridge (chemin hors du dossier des
+ *    plugins…) ; jamais chargée.
+ *  - `unsupported` : sorte d'outil pas encore prise en charge par ce bridge (réservé aux sortes
+ *    futures).
+ * Les statuts `connecting` (#191) et `expired` ont disparu avec #290 : l'état d'un connecteur vient
+ * de Claude Code (`ClaudeConnectorStatus`).
  *
  * Navigateur (`kind: "browser"`, v9) : aucune empreinte ni accord pour l'utiliser. `linked` si un
  * navigateur utilisable est présent sur l'ordinateur (Chrome ou Edge installé, Chromium déjà
@@ -157,8 +161,6 @@ export type ToolLinkStatus =
   | "unlinked"
   | "changed"
   | "awaiting_local_approval"
-  | "connecting"
-  | "expired"
   | "unreachable"
   | "invalid"
   | "unsupported";
@@ -168,8 +170,6 @@ export const TOOL_LINK_STATUSES = [
   "unlinked",
   "changed",
   "awaiting_local_approval",
-  "connecting",
-  "expired",
   "unreachable",
   "invalid",
   "unsupported",
@@ -180,78 +180,3 @@ export const TOOL_LINK_STATUSES = [
  * la sortie brute d'un serveur), coupée au-delà.
  */
 export const MAX_TOOL_LINK_MESSAGE_LENGTH = 200;
-
-/**
- * Méthode de liaison d'un connecteur distant demandée par `tool.link` (#191, v19) :
- *  - `auto` (défaut, champ absent) : le bridge interroge le serveur ; s'il exige OAuth (réponse 401
- *    avec métadonnées de ressource protégée) et permet l'enregistrement dynamique du client, la
- *    liaison passe par la page de connexion du service après l'accord local, sans aucune saisie ;
- *    sinon, comme avant v19 (accord sans clé, ou clé saisie sur l'ordinateur) ;
- *  - `access_key` : jamais OAuth ni navigateur ; la clé d'accès se saisit sur l'ordinateur
- *    (terminal du bridge ou fenêtre de la coque), comme avant v19 (« Avancé › Clé d'accès »).
- * La page ne peut pas imposer OAuth : seul le serveur le déclenche. Sans effet pour une commande
- * locale, un plugin ou le navigateur.
- */
-export type ToolLinkMethod = "auto" | "access_key";
-
-export const TOOL_LINK_METHODS = [
-  "auto",
-  "access_key",
-] as const satisfies readonly ToolLinkMethod[];
-
-/**
- * Issue de la sonde d'une adresse de serveur MCP (#192, v20, `tools.probe` → `tools.probed`),
- * calculée par le bridge sans jamais relayer le contenu de la réponse :
- *  - `open` : serveur MCP joignable sans identifiant (`initialize` valide en HTTP, ou flux SSE qui
- *    annonce son `endpoint` pour l'ancien transport) ;
- *  - `oauth` : le serveur répond 401 et ses métadonnées OAuth sont valides : `tool.link` en `auto`
- *    fera la connexion par le service ;
- *  - `key_required` : 401 sans métadonnées OAuth valides, ou 403 : clé saisie sur l'ordinateur ;
- *  - `not_mcp` : l'adresse répond, mais ce n'est pas un serveur MCP (ou la réponse est démesurée) ;
- *  - `unreachable` : réseau, nom inconnu, délai dépassé, serveur saturé (429) ou en erreur (5xx) ;
- *  - `invalid` : adresse refusée par les règles partagées des connecteurs (forme, `http:` vers un
- *    hôte hors `LOCAL_TOOL_HOSTS`, identifiants, fragment, paramètre nommé comme un secret), avant
- *    toute requête ;
- *  - `forbidden_address` : adresse conforme, mais hôte non local en adresse IP littérale de
- *    bouclage, privée ou lien-local : refusée par le bridge avant toute requête (« Avancé » reste
- *    possible) ;
- *  - `rate_limited` : budget de sondes de la connexion épuisé, ou une sonde déjà en cours ; aucune
- *    requête envoyée.
- */
-export type ToolProbeOutcome =
-  | "open"
-  | "oauth"
-  | "key_required"
-  | "not_mcp"
-  | "unreachable"
-  | "invalid"
-  | "forbidden_address"
-  | "rate_limited";
-
-export const TOOL_PROBE_OUTCOMES = [
-  "open",
-  "oauth",
-  "key_required",
-  "not_mcp",
-  "unreachable",
-  "invalid",
-  "forbidden_address",
-  "rate_limited",
-] as const satisfies readonly ToolProbeOutcome[];
-
-/** Forme exigée par le bridge pour `tools.probe.requestId` (sinon `error`). */
-export const TOOL_PROBE_REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-
-/**
- * Budget de sondes d'une connexion : au plus `MAX_TOOL_PROBES_PER_WINDOW` sondes qui touchent le
- * réseau par fenêtre glissante de `TOOL_PROBE_WINDOW_MS`, et une seule en cours. Au-delà :
- * `rate_limited`. Les adresses refusées avant toute requête ne comptent pas.
- */
-export const MAX_TOOL_PROBES_PER_WINDOW = 10;
-export const TOOL_PROBE_WINDOW_MS = 60_000;
-
-/**
- * Durée maximale d'une sonde côté bridge, toutes requêtes comprises : au-delà, l'issue est
- * `unreachable`. Le site attend un peu plus avant de proposer « Avancé ».
- */
-export const TOOL_PROBE_DEADLINE_MS = 15_000;

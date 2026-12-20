@@ -4,17 +4,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
-import type { ToolProbeBridge } from "../application/tool-probe-bridge";
-import { composeAddByAddress } from "./compose-add-by-address";
 import { composeConnectorSearch } from "./compose-connector-search";
-import { composeConnectFeatured } from "./compose-connect-featured";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
+import type { ClaudeConnectorsAccess } from "./claude-connectors-access";
 import type { ClaudeImportAccess } from "./claude-import-access";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
-import type { ToolLinkMethod } from "@open-space/shared/domain";
 
 /**
  * Liaison des outils à l'ordinateur (#117), fournie par la composition (`src/app`) : états connus,
@@ -22,23 +19,25 @@ import type { ToolLinkMethod } from "@open-space/shared/domain";
  */
 export interface ToolLinking {
   readonly links: ToolLinks;
-  link: (tool: ToolRef, method?: ToolLinkMethod) => boolean;
+  link: (tool: ToolRef) => boolean;
   check: (tools: readonly ToolRef[]) => boolean;
-  /** Détection d'un serveur MCP par son adresse (#194) ; absente : « Ajouter un connecteur » sans détection. */
-  readonly probe?: ToolProbeBridge;
 }
 
 /**
- * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : le catalogue d'outils,
- * écrit par l'API. Retirer un outil le retire en cascade des bureaux et agents : l'Organisation est relue.
+ * Contenu de la fenêtre « Outils de l'entreprise » (réglages de l'entreprise) : les connecteurs de
+ * Claude Code (lus sur l'ordinateur, #290), puis le catalogue de plugins et le navigateur, écrits par
+ * l'API. Retirer un outil le retire en cascade des bureaux et agents : l'Organisation est relue.
  */
 export function CompanyToolsWindow({
   linking,
   claudeImport,
+  claudeConnectors,
 }: {
   linking?: ToolLinking;
-  /** « Importer depuis mon Claude » (#148), fourni par la composition. */
+  /** « Importer mes plugins depuis Claude » (#148), fourni par la composition. */
   claudeImport?: ClaudeImportAccess;
+  /** Connecteurs de Claude Code (#290), fournis par la composition. */
+  claudeConnectors?: ClaudeConnectorsAccess;
 }) {
   const { state, api, setTools, retry } = useCompanyTools();
   const { reload } = useOrganisation();
@@ -69,27 +68,6 @@ export function CompanyToolsWindow({
     // `loaded` n'est lu que quand `checkKey` change : un nouvel état des liaisons ne relance rien.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey, bridgeLinked]);
-
-  // « Ajouter un autre connecteur » par adresse : détection, ajout par l'API, puis demande de liaison.
-  const probe = linking?.probe;
-  const link = linking?.link;
-  const byAddress = useMemo(
-    () =>
-      probe && link
-        ? composeAddByAddress(
-            probe,
-            {
-              add: async (draft) => {
-                const result = await api.add(draft);
-                if (result.ok) setTools((current) => [...current, result.value]);
-                return result;
-              },
-            },
-            { link: (tool) => link(tool) },
-          )
-        : undefined,
-    [probe, link, api, setTools],
-  );
 
   const connectorSearch = useMemo(() => composeConnectorSearch(), []);
 
@@ -132,27 +110,13 @@ export function CompanyToolsWindow({
     reload();
     return null;
   };
-  // « Connecter » : le cas d'usage ajoute par l'API (la liste locale suit), puis demande la liaison.
-  const onConnect = composeConnectFeatured(
-    {
-      add: async (draft) => {
-        const result = await api.add(draft);
-        if (result.ok) setTools((current) => [...current, result.value]);
-        return result;
-      },
-    },
-    { link: (tool) => linking?.link(tool) ?? false },
-  );
   return (
     <CompanyToolsEditor
       tools={tools}
-      onConnect={onConnect}
-      byAddress={byAddress}
+      claudeConnectors={claudeConnectors}
       connectorSearch={connectorSearch}
       links={linking?.links}
-      onLink={
-        linking ? (tool, method) => (linking.link(tool, method) ? null : LINK_FAILED) : undefined
-      }
+      onLink={linking ? (tool) => (linking.link(tool) ? null : LINK_FAILED) : undefined}
       onAdd={onAdd}
       onRemove={onRemove}
       confirmRemoval

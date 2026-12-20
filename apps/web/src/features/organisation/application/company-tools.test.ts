@@ -34,14 +34,13 @@ describe("AddCompanyTool", () => {
     const world = createOrganisationWorld();
     const locks: string[] = [];
     const result = await new AddCompanyTool(recordLocks(world.uow, locks)).execute({
-      kind: "connector",
+      kind: "plugin",
       name: "Documentation",
-      transport: "http",
-      url: "https://docs.example.com/mcp",
+      path: "plugins/documentation",
     });
     expect(result).toMatchObject({ ok: true, value: { id: "documentation" } });
     expect(world.uow.snapshot().tools).toEqual([
-      expect.objectContaining({ id: "documentation", kind: "connector" }),
+      expect.objectContaining({ id: "documentation", kind: "plugin" }),
     ]);
     expect(locks).toEqual(["tools"]);
   });
@@ -50,25 +49,23 @@ describe("AddCompanyTool", () => {
     const world = createOrganisationWorld();
     await world.put({ tools: [A] });
     const result = await new AddCompanyTool(world.uow).execute({
-      kind: "connector",
+      kind: "plugin",
       name: "Autre",
       id: "a",
-      transport: "http",
-      url: "https://x.example.com",
+      path: "plugins/autre",
     });
     expect(result).toMatchObject({ ok: false, error: { code: "tool_exists" } });
     expect(world.uow.snapshot().tools).toEqual([A]);
   });
 
-  it("refuse une saisie invalide (secret dans l'URL)", async () => {
+  it("refuse une saisie invalide (chemin hors des plugins)", async () => {
     const world = createOrganisationWorld();
     const result = await new AddCompanyTool(world.uow).execute({
-      kind: "connector",
+      kind: "plugin",
       name: "Docs",
-      transport: "http",
-      url: "https://user:pass@docs.example.com",
+      path: "../secret",
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "url" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "path" } });
     expect(world.uow.snapshot().tools).toEqual([]);
   });
 });

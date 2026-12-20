@@ -1,12 +1,12 @@
 import type {
   AgentActivity,
-  ConnectorLevels,
   Id,
   SkillLevels,
   StepKind,
   StepVerdict,
 } from "@open-space/shared/domain";
 import type { SessionSpec } from "./session-spec";
+import { SessionMcpServers } from "../connectors/session-mcp-servers";
 import { DeliverableLedger } from "./deliverable-ledger";
 import { missingVerdict, validateStepVerdict } from "./step-verdict";
 
@@ -34,11 +34,12 @@ export class AgentSession {
   private lastVerdict: StepVerdict | undefined;
   private projectDir: string | undefined;
   /** Droits relevés par « Toujours autoriser » (#207) : valables pour cette session seulement. */
-  private levelsOverride: ConnectorLevels | undefined;
   private skillLevelsOverride: SkillLevels | undefined;
   private extraAllowedTools: readonly string[] = [];
   /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
   readonly deliverables = new DeliverableLedger();
+  /** Serveurs MCP chargés par la session (#290) : connecteurs admis, refusés, ouverts pour la session. */
+  readonly mcpServers = new SessionMcpServers();
 
   private constructor(
     readonly taskId: Id,
@@ -82,20 +83,6 @@ export class AgentSession {
     return this.extraAllowedTools.length === 0
       ? this.spec.allowedTools
       : [...new Set([...this.spec.allowedTools, ...this.extraAllowedTools])];
-  }
-
-  /** Niveaux par connecteur en vigueur : ceux de l'agent, avec les connecteurs relevés. */
-  get connectorLevels(): ConnectorLevels | undefined {
-    return this.levelsOverride ?? this.spec.connectorLevels;
-  }
-
-  /**
-   * Passe un connecteur en `auto` pour le reste de la session (« Toujours autoriser », #207). Sans
-   * niveaux d'origine (ancienne règle), crée `{ [id]: "auto" }` : les autres connecteurs suivent
-   * alors la règle par défaut des niveaux, non plus l'ancienne règle de `toolApproval`.
-   */
-  raiseConnector(connectorId: Id): void {
-    this.levelsOverride = { ...this.connectorLevels, [connectorId]: "auto" };
   }
 
   /** Niveaux par skill en vigueur (#209) : ceux de l'agent, avec les skills relevées. */

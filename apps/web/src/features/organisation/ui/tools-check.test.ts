@@ -4,7 +4,7 @@ import { applyToolLinkNotice, EMPTY_TOOL_LINK_STATE } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 
 const docs = toolFixture();
-const wiki = toolFixture({ id: "wiki", name: "Wiki", url: "https://wiki.example.com/mcp" });
+const wiki = toolFixture({ id: "wiki", name: "Wiki", path: "plugins/wiki" });
 
 describe("toolsCheckKey : empreinte stable du catalogue à vérifier", () => {
   it("identique pour un nouveau tableau au même contenu", () => {
@@ -15,7 +15,7 @@ describe("toolsCheckKey : empreinte stable du catalogue à vérifier", () => {
     const base = toolsCheckKey([docs]);
     expect(toolsCheckKey([docs, wiki])).not.toBe(base);
     expect(toolsCheckKey([])).not.toBe(base);
-    expect(toolsCheckKey([{ ...docs, url: "https://autre.example.com/mcp" }])).not.toBe(base);
+    expect(toolsCheckKey([{ ...docs, path: "plugins/autre" }])).not.toBe(base);
   });
 
   it("tient compte du navigateur (#120) mais pas de l'ordre", () => {

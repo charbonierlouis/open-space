@@ -41,13 +41,7 @@ const PRESENTATION: Readonly<Record<ToolLinkStatus, StatusPresentation>> = {
     tone: "warning",
     canLink: false,
   },
-  connecting: {
-    label: "Terminez la connexion dans votre navigateur",
-    tone: "warning",
-    canLink: false,
-  },
   changed: { label: "Modifié : à relier de nouveau", tone: "warning", canLink: true },
-  expired: { label: "Jeton expiré", tone: "error", canLink: true },
   unreachable: { label: "Injoignable", tone: "error", canLink: false },
   invalid: { label: "Invalide", tone: "error", canLink: false },
   unsupported: { label: "Bientôt disponible", tone: "neutral", canLink: false },

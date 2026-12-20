@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
-import { AGENT_ACTIONS_PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { QueryFn } from "../../infrastructure/claude-sdk/claude-agent-session-launcher";
@@ -13,7 +12,7 @@ import { createTestBridgeServer } from "./testing/test-bridge-server";
 
 /**
  * Parcours bout en bout des actions d'organisation (#212) : `task.assign` avec contexte → l'agent
- * (SDK simulé) appelle `create_task` → `agent.action` diffusé aux onglets v23 → `agent.action_result`
+ * (SDK simulé) appelle `create_task` → `agent.action` diffusé aux onglets → `agent.action_result`
  * → résultat rendu à l'agent, sans aucune `permission.request`.
  */
 const ORIGIN = "http://localhost:3000";
@@ -127,12 +126,11 @@ const start = async (results: Array<{ text: string; isError: boolean }>) => {
 type Action = Extract<BridgeEvent, { type: "agent.action" }>;
 
 describe("actions d'organisation de bout en bout (#212)", () => {
-  it("create_task : agent.action diffusé aux onglets v23 seulement, première réponse rendue à l'agent, aucune demande d'autorisation", async () => {
+  it("create_task : agent.action diffusé à tous les onglets, première réponse rendue à l'agent, aucune demande d'autorisation", async () => {
     const results: Array<{ text: string; isError: boolean }> = [];
     await start(results);
     const first = await connect(PROTOCOL_VERSION);
-    const second = await connect(AGENT_ACTIONS_PROTOCOL_VERSION);
-    const old = await connect(AGENT_ACTIONS_PROTOCOL_VERSION - 1);
+    const second = await connect(PROTOCOL_VERSION);
 
     first.ws.send(assign(ORGANISATION));
     await vi.waitFor(() =>
@@ -148,7 +146,6 @@ describe("actions d'organisation de bout en bout (#212)", () => {
     await vi.waitFor(() =>
       expect(second.messages.some((m) => m.type === "agent.action")).toBe(true),
     );
-    expect(old.messages.some((m) => m.type === "agent.action")).toBe(false);
 
     const answer = {
       type: "agent.action_result",
@@ -166,21 +163,10 @@ describe("actions d'organisation de bout en bout (#212)", () => {
     );
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ isError: false, text: expect.stringContaining("t9") });
-    for (const { messages } of [first, second, old]) {
+    for (const { messages } of [first, second]) {
       expect(messages.some((m) => m.type === "permission.request")).toBe(false);
       expect(messages.some((m) => m.type === "error")).toBe(false);
     }
-  });
-
-  it("sans onglet v23 : erreur d'outil claire, l'agent poursuit sa tâche", async () => {
-    const results: Array<{ text: string; isError: boolean }> = [];
-    await start(results);
-    const old = await connect(AGENT_ACTIONS_PROTOCOL_VERSION - 1);
-    old.ws.send(assign(ORGANISATION));
-    await vi.waitFor(() =>
-      expect(old.messages.some((m) => m.type === "task.completed")).toBe(true),
-    );
-    expect(results).toEqual([{ isError: true, text: expect.stringMatching(/connect/i) }]);
   });
 
   it("sans contexte d'organisation : aucun serveur d'organisation dans la session", async () => {
@@ -204,22 +190,5 @@ describe("actions d'organisation de bout en bout (#212)", () => {
       expect(tab.messages).toContainEqual(expect.objectContaining({ type: "error", taskId: "t1" })),
     );
     expect(tab.messages.some((m) => m.type === "task.started")).toBe(false);
-  });
-
-  it("agent.action_result d'une connexion négociée en v22 : error avec requestId", async () => {
-    await start([]);
-    const old = await connect(AGENT_ACTIONS_PROTOCOL_VERSION - 1);
-    old.ws.send(
-      JSON.stringify({
-        type: "agent.action_result",
-        requestId: "req-1",
-        outcome: { status: "refused", code: "invalid_action", message: "x" },
-      }),
-    );
-    await vi.waitFor(() =>
-      expect(old.messages).toContainEqual(
-        expect.objectContaining({ type: "error", requestId: "req-1" }),
-      ),
-    );
   });
 });

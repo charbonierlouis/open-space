@@ -37,12 +37,24 @@ import type { BrowserInstaller } from "./application/ports/browser-installer";
 import type { BrowserLocator } from "./application/ports/browser-locator";
 import type { Clock } from "./application/ports/clock";
 import type { ModelCatalog } from "./application/ports/model-catalog";
-import type { CredentialStore } from "./application/ports/credential-store";
 import type { Hasher } from "./application/ports/hasher";
 import type { LocalConsent } from "./application/ports/local-consent";
 import type { ProgramResolver } from "./application/ports/program-resolver";
 import type { ToolApprovalRegistry } from "./application/ports/tool-approval-registry";
-import { createToolCore, type OAuthPorts } from "./application/tool-core";
+import { createToolCore } from "./application/tool-core";
+import { AddConnector } from "./application/add-connector";
+import { ListConnectors } from "./application/list-connectors";
+import { LoginConnector } from "./application/login-connector";
+import { RemoveConnector } from "./application/remove-connector";
+import { SequentialConsent } from "./application/sequential-consent";
+import type { ClaudeConnectorCatalog } from "./application/ports/claude-connector-catalog";
+import type { ClaudeConnectorLogin } from "./application/ports/claude-connector-login";
+import type { ClaudeMcpCli } from "./application/ports/claude-mcp-cli";
+import { ClaudeSdkConnectorCatalog } from "./infrastructure/claude-sdk/claude-connector-catalog";
+import { ClaudeCodeMcpCli } from "./infrastructure/system/claude-mcp-cli";
+import type { UserMcpState } from "./infrastructure/claude-sdk/user-mcp-options";
+import { UserMcpPolicy } from "./infrastructure/claude-sdk/user-mcp-policy";
+import { TerminalClaudeConnectorLogin } from "./infrastructure/system/terminal-claude-connector-login";
 import { createDiscoveryCore } from "./application/discovery-core";
 import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
 import { locateClaudeConfig } from "./infrastructure/claude-config/claude-config-locations";
@@ -67,16 +79,6 @@ import {
   type QueryFn,
 } from "./infrastructure/claude-sdk/claude-agent-session-launcher";
 import type { BridgeConfig } from "./infrastructure/config/load-config";
-import { BoundedHttpClient } from "./infrastructure/http/bounded-http-client";
-import { HttpMcpServerProbe } from "./infrastructure/http/http-mcp-server-probe";
-import { ProbeMcpServer } from "./application/probe-mcp-server";
-import type { McpServerProbe } from "./application/ports/mcp-server-probe";
-import { CryptoOAuthSecrets } from "./infrastructure/oauth/crypto-oauth-secrets";
-import { ExecFileSystemBrowserOpener } from "./infrastructure/oauth/exec-file-system-browser-opener";
-import { HttpMcpAuthDiscovery } from "./infrastructure/oauth/http-mcp-auth-discovery";
-import { HttpOAuthClientRegistrar } from "./infrastructure/oauth/http-oauth-client-registrar";
-import { HttpTokenExchanger } from "./infrastructure/oauth/http-token-exchanger";
-import { NodeLoopbackRedirectReceiver } from "./infrastructure/oauth/loopback-redirect-server";
 import { FsBrowserLocator } from "./infrastructure/browser/fs-browser-locator";
 import { PlaywrightBrowserDriver } from "./infrastructure/browser/playwright-browser-driver";
 import { PlaywrightBrowserInstaller } from "./infrastructure/browser/playwright-browser-installer";
@@ -86,9 +88,7 @@ import { purgeOrphanSkillPlugins } from "./infrastructure/claude-sdk/workspace-s
 import { NodeWorkspaceSkillReader } from "./infrastructure/fs/node-workspace-skill-reader";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
-import { FileCredentialStore } from "./infrastructure/tools/file-credential-store";
 import { FileToolApprovalRegistry } from "./infrastructure/tools/file-tool-approval-registry";
-import { KeychainKeyProvider } from "./infrastructure/tools/keychain-key-provider";
 import { PathProgramResolver } from "./infrastructure/tools/path-program-resolver";
 import { TerminalLocalConsent } from "./interface/cli/terminal-local-consent";
 import { ConsoleLogger } from "./infrastructure/system/console-logger";
@@ -108,8 +108,17 @@ export interface ToolAdapters {
   hasher: Hasher;
   resolver: ProgramResolver;
   registry: ToolApprovalRegistry;
-  credentials: CredentialStore;
   consent: LocalConsent;
+}
+
+/** Adapters des connecteurs Claude Code (#290) : tous remplaçables par des doubles dans les tests. */
+export interface ConnectorAdapters {
+  /** Lecture de la liste (SDK, `mcpServerStatus()`). */
+  catalog: ClaudeConnectorCatalog;
+  /** `claude mcp add-json` / `claude mcp remove`. */
+  cli: ClaudeMcpCli;
+  /** Terminal qui exécute `claude mcp login`. */
+  login: ClaudeConnectorLogin;
 }
 
 /** Adapters du navigateur piloté (#120) : tous remplaçables par des doubles dans les tests. */
@@ -153,25 +162,26 @@ export interface ComposeBridgeOptions {
   /** Affichage du code d'appairage (terminal par défaut). */
   pairingDisplay?: PairingCodeDisplay;
   /**
-   * Adapters des outils. Par défaut : fichiers `0600` dans `config.dataDir` (autorisations et coffre,
-   * chiffré par le trousseau du système s'il existe), `PATH` du processus, consentement dans le
-   * terminal. Les tests de bout en bout y substituent des doubles : jamais le vrai dossier personnel.
+   * Adapters des outils. Par défaut : fichier `0600` des autorisations dans `config.dataDir`, `PATH`
+   * du processus, consentement dans le terminal. Les tests de bout en bout y substituent des doubles :
+   * jamais le vrai dossier personnel.
    */
   tools?: Partial<ToolAdapters>;
   /**
-   * Adapters de la connexion OAuth des connecteurs distants (#191). Par défaut : requêtes HTTP
-   * bornées, serveur de retour `node:http` sur 127.0.0.1 et navigateur du système (`execFile`, sans
-   * shell). Les tests y substituent des doubles : jamais le vrai navigateur de la machine.
+   * Adapters des connecteurs Claude Code (#290). Par défaut : le SDK pour la liste, la CLI `claude mcp`
+   * pour l'ajout et le retrait, un vrai terminal pour la connexion. Les tests y substituent des
+   * doubles : jamais la vraie CLI ni un vrai terminal.
    */
-  oauth?: Partial<OAuthPorts>;
+  connectors?: Partial<ConnectorAdapters>;
   /**
-   * Essais réseau de la sonde d'adresse MCP (#192). Par défaut : requêtes HTTP bornées (5 s par
-   * requête), sans cookie ni identité. Les tests y substituent un double : jamais une vraie requête.
+   * Politique des réglages `user` des sessions (#290, D3) : verrous gérés en vigueur ou repli isolé.
+   * Par défaut : lue auprès du SDK (`resolveSettings`) au démarrage puis périodiquement ; les tests y
+   * substituent un état fixe : jamais la vraie politique de la machine.
    */
-  probe?: McpServerProbe;
+  userMcp?: UserMcpState;
   /**
-   * Lecteur des configurations de Claude (#148), EN LECTURE SEULE. Par défaut : les fichiers de
-   * Claude Code et de Claude Desktop du dossier personnel. Les tests y substituent un double : jamais
+   * Lecteur des plugins installés dans Claude Code (#148), EN LECTURE SEULE. Par défaut : le registre
+   * des plugins du dossier personnel. Les tests y substituent un double : jamais
    * le vrai dossier personnel.
    */
   claudeConfig?: ClaudeConfigReader;
@@ -286,6 +296,38 @@ export async function composeBridge(
   });
 
   const fs = new NodeWorkspaceFileSystem();
+  // Registre des plugins installés de Claude Code : lecture seule (découverte #148 et neutralisation
+  // des plugins activés par l'utilisateur dans les sessions, #290).
+  const claudeConfigReader: ClaudeConfigReader =
+    options.claudeConfig ??
+    new FileClaudeConfigReader({
+      fs,
+      locations: locateClaudeConfig({
+        home: homedir(),
+        env: process.env,
+        platform: process.platform,
+      }),
+      logger,
+    });
+  // Politique des réglages `user` (#290, D3) : lue avant d'écouter, pour que la première session
+  // sache déjà si les verrous gérés sont en vigueur (isolée tant que ce n'est pas établi).
+  const userMcpPolicy = new UserMcpPolicy({
+    installedPlugins: async () => {
+      const reading = await claudeConfigReader.readInstalledPlugins({ maxBytes: 1_000_000 });
+      return reading.state === "ok"
+        ? {
+            state: "ok" as const,
+            value: reading.value.map((install) => ({
+              id: install.plugin,
+              installPath: install.installPath,
+            })),
+          }
+        : { state: reading.state };
+    },
+    log,
+  });
+  const userMcp: UserMcpState = options.userMcp ?? userMcpPolicy;
+  if (options.userMcp === undefined) await userMcpPolicy.ensureFresh();
   const publisher = new BridgeEventPublisher((event) => {
     const line = formatEventLog(event);
     if (line) log(line);
@@ -313,31 +355,54 @@ export async function composeBridge(
     registry:
       options.tools?.registry ??
       new FileToolApprovalRegistry(path.join(config.dataDir, "approvals.json")),
-    credentials:
-      options.tools?.credentials ??
-      // Avertissements (trousseau indisponible, coffre illisible) affichés au démarrage.
-      (await FileCredentialStore.open({
-        file: path.join(config.dataDir, "credentials.json"),
-        keyProvider: new KeychainKeyProvider(),
-        warn: (message) => logger.info(`[outils] ${message}`),
-      })),
-    consent: options.tools?.consent ?? new TerminalLocalConsent(),
+    // Une seule invite à la fois dans le terminal : liaison, ajout et retrait partagent la file.
+    consent: new SequentialConsent(options.tools?.consent ?? new TerminalLocalConsent()),
   };
-  const http = new BoundedHttpClient();
-  const oauthAdapters: OAuthPorts = {
-    discovery: options.oauth?.discovery ?? new HttpMcpAuthDiscovery(http),
-    registrar: options.oauth?.registrar ?? new HttpOAuthClientRegistrar(http),
-    receiver: options.oauth?.receiver ?? new NodeLoopbackRedirectReceiver(),
-    browser: options.oauth?.browser ?? new ExecFileSystemBrowserOpener(),
-    tokens: options.oauth?.tokens ?? new HttpTokenExchanger(http),
-    secrets: options.oauth?.secrets ?? new CryptoOAuthSecrets(),
+  // Binaire Claude : celui de la configuration (app de bureau), sinon celui du SDK.
+  const resolveClaudeBinary = () =>
+    resolveLoginBinary({
+      ...(config.claudeExecutable === undefined ? {} : { configured: config.claudeExecutable }),
+      platform: process.platform,
+      arch: process.arch,
+      resolve: resolveFromSdk,
+    });
+  const connectorAdapters: ConnectorAdapters = {
+    catalog:
+      options.connectors?.catalog ??
+      new ClaudeSdkConnectorCatalog(undefined, undefined, { ...claude, userMcp }),
+    cli:
+      options.connectors?.cli ??
+      new ClaudeCodeMcpCli({ resolveBinary: resolveClaudeBinary, logger }),
+    login:
+      options.connectors?.login ??
+      new TerminalClaudeConnectorLogin({
+        platform: process.platform,
+        resolveBinary: resolveClaudeBinary,
+      }),
   };
-  // Sonde d'adresse (#192) : client dédié (5 s par requête), logique de découverte OAuth partagée avec #191.
-  const probeHttp = new BoundedHttpClient({ timeoutMs: 5_000 });
-  const probeMcpServer = new ProbeMcpServer({
-    probe: options.probe ?? new HttpMcpServerProbe(probeHttp),
-    // Même délai de 5 s pour la découverte OAuth de la sonde (client dédié, comme le POST).
-    discovery: options.oauth?.discovery ?? new HttpMcpAuthDiscovery(probeHttp),
+  // Liste des connecteurs (#290) : mémoire commune de l'ajout, de la connexion et du retrait ; une
+  // liste qui change est diffusée à toutes les connexions.
+  const listConnectors = new ListConnectors({
+    catalog: connectorAdapters.catalog,
+    publisher,
+    logger,
+  });
+  const addConnector = new AddConnector({
+    list: listConnectors,
+    cli: connectorAdapters.cli,
+    consent: toolAdapters.consent,
+    resolver: toolAdapters.resolver,
+    logger,
+  });
+  const removeConnector = new RemoveConnector({
+    list: listConnectors,
+    cli: connectorAdapters.cli,
+    consent: toolAdapters.consent,
+    logger,
+  });
+  const loginConnector = new LoginConnector({
+    list: listConnectors,
+    login: connectorAdapters.login,
     clock,
     scheduler,
     logger,
@@ -358,38 +423,20 @@ export async function composeBridge(
     publisher,
     logger,
     pluginsRoot: config.pluginsRoot,
-    oauth: oauthAdapters,
-    clock,
-    scheduler,
   });
-  // Projets connus : les mêmes que ceux de `projects.list` ; leur `.mcp.json` est lu à la découverte.
   const listProjects = new ListProjects(fs, config.workspaceRoot, logger);
-  // Découverte des connecteurs et plugins déjà installés dans Claude (#148) : lecture seule.
+  // Découverte des plugins déjà installés dans Claude (#148) : lecture seule.
   const discovery = createDiscoveryCore({
-    reader:
-      options.claudeConfig ??
-      new FileClaudeConfigReader({
-        fs,
-        locations: locateClaudeConfig({
-          home: homedir(),
-          env: process.env,
-          platform: process.platform,
-        }),
-        logger,
-      }),
-    projects: listProjects,
+    reader: claudeConfigReader,
     fs,
     ids: new CryptoDiscoveryEntryIds(),
-    clock,
     logger,
     pluginsRoot: config.pluginsRoot,
-    inspector: tools.inspector,
-    credentials: toolAdapters.credentials,
-    approvals: toolAdapters.registry,
   });
   const core = createSessionCore({
     authHealth: authStatus,
     tools,
+    connectors: listConnectors,
     browser: {
       driver: browserAdapters.driver,
       audience,
@@ -407,6 +454,7 @@ export async function composeBridge(
     launcher: new ClaudeAgentSessionLauncher(options.queryFn, {
       ...claude,
       log,
+      userMcp: () => userMcp.snapshot(),
       ...(options.onAuthenticationExpired
         ? { onAuthenticationFailed: options.onAuthenticationExpired }
         : {}),
@@ -475,8 +523,10 @@ export async function composeBridge(
       resumeBrowser: core.resumeBrowser,
       listProjects,
       discoverTools: discovery.discover,
-      storeToolSecrets: discovery.storeSecrets,
-      probeTool: probeMcpServer,
+      listConnectors,
+      addConnector,
+      loginConnector,
+      removeConnector,
       readDeliverable,
       revealDeliverable,
       decideCeo,
@@ -502,10 +552,6 @@ export async function composeBridge(
       // Lecture et ouverture de livrable en cours : abandonnées avec la connexion.
       readDeliverable.release(connectionId);
       revealDeliverable.release(connectionId);
-      // Les correspondances entryId → source de la découverte (#148) sont oubliées.
-      discovery.release(connectionId);
-      // Sonde d'adresse en cours (#192) : interrompue, budget oublié.
-      probeMcpServer.release(connectionId);
       // Réponse du CEO en cours : la session s'arrête sans rien émettre (#126).
       chatWithCeo.release(connectionId);
       // Action d'organisation en attente : cette connexion n'est plus attendue (#212).
@@ -517,8 +563,10 @@ export async function composeBridge(
       core.usage.stop();
       decideCeo.abort();
       chatWithCeo.abort();
-      // Les demandes de liaison affichées dans le terminal sont refusées.
+      // Les demandes de liaison, d'ajout et de retrait affichées sur l'ordinateur sont refusées.
       tools.abort();
+      addConnector.abort();
+      removeConnector.abort();
       return core.shutdown.execute();
     },
   });

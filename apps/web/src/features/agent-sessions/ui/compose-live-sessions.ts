@@ -16,9 +16,8 @@ export function composeLiveSessions(
   channel: ChannelLike,
   clock: Clock = new SystemClock(),
   forbids?: ToolForbiddenCheck,
-  negotiatedVersion: () => number | null = () => null,
 ) {
-  const link = new BridgeSessionLink(channel, negotiatedVersion);
+  const link = new BridgeSessionLink(channel);
   const sessions = new LiveSessions(link, clock, forbids);
   const frames = new BrowserFrames(link);
   return {

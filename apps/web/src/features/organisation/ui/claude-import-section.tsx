@@ -21,15 +21,14 @@ const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold te
 const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
 
 const UI_TEXT = {
-  loading: "Recherche des connecteurs et plugins installés sur votre ordinateur…",
-  unavailable:
-    "Impossible de lire vos connecteurs et plugins : vérifiez que le bridge est lancé et relié.",
+  loading: "Recherche des plugins installés sur votre ordinateur…",
+  unavailable: "Impossible de lire vos plugins : vérifiez que le bridge est lancé et relié.",
   retry: "Réessayer",
   cancel: "Annuler",
   close: "Fermer",
   importing: "Import en cours…",
   results: "Résultat de l'import",
-  list: "Connecteurs et plugins trouvés",
+  list: "Plugins trouvés",
 } as const;
 
 const importLabel = (count: number) =>
@@ -39,12 +38,10 @@ function EntryRow({
   entry,
   disabled,
   onToggle,
-  onKeepSecrets,
 }: {
   entry: ImportEntryView;
   disabled: boolean;
   onToggle: () => void;
-  onKeepSecrets: () => void;
 }) {
   const uid = useId();
   const hint = `${uid}-hint`;
@@ -95,27 +92,6 @@ function EntryRow({
           </div>
         </div>
       </div>
-      {entry.secrets && (
-        <div className="flex flex-col gap-1 rounded-xl bg-[#F5F3EF] p-2 pl-9 text-xs">
-          <p className="text-[#3F3E4A]">{entry.secrets.text}</p>
-          {entry.secrets.otherText && <p className="text-[#3F3E4A]">{entry.secrets.otherText}</p>}
-          {entry.secrets.offerKeep && (
-            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={entry.secrets.keep}
-                disabled={!entry.secrets.canKeep || disabled}
-                onChange={onKeepSecrets}
-                className={`size-5 accent-[#4F46E5] ${FOCUS_RING}`}
-              />
-              <span>
-                {IMPORT_TEXT.keepSecrets}
-                <span className="sr-only"> : {entry.name}</span>
-              </span>
-            </label>
-          )}
-        </div>
-      )}
     </li>
   );
 }
@@ -124,12 +100,10 @@ function Group({
   group,
   disabled,
   onToggle,
-  onKeepSecrets,
 }: {
   group: ImportGroupView;
   disabled: boolean;
   onToggle: (entryId: string) => void;
-  onKeepSecrets: (entryId: string) => void;
 }) {
   const uid = useId();
   return (
@@ -158,7 +132,6 @@ function Group({
               entry={entry}
               disabled={disabled}
               onToggle={() => onToggle(entry.entryId)}
-              onKeepSecrets={() => onKeepSecrets(entry.entryId)}
             />
           ))}
         </ul>
@@ -205,15 +178,9 @@ function Result({ view, onClose }: { view: ImportResultView; onClose: () => void
             <p className={row.status === "failed" ? "font-semibold text-[#991B1B]" : ""}>
               {row.text}
             </p>
-            {row.detail && <p className="text-[#3F3E4A]">{row.detail}</p>}
           </li>
         ))}
       </ul>
-      {view.secretsPending && (
-        <p className="text-sm text-[#3F3E4A]">
-          En attente de la réponse de votre ordinateur pour les secrets…
-        </p>
-      )}
       {view.linkNotice && <p className="text-sm text-[#3F3E4A]">{view.linkNotice}</p>}
       <div>
         <button type="button" onClick={onClose} className={primary}>
@@ -225,9 +192,9 @@ function Result({ view, onClose }: { view: ImportResultView; onClose: () => void
 }
 
 /**
- * « Importer depuis mon Claude » (#148) : le bouton (visible seulement si l'ordinateur est relié et
- * connaît la découverte) et la boîte de dialogue qui liste les connecteurs et plugins déjà installés,
- * avec des cases à cocher groupées par source. Aucune règle ici : le modèle de vue, le flux et le cas
+ * « Importer mes plugins depuis Claude » (#148, #290) : le bouton (visible seulement si l'ordinateur est
+ * relié et connaît la découverte) et la boîte de dialogue qui liste les plugins déjà installés dans
+ * Claude Code, avec des cases à cocher. Aucune règle ici : le modèle de vue, le flux et le cas
  * d'usage sont dans `application`.
  */
 export function ClaudeImportSection({
@@ -322,7 +289,6 @@ export function ClaudeImportSection({
                       group={group}
                       disabled={busy}
                       onToggle={flow.toggle}
-                      onKeepSecrets={flow.keepSecrets}
                     />
                   ))}
                 </div>
@@ -343,10 +309,7 @@ export function ClaudeImportSection({
               </>
             )}
             {state.phase === "done" && (
-              <Result
-                view={importResultView(state.outcome, state.reply, state.secretsIssue ?? null)}
-                onClose={close}
-              />
+              <Result view={importResultView(state.outcome)} onClose={close} />
             )}
           </div>
         </SubDialog>

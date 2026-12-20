@@ -1,8 +1,6 @@
 import {
   alwaysAllowTargetOf,
   CAPABILITY_TOOLS,
-  type ConnectorLevels,
-  connectorLevelOf,
   isForbiddenTool,
   skillLevelOf,
   type SkillLevels,
@@ -11,16 +9,17 @@ import {
 
 /** Droit relevé pour le reste de la session par « Toujours autoriser » (#207). */
 export type SessionRaise =
-  | { kind: "connector"; connectorId: string }
+  | { kind: "connector"; server: string }
   | { kind: "tools"; tools: string[] }
   | { kind: "skill"; skill: string };
 
 export interface AlwaysAllowContext {
   /** Outil de la demande acceptée. */
   tool: string;
-  /** Connecteurs reliés de la session (ni plugin, ni serveur interne, ni navigateur). */
-  connectorIds: readonly string[];
-  connectorLevels?: ConnectorLevels;
+  /** Connecteurs Claude Code chargés dans la session (noms normalisés ; ni plugin, ni interne). */
+  connectorServers: readonly string[];
+  /** Serveurs refusés (source non admise) : jamais ouverts. */
+  refusedServers?: readonly string[];
   allowedTools: readonly string[];
   toolApproval: ToolApprovalPolicy;
   requestableTools?: readonly string[];
@@ -36,9 +35,8 @@ export interface AlwaysAllowContext {
 /**
  * Droit à relever après « Toujours autoriser » : `alwaysAllowTargetOf` (règle partagée avec le
  * site), puis les garde-fous du bridge. `undefined` = simple accord de cet appel : fichier
- * auto-exécuté, web ou outil sans droit, connecteur non relié ou sur « Jamais », skill hors session
- * ou sur « Jamais » (#209). Une
- * capacité relève seulement ses outils PERMIS : jamais un outil interdit (#69).
+ * auto-exécuté, web ou outil sans droit, serveur qui n'est pas un connecteur chargé dans la
+ * session (#290), skill hors session ou sur « Jamais » (#209). Une capacité relève seulement ses outils PERMIS : jamais un outil interdit (#69).
  */
 export function alwaysAllowRaise(context: AlwaysAllowContext): SessionRaise | undefined {
   if (context.writesAutoExecutedFile === true) return undefined;
@@ -52,10 +50,10 @@ export function alwaysAllowRaise(context: AlwaysAllowContext): SessionRaise | un
     return { kind: "skill", skill };
   }
   if (target.kind === "connector") {
-    const { connectorId } = target;
-    if (!context.connectorIds.includes(connectorId)) return undefined;
-    if (connectorLevelOf(context.connectorLevels, connectorId) === "never") return undefined;
-    return { kind: "connector", connectorId };
+    const { server } = target;
+    if (context.refusedServers?.includes(server) === true) return undefined;
+    if (!context.connectorServers.includes(server)) return undefined;
+    return { kind: "connector", server };
   }
   const permissions = {
     allowedTools: context.allowedTools,
