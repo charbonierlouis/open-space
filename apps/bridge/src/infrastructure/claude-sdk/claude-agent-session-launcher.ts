@@ -249,9 +249,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
           ? { organisation: createOrganisationServer(callbacks.organisation) }
           : {}),
       }),
-      // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
-      // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
-      permissionMode: "default",
+      // `permissionMode: "default"` est fixé par `USER_MCP_OPTIONS` (omis, le SDK retomberait sur « auto »).
       // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
       // (donc `canUseTool` / demande de permission) pour tout outil non auto-approuvé.
       hooks: { PreToolUse: [{ hooks: [buildPreToolUseHook((call) => callbacks.guard(call))] }] },

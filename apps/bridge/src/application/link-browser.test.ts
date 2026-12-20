@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_PENDING_LINKS } from "./link-tool";
-import { createToolHarness, remoteRef, settle } from "../testing/tool-harness";
+import { createToolHarness, PLUGINS_ROOT, pluginRef, settle } from "../testing/tool-harness";
 
 const ORIGIN = "https://app.example";
 const BROWSER = { kind: "browser", id: "browser", name: "Navigateur" } as const;
@@ -105,7 +105,8 @@ describe("LinkTool — navigateur", () => {
 
   it("partage la file avec les autres liaisons : une demande à la fois dans le terminal", async () => {
     const h = createToolHarness();
-    h.core.linkTool.execute(remoteRef(), ORIGIN);
+    h.fs.addDir(`${PLUGINS_ROOT}/acme/outils`);
+    h.core.linkTool.execute(pluginRef(), ORIGIN);
     await settle();
     h.core.linkTool.execute(BROWSER, ORIGIN);
     expect(h.consent.asked).toHaveLength(1);
@@ -117,7 +118,8 @@ describe("LinkTool — navigateur", () => {
   it("file pleine : la demande du navigateur est refusée avec un message", () => {
     const h = createToolHarness();
     for (let i = 0; i < MAX_PENDING_LINKS; i += 1) {
-      h.core.linkTool.execute(remoteRef({ id: `s${i}`, url: `https://s${i}.example/mcp` }), ORIGIN);
+      h.fs.addDir(`${PLUGINS_ROOT}/s${i}`);
+      h.core.linkTool.execute(pluginRef({ id: `s${i}`, path: `s${i}` }), ORIGIN);
     }
     h.core.linkTool.execute(BROWSER, ORIGIN);
     expect(statuses(h).at(-1)).toBe("browser:unlinked");

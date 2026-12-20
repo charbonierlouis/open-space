@@ -1,26 +1,31 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { describeBrowserInstall } from "../../domain/browser/install-prompt";
+import { describeAddConnector } from "../../domain/connectors/connector-prompts";
 import { describeLinkRequest, type LinkPrompt } from "../../domain/tools/link-prompt";
-import { describePreregisteredOAuthClient } from "../../domain/tools/oauth/preregistered-client-prompt";
-import { PREREGISTERED_REDIRECT_URI } from "../../domain/tools/oauth/preregistered-client";
 import { TerminalLocalConsent } from "./terminal-local-consent";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
 
+/** Demande d'ajout d'un connecteur (commande locale ou serveur distant) ou liaison d'un plugin. */
 function prompt(kind: "stdio" | "remote" | "plugin"): LinkPrompt {
-  return describeLinkRequest({
+  if (kind === "plugin") {
+    return describeLinkRequest({
+      origin: "https://app.example",
+      toolId: "outil",
+      name: "Outil",
+      fingerprint: "0123456789abcdef",
+      changed: false,
+      target: { kind: "plugin", realPath: "/p/a" },
+    });
+  }
+  return describeAddConnector({
     origin: "https://app.example",
-    toolId: "outil",
-    name: "Outil",
-    fingerprint: "0123456789abcdef",
-    changed: false,
-    target:
+    draft:
       kind === "stdio"
-        ? { kind: "stdio", program: "/usr/bin/npx", args: ["-y", "x@1.0.0"] }
-        : kind === "remote"
-          ? { kind: "remote", transport: "http", url: "https://mcp.example/x" }
-          : { kind: "plugin", realPath: "/p/a" },
+        ? { name: "outil", transport: "stdio", program: "npx", args: ["-y", "x@1.0.0"] }
+        : { name: "outil", transport: "http", url: "https://mcp.example/x" },
+    ...(kind === "stdio" ? { resolvedProgram: "/usr/bin/npx" } : {}),
   });
 }
 
@@ -79,7 +84,7 @@ describe("TerminalLocalConsent", () => {
     const { consent, output } = setup(["non"]);
     await consent.ask(prompt("stdio"), signal());
     const text = output();
-    expect(text).toContain("Demande de liaison");
+    expect(text).toContain("outil");
     expect(text).toContain("/usr/bin/npx");
     expect(text).toMatch(/Avertissement/);
     expect(text).toMatch(/cet ordinateur/);
@@ -124,59 +129,6 @@ describe("TerminalLocalConsent", () => {
       approved: true,
       credential: { kind: "headers", headers: { "X-Api-Key": SECRET } },
     });
-  });
-
-  it("clé déjà rangée : la question dit « Entrée = garder la clé rangée », pas « aucune clé »", async () => {
-    const stored = describeLinkRequest({
-      origin: "https://app.example",
-      toolId: "outil",
-      name: "Outil",
-      fingerprint: "0123456789abcdef",
-      changed: false,
-      storedCredential: true,
-      target: { kind: "remote", transport: "http", url: "https://mcp.example/x" },
-    });
-    expect(stored.storedCredential).toBe(true);
-    const { consent, output } = setup(["oui", "", ""]);
-    expect(await consent.ask(stored, signal())).toEqual({ approved: true });
-    expect(output()).toContain("Entrée = garder la clé rangée");
-    expect(output()).not.toContain("Entrée = aucune clé");
-  });
-
-  it("sans clé rangée : la question reste « Entrée = aucune clé »", async () => {
-    const { consent, output } = setup(["oui", "", ""]);
-    await consent.ask(prompt("remote"), signal());
-    expect(output()).toContain("Entrée = aucune clé");
-    expect(output()).not.toContain("garder la clé rangée");
-  });
-
-  it("clé rangée : « - » demande de la supprimer (clearCredential), le libellé le dit", async () => {
-    const stored = { ...prompt("remote"), storedCredential: true };
-    const { consent, output } = setup(["oui", "", "-"]);
-    expect(await consent.ask(stored, signal())).toEqual({
-      approved: true,
-      clearCredential: true,
-    });
-    expect(output()).toContain("- = la supprimer");
-  });
-
-  it("sans clé rangée : « - » est une clé comme une autre, sans geste d'effacement", async () => {
-    const { consent, output } = setup(["oui", "", "-"]);
-    expect(await consent.ask(prompt("remote"), signal())).toEqual({
-      approved: true,
-      credential: { kind: "headers", headers: { Authorization: "Bearer -" } },
-    });
-    expect(output()).not.toContain("la supprimer");
-  });
-
-  it("variables rangées : « - » comme premier nom supprime la clé rangée", async () => {
-    const stored = { ...prompt("stdio"), storedCredential: true };
-    const { consent, output } = setup(["oui", "-"]);
-    expect(await consent.ask(stored, signal())).toEqual({
-      approved: true,
-      clearCredential: true,
-    });
-    expect(output()).toContain("- pour supprimer");
   });
 
   it("serveur distant : clé vide = accord sans clé", async () => {
@@ -236,67 +188,6 @@ describe("TerminalLocalConsent", () => {
     const decision = consent.ask(prompt("plugin"), signal());
     // Réponse volontaire, après la fenêtre d'ignorance.
     setTimeout(() => input.write("non\n"), 150);
-    expect(await decision).toEqual({ approved: false });
-  });
-});
-
-describe("TerminalLocalConsent : client OAuth préenregistré (#286)", () => {
-  const clientPrompt = () =>
-    describePreregisteredOAuthClient({
-      origin: "https://app.example",
-      toolId: "figma",
-      name: "Figma",
-      connectorUrl: "https://mcp.figma.example/mcp",
-      authorizationServerUrl: "https://mcp.figma.example",
-      redirectUri: PREREGISTERED_REDIRECT_URI,
-    });
-
-  it("affiche l'explication et l'adresse de retour exacte avant de demander l'accord", async () => {
-    const { consent, output } = setup(["non"]);
-    await consent.ask(clientPrompt(), signal());
-    expect(output()).toContain("n'accepte pas la connexion automatique");
-    expect(output()).toContain(PREREGISTERED_REDIRECT_URI);
-    expect(output()).not.toMatch(/En-tête de la clé|Clé d'accès/);
-  });
-
-  it("refus par défaut", async () => {
-    expect(await setup([""]).consent.ask(clientPrompt(), signal())).toEqual({ approved: false });
-  });
-
-  it("identifiant puis secret masqué : renvoyés dans oauthClient, secret jamais réaffiché", async () => {
-    const { consent, output } = setup(["oui", "mon-client-id", SECRET]);
-    expect(await consent.ask(clientPrompt(), signal())).toEqual({
-      approved: true,
-      oauthClient: { clientId: "mon-client-id", clientSecret: SECRET },
-    });
-    expect(output()).not.toContain(SECRET);
-    expect(output()).toMatch(/Identifiant client/);
-    expect(output()).toMatch(/secret/i);
-  });
-
-  it("secret vide : client public", async () => {
-    const { consent } = setup(["oui", "mon-client-id", ""]);
-    expect(await consent.ask(clientPrompt(), signal())).toEqual({
-      approved: true,
-      oauthClient: { clientId: "mon-client-id" },
-    });
-  });
-
-  it("identifiant vide ou invalide : nouvel essai, puis abandon = refus, sans reprendre la saisie", async () => {
-    const retry = setup(["oui", "", "", "bon-id", ""]);
-    expect(await retry.consent.ask(clientPrompt(), signal())).toEqual({
-      approved: true,
-      oauthClient: { clientId: "bon-id" },
-    });
-    expect(retry.output()).toMatch(/invalide/);
-    const giveUp = setup(["oui", "", "", "", "", "", ""]);
-    expect(await giveUp.consent.ask(clientPrompt(), signal())).toEqual({ approved: false });
-  });
-
-  it("fin du flux pendant la saisie : refus", async () => {
-    const { consent, input } = setup(["oui"]);
-    const decision = consent.ask(clientPrompt(), signal());
-    input.end();
     expect(await decision).toEqual({ approved: false });
   });
 });

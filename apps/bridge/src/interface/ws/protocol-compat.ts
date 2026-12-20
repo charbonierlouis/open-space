@@ -1,9 +1,8 @@
-import type { BridgeEvent, ToolLinkReport } from "@open-space/shared/contracts";
+import type { BridgeEvent } from "@open-space/shared/contracts";
 import {
   agentActionProtocolVersion,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
-  OAUTH_CONNECTION_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 type TaskFailed = Extract<BridgeEvent, { type: "task.failed" }>;
@@ -12,14 +11,6 @@ type TaskFailed = Extract<BridgeEvent, { type: "task.failed" }>;
 function downgradeFailure(event: TaskFailed): TaskFailed {
   return event.reason === "usage_limit" ? { ...event, reason: "execution_error" } : event;
 }
-
-/** `connecting` n'existe qu'à partir de la version 19 : avant, même `message`, statut d'attente d'accord. */
-function downgradeReport(report: ToolLinkReport): ToolLinkReport {
-  return report.status === "connecting" ? { ...report, status: "awaiting_local_approval" } : report;
-}
-
-const hasConnecting = (reports: readonly ToolLinkReport[] | undefined): boolean =>
-  reports?.some((report) => report.status === "connecting") === true;
 
 /** Adaptation à une version antérieure à `CLAUDE_USAGE_PROTOCOL_VERSION` (14). */
 function adaptForClaudeUsage(event: BridgeEvent): BridgeEvent | null {
@@ -36,26 +27,6 @@ function adaptForClaudeUsage(event: BridgeEvent): BridgeEvent | null {
               f.type === "task.failed" ? downgradeFailure(f) : f,
             ),
           }
-        : event;
-    default:
-      return event;
-  }
-}
-
-/** Adaptation à une version antérieure à `OAUTH_CONNECTION_PROTOCOL_VERSION` (19). */
-function adaptForOAuthConnection(event: BridgeEvent): BridgeEvent {
-  switch (event.type) {
-    case "tool.status":
-      return event.status === "connecting"
-        ? { ...event, status: "awaiting_local_approval" }
-        : event;
-    case "tools.checked":
-      return hasConnecting(event.tools)
-        ? { ...event, tools: event.tools.map(downgradeReport) }
-        : event;
-    case "task.started":
-      return hasConnecting(event.unavailableTools)
-        ? { ...event, unavailableTools: event.unavailableTools!.map(downgradeReport) }
         : event;
     default:
       return event;
@@ -89,13 +60,10 @@ function adaptForClaudeLogin(event: BridgeEvent): BridgeEvent {
 }
 
 /**
- * Adapte un événement à la version de protocole négociée par UNE connexion (#15, #191) :
+ * Adapte un événement à la version de protocole négociée par UNE connexion (#15) :
  *  - `claude.usage` n'est envoyé qu'à partir de `CLAUDE_USAGE_PROTOCOL_VERSION` (`null` : rien à
  *    envoyer) et `task.failed` `usage_limit` devient `execution_error` avant (y compris dans le
  *    rejeu de `bridge.snapshot`) ;
- *  - le statut `connecting` n'existe qu'à partir de `OAUTH_CONNECTION_PROTOCOL_VERSION` : avant, il
- *    devient `awaiting_local_approval` avec le même `message` (`tool.status`, `tools.checked`,
- *    `task.started.unavailableTools`). `bridge.snapshot` ne porte aucun statut d'outil.
  *  - `not_signed_in` (#216) n'existe qu'à partir de `CLAUDE_LOGIN_PROTOCOL_VERSION` : avant, c'est
  *    `execution_error` avec le même `message` (`task.failed`, rejeu de `bridge.snapshot`,
  *    `ceo.failed`, `ceo.chat_failed`).
@@ -111,9 +79,5 @@ export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): B
   const current =
     protocolVersion >= CLAUDE_USAGE_PROTOCOL_VERSION ? event : adaptForClaudeUsage(event);
   if (current === null) return null;
-  const oauth =
-    protocolVersion >= OAUTH_CONNECTION_PROTOCOL_VERSION
-      ? current
-      : adaptForOAuthConnection(current);
-  return protocolVersion >= CLAUDE_LOGIN_PROTOCOL_VERSION ? oauth : adaptForClaudeLogin(oauth);
+  return protocolVersion >= CLAUDE_LOGIN_PROTOCOL_VERSION ? current : adaptForClaudeLogin(current);
 }

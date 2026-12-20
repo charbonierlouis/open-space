@@ -1,1 +1,0 @@
-{ "mcpServers": { "broken": { "url": "https://x.example.invalid/mcp?token=FAUXQUERYTOKEN0016", 

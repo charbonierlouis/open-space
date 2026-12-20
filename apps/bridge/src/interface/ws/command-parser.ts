@@ -33,16 +33,13 @@ import {
   type StepKind,
   TOOL_NAME_PATTERN,
   MAX_AGENT_TOOL_NAME_LENGTH,
-  type ConnectorLevel,
-  type ConnectorLevels,
-  isConnectorLevel,
-  MAX_CONNECTOR_LEVELS,
+  CLAUDE_CONNECTOR_REQUEST_ID_PATTERN,
+  isClaudeConnectorName,
   isSkillLevel,
   isSkillName,
   MAX_SKILL_LEVELS,
   type SkillLevel,
   type SkillLevels,
-  TOOL_ID_PATTERN,
   MAX_REQUESTABLE_TOOLS,
   AGENT_ACTION_REQUEST_ID_PATTERN,
   type AgentActionOutcome,
@@ -58,16 +55,8 @@ import {
   MAX_ORGANISATION_FIELD_LENGTH,
   MAX_ORGANISATION_OFFICES,
   MAX_ORGANISATION_TEAM,
-  DISCOVERY_ENTRY_ID_PATTERN,
-  MAX_STORED_SECRETS_ENTRIES,
-  MAX_TOOL_ID_LENGTH,
-  MAX_TOOL_URL_LENGTH,
-  TOOL_PROBE_REQUEST_ID_PATTERN,
-  TOOL_SECRETS_REQUEST_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
-  TOOL_LINK_METHODS,
-  type ToolLinkMethod,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
 import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
@@ -114,14 +103,21 @@ export type ParsedCommand =
   | { kind: "agentActionResult"; requestId: Id; outcome: AgentActionOutcome }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
   /** Demande de liaison d'un outil : jamais un accord (l'utilisateur décide dans le terminal). */
-  | { kind: "linkTool"; tool: ToolRef; method?: ToolLinkMethod }
+  | { kind: "linkTool"; tool: ToolRef }
   | { kind: "checkTools"; tools: ToolRef[] }
-  /** Connecteurs et plugins déjà installés dans Claude (#148) : aucun champ lu. */
+  /** Plugins déjà installés dans Claude (#148) : aucun champ lu. */
   | { kind: "discoverTools" }
-  /** Ranger les secrets d'entrées importées dans le coffre local (#148) : le bridge relit la source. */
-  | { kind: "storeToolSecrets"; requestId: Id; entries: Array<{ entryId: string; toolId: string }> }
-  /** Sonde d'une adresse de serveur MCP (#192) : forme seule vérifiée ici, l'adresse est jugée par le cas d'usage. */
-  | { kind: "probeTool"; requestId: Id; url: string }
+  /** Liste des connecteurs Claude Code (#290) ; `refresh` : nouvelle lecture. */
+  | { kind: "listConnectors"; refresh: boolean }
+  /**
+   * Ajout d'un connecteur à Claude Code (#290) : `draft` est NON fiable (champs connus seulement),
+   * revalidé par le cas d'usage ; seul `requestId` est vérifié ici.
+   */
+  | { kind: "addConnector"; requestId: Id; draft: unknown }
+  /** « Se connecter » à un connecteur (#290) : nom conforme, jugé ensuite contre la dernière liste. */
+  | { kind: "loginConnector"; name: string }
+  /** Retrait d'un connecteur de Claude Code (#290). */
+  | { kind: "removeConnector"; requestId: Id; name: string }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
@@ -139,7 +135,7 @@ export type ParseResult =
   | { ok: true; command: ParsedCommand }
   /**
    * `taskId` : tâche visée par la commande invalide, lorsqu'elle est identifiable ; `requestId` :
-   * demande visée (`tools.store_secrets`), lorsqu'elle est lisible.
+   * demande visée, lorsqu'elle est lisible.
    */
   | { ok: false; error: string; taskId?: Id; requestId?: Id };
 
@@ -160,10 +156,6 @@ function isAttemptId(value: unknown): value is string {
 }
 
 /** Identifiant simple (lettres, chiffres, `_`, `-`, 64 au plus) : même motif que les tentatives. */
-function isToolLinkMethod(value: unknown): value is ToolLinkMethod {
-  return typeof value === "string" && (TOOL_LINK_METHODS as readonly string[]).includes(value);
-}
-
 function isIdentifier(value: unknown): value is string {
   return isAttemptId(value);
 }
@@ -205,8 +197,6 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
   // restriction) ; l'appelant en tire l'`error` avec `taskId`.
   const requestable = parseRequestableTools(value.requestableTools);
   if (requestable && !requestable.ok) return null;
-  const levels = parseConnectorLevels(value.connectorLevels);
-  if (levels && !levels.ok) return null;
   const skills = parseSkillLevels(value.skillLevels);
   if (skills && !skills.ok) return null;
   return {
@@ -216,7 +206,6 @@ export function parseSessionSpec(value: unknown, workingDirectory: string): Sess
     allowedTools: [...allowedTools],
     toolApproval,
     ...(requestable ? { requestableTools: requestable.tools } : {}),
-    ...(levels ? { connectorLevels: levels.levels } : {}),
     ...(skills ? { skillLevels: skills.levels } : {}),
     workingDirectory,
   };
@@ -243,41 +232,6 @@ function parseSkillLevels(
     if (!isSkillName(name)) return { ok: false, message: "skillLevels : nom de skill invalide" };
     if (!isSkillLevel(level)) return { ok: false, message: "skillLevels : niveau invalide" };
     Object.defineProperty(levels, name, {
-      value: level,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return { ok: true, levels };
-}
-
-/**
- * `connectorLevels` de `task.assign` (#207, v21) : absent = `undefined` ; sinon objet d'au plus
- * `MAX_CONNECTOR_LEVELS` entrées, clés conformes à `TOOL_ID_PATTERN` (au plus `MAX_TOOL_ID_LENGTH`),
- * valeurs `never` | `ask` | `auto`. Valeurs non fiables : une forme invalide refuse la commande.
- */
-function parseConnectorLevels(
-  value: unknown,
-): { ok: true; levels: ConnectorLevels } | { ok: false; message: string } | undefined {
-  if (value === undefined) return undefined;
-  if (!isRecord(value) || Array.isArray(value)) {
-    return { ok: false, message: "connectorLevels doit être un objet" };
-  }
-  const entries = Object.entries(value);
-  if (entries.length > MAX_CONNECTOR_LEVELS) {
-    return { ok: false, message: `connectorLevels : au plus ${MAX_CONNECTOR_LEVELS} connecteurs` };
-  }
-  const levels: Record<string, ConnectorLevel> = {};
-  for (const [id, level] of entries) {
-    if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) {
-      return { ok: false, message: "connectorLevels : identifiant de connecteur invalide" };
-    }
-    if (!isConnectorLevel(level)) {
-      return { ok: false, message: "connectorLevels : niveau invalide" };
-    }
-    // `defineProperty` : `__proto__` ne passe pas TOOL_ID_PATTERN, mais restons sans effet de bord.
-    Object.defineProperty(levels, id, {
       value: level,
       enumerable: true,
       writable: true,
@@ -881,46 +835,20 @@ function parseCeoChatCancel(data: Record<string, unknown>): ParseResult {
 }
 
 /**
- * `tools.store_secrets` (#148) : `requestId` lisible, de 1 à `MAX_STORED_SECRETS_ENTRIES` couples
- * `entryId` → `toolId`, `entryId` conformes à `DISCOVERY_ENTRY_ID_PATTERN` et sans doublon. Le
- * `toolId` n'est pas jugé ici (`invalid_tool_id` pour ce couple, par le cas d'usage). Champs
- * superflus retirés.
+ * Brouillon de connecteur de `connector.add` (#290, valeur NON fiable) : seuls les champs connus
+ * (`name`, `transport`, `command`, `url`) lus comme texte sont conservés (aucun `env`, `headers` ni
+ * champ imprévu ne passe). Ce qui n'est pas un objet devient `undefined` : le cas d'usage répond
+ * `invalid_connector`. La validation de fond (règles partagées, programme résolu) y est faite.
  */
-function parseStoreSecrets(data: Record<string, unknown>): ParseResult {
-  const { requestId, entries } = data;
-  if (typeof requestId !== "string" || !TOOL_SECRETS_REQUEST_ID_PATTERN.test(requestId)) {
-    return { ok: false, error: "tools.store_secrets : requestId invalide" };
+function pickConnectorDraft(value: unknown): unknown {
+  if (!isRecord(value)) return undefined;
+  const draft: Record<string, unknown> = {};
+  for (const key of ["name", "transport", "command", "url"] as const) {
+    const field = value[key];
+    if (typeof field === "string") draft[key] = field;
+    else if (field !== undefined) draft[key] = null;
   }
-  const refuse = (message: string): ParseResult => ({
-    ok: false,
-    error: `tools.store_secrets : ${message}`,
-    requestId,
-  });
-  if (
-    !Array.isArray(entries) ||
-    entries.length < 1 ||
-    entries.length > MAX_STORED_SECRETS_ENTRIES
-  ) {
-    return refuse(`de 1 à ${MAX_STORED_SECRETS_ENTRIES} couples attendus`);
-  }
-  const pairs: Array<{ entryId: string; toolId: string }> = [];
-  for (const raw of entries as unknown[]) {
-    if (!isRecord(raw)) return refuse("couple mal formé");
-    const { entryId, toolId } = raw;
-    if (
-      typeof entryId !== "string" ||
-      !DISCOVERY_ENTRY_ID_PATTERN.test(entryId) ||
-      typeof toolId !== "string" ||
-      toolId.length > MAX_TOOL_ID_LENGTH
-    ) {
-      return refuse("couple mal formé");
-    }
-    pairs.push({ entryId, toolId });
-  }
-  if (new Set(pairs.map((pair) => pair.entryId)).size !== pairs.length) {
-    return refuse("entryId en double");
-  }
-  return { ok: true, command: { kind: "storeToolSecrets", requestId, entries: pairs } };
+  return draft;
 }
 
 /** Longueur maximale de `bridge.update.requestId` (renvoyé tel quel dans les réponses). */
@@ -1009,13 +937,6 @@ export function parseAppCommand(raw: string): ParseResult {
           return { ok: false, error: `task.assign : ${requestable.message}`, taskId: data.taskId };
         }
       }
-      // Niveaux par connecteur (#207, valeurs non fiables) : forme invalide = refus, aucune session.
-      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
-        const levels = parseConnectorLevels(data.agent.connectorLevels);
-        if (levels && !levels.ok) {
-          return { ok: false, error: `task.assign : ${levels.message}`, taskId: data.taskId };
-        }
-      }
       // Niveaux par skill (#209, valeurs non fiables) : forme invalide = refus, aucune session.
       if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
         const skills = parseSkillLevels(data.agent.skillLevels);
@@ -1096,11 +1017,7 @@ export function parseAppCommand(raw: string): ParseResult {
     case "tool.link": {
       const tool = parseToolRef(data.tool);
       if (!tool) return { ok: false, error: "tool.link : tool mal formé" };
-      // Champ qui ne fait que restreindre (`access_key` : jamais OAuth) : absent vaut `auto`.
-      if (data.method === undefined) return { ok: true, command: { kind: "linkTool", tool } };
-      if (!isToolLinkMethod(data.method))
-        return { ok: false, error: "tool.link : method invalide" };
-      return { ok: true, command: { kind: "linkTool", tool, method: data.method } };
+      return { ok: true, command: { kind: "linkTool", tool } };
     }
     case "tools.check": {
       const tools = parseToolRefs(data.tools);
@@ -1111,22 +1028,48 @@ export function parseAppCommand(raw: string): ParseResult {
       // Aucun champ lu : le site ne désigne aucun fichier. Le refus d'une connexion négociée en
       // dessous de la v16 est fait par le dispatcher.
       return { ok: true, command: { kind: "discoverTools" } };
-    case "tools.store_secrets":
-      return parseStoreSecrets(data);
-    case "tools.probe": {
-      // Seul `requestId` adresse la réponse : illisible, pas de réponse possible (`error` seule). L'adresse
-      // est jugée par le domaine (règles partagées, hôte interne) : ici, seulement sa forme.
+    case "connectors.list":
+      // `refresh` : `true` seulement (nouvelle lecture) ; toute autre valeur est refusée.
+      if (data.refresh !== undefined && data.refresh !== true) {
+        return { ok: false, error: "connectors.list : refresh invalide" };
+      }
+      return { ok: true, command: { kind: "listConnectors", refresh: data.refresh === true } };
+    case "connector.add": {
+      // Seul `requestId` adresse la réponse : illisible, pas de réponse possible (`error` seule).
       if (
         typeof data.requestId !== "string" ||
-        !TOOL_PROBE_REQUEST_ID_PATTERN.test(data.requestId)
+        !CLAUDE_CONNECTOR_REQUEST_ID_PATTERN.test(data.requestId)
       ) {
-        return { ok: false, error: "tools.probe : requestId invalide" };
+        return { ok: false, error: "connector.add : requestId invalide" };
       }
-      const { requestId, url } = data;
-      if (typeof url !== "string" || url.length < 1 || url.length > MAX_TOOL_URL_LENGTH) {
-        return { ok: false, error: "tools.probe : url invalide", requestId };
+      return {
+        ok: true,
+        command: {
+          kind: "addConnector",
+          requestId: data.requestId,
+          draft: pickConnectorDraft(data.connector),
+        },
+      };
+    }
+    case "connector.login":
+      if (!isClaudeConnectorName(data.name)) {
+        return { ok: false, error: "connector.login : name invalide" };
       }
-      return { ok: true, command: { kind: "probeTool", requestId, url } };
+      return { ok: true, command: { kind: "loginConnector", name: data.name } };
+    case "connector.remove": {
+      if (
+        typeof data.requestId !== "string" ||
+        !CLAUDE_CONNECTOR_REQUEST_ID_PATTERN.test(data.requestId)
+      ) {
+        return { ok: false, error: "connector.remove : requestId invalide" };
+      }
+      if (!isClaudeConnectorName(data.name)) {
+        return { ok: false, error: "connector.remove : name invalide" };
+      }
+      return {
+        ok: true,
+        command: { kind: "removeConnector", requestId: data.requestId, name: data.name },
+      };
     }
     case "browser.watch":
     case "browser.unwatch":

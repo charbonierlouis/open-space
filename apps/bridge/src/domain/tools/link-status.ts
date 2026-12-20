@@ -42,28 +42,6 @@ export function linkStatusOf(
 /** Statut de connexion d'un serveur MCP chargé, tel que le rapporte le moteur (SDK). */
 export type McpConnectionStatus = "connected" | "failed" | "needs-auth" | "pending" | "disabled";
 
-/**
- * Traduction d'un statut du moteur après démarrage : `failed` → `unreachable` ; `needs-auth` →
- * `expired` si un identifiant est enregistré (il est refusé), sinon `unlinked` ; `connected` →
- * `linked` ; `pending` et `disabled` : rien à signaler.
- */
-export function runtimeStatusOf(
-  status: McpConnectionStatus,
-  hasCredential: boolean,
-): ToolLinkStatus | undefined {
-  switch (status) {
-    case "failed":
-      return "unreachable";
-    case "needs-auth":
-      return hasCredential ? "expired" : "unlinked";
-    case "connected":
-      return "linked";
-    case "pending":
-    case "disabled":
-      return undefined;
-  }
-}
-
 /** Sépare les outils reliés (chargés dans la session) des autres (listés avec leur raison). */
 export function partitionByLink<T extends { report: ToolLinkReport }>(
   items: readonly T[],

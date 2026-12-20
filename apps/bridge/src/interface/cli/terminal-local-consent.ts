@@ -2,16 +2,12 @@ import { createInterface, type Interface } from "node:readline";
 import { Writable, type Readable } from "node:stream";
 import type { LinkDecision, LocalConsent } from "../../application/ports/local-consent";
 import {
-  preregisteredOAuthClient,
-  type PreregisteredOAuthClient,
-} from "../../domain/tools/oauth/preregistered-client";
-import {
   environmentCredential,
   headerCredential,
   MAX_ENVIRONMENT_VARIABLES,
   type TypedCredential,
 } from "../../domain/tools/credential";
-import { CLEAR_STORED_CREDENTIAL_INPUT, type LinkPrompt } from "../../domain/tools/link-prompt";
+import type { LinkPrompt } from "../../domain/tools/link-prompt";
 
 type TerminalInput = Readable & { isTTY?: boolean };
 type TerminalOutput = Writable & { isTTY?: boolean; columns?: number };
@@ -32,8 +28,6 @@ export const DEFAULT_IGNORE_INPUT_MS = 300;
 
 const MAX_ATTEMPTS = 3;
 const YES = /^(?:oui|o|yes|y)$/i;
-/** Geste d'effacement de la clé rangée (résultat interne des saisies). */
-const CLEAR = Symbol("clear");
 
 /** Lecture ligne à ligne : les lignes reçues avant la question suivante ne sont pas perdues. */
 class LineReader {
@@ -146,18 +140,13 @@ export class TerminalLocalConsent implements LocalConsent {
         prompt.question ?? "Relier cet outil ? (oui/non, non par défaut) : ",
       );
       if (answer === null || !YES.test(answer.trim())) return refused;
-      if (prompt.collects === "oauth_client") {
-        const oauthClient = await this.askOAuthClient(question, say);
-        return oauthClient === null ? refused : { approved: true, oauthClient };
-      }
       const credential =
         prompt.collects === "access_key"
-          ? await this.askAccessKey(question, say, prompt.storedCredential === true)
+          ? await this.askAccessKey(question, say)
           : prompt.collects === "environment"
-            ? await this.askEnvironment(question, say, prompt.storedCredential === true)
+            ? await this.askEnvironment(question, say)
             : undefined;
       if (credential === null) return refused;
-      if (credential === CLEAR) return { approved: true, clearCredential: true };
       return credential === undefined ? { approved: true } : { approved: true, credential };
     };
 
@@ -174,41 +163,16 @@ export class TerminalLocalConsent implements LocalConsent {
     }
   }
 
-  /**
-   * Client OAuth préenregistré (#286) : identifiant en clair (ce n'est pas un secret), secret masqué
-   * (Entrée : client public). `null` = abandon (refus).
-   */
-  private async askOAuthClient(
-    question: (text: string, masked?: boolean) => Promise<string | null>,
-    say: (line: string) => void,
-  ): Promise<PreregisteredOAuthClient | null> {
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      const clientId = await question("Identifiant client : ");
-      if (clientId === null) return null;
-      const secret = await question("Secret client (saisie masquée, Entrée = aucun) : ", true);
-      if (secret === null) return null;
-      const result = preregisteredOAuthClient(clientId, secret);
-      if (result.ok) return result.client;
-      say(`  Saisie invalide : ${result.message}.`);
-    }
-    return null;
-  }
-
   /** Clé d'un connecteur distant : `null` = abandon (refus), `undefined` = accord sans clé. */
   private async askAccessKey(
     question: (text: string, masked?: boolean) => Promise<string | null>,
     say: (line: string) => void,
-    storedCredential = false,
-  ): Promise<TypedCredential | typeof CLEAR | undefined | null> {
+  ): Promise<TypedCredential | undefined | null> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const header = await question("En-tête de la clé (Entrée = Authorization: Bearer) : ");
       if (header === null) return null;
-      const empty = storedCredential
-        ? `garder la clé rangée, ${CLEAR_STORED_CREDENTIAL_INPUT} = la supprimer`
-        : "aucune clé";
-      const key = await question(`Clé d'accès (saisie masquée, Entrée = ${empty}) : `, true);
+      const key = await question("Clé d'accès (saisie masquée, Entrée = aucune clé) : ", true);
       if (key === null) return null;
-      if (storedCredential && key.trim() === CLEAR_STORED_CREDENTIAL_INPUT) return CLEAR;
       if (key.trim() === "") return undefined;
       const result = headerCredential(header, key);
       if (result.ok) return result.credential;
@@ -221,20 +185,15 @@ export class TerminalLocalConsent implements LocalConsent {
   private async askEnvironment(
     question: (text: string, masked?: boolean) => Promise<string | null>,
     say: (line: string) => void,
-    storedCredential = false,
-  ): Promise<TypedCredential | typeof CLEAR | undefined | null> {
+  ): Promise<TypedCredential | undefined | null> {
     const entries: Array<[string, string]> = [];
     let invalid = 0;
     while (entries.length < MAX_ENVIRONMENT_VARIABLES && invalid < MAX_ATTEMPTS) {
-      const clear = storedCredential && entries.length === 0;
       const name = await question(
-        `Variable d'environnement secrète à fournir (nom, Entrée pour terminer${
-          clear ? `, ${CLEAR_STORED_CREDENTIAL_INPUT} pour supprimer la clé rangée` : ""
-        }) : `,
+        "Variable d'environnement secrète à fournir (nom, Entrée pour terminer) : ",
       );
       if (name === null) return null;
       if (name.trim() === "") break;
-      if (clear && name.trim() === CLEAR_STORED_CREDENTIAL_INPUT) return CLEAR;
       const value = await question(`Valeur de ${name.trim()} (saisie masquée) : `, true);
       if (value === null) return null;
       const result = environmentCredential([[name.trim(), value]]);

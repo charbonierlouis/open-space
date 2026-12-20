@@ -1,4 +1,4 @@
-// Découverte des outils installés dans Claude (#148) de bout en bout : vraie racine de composition,
+// Découverte des plugins installés dans Claude (#148, #290) de bout en bout : vraie racine de composition,
 // vrai lecteur de fichiers sur un faux dossier personnel (fixtures anonymisées), SDK simulé.
 import {
   cpSync,
@@ -23,7 +23,6 @@ import { loadConfig } from "../../infrastructure/config/load-config";
 import { NodeWorkspaceFileSystem } from "../../infrastructure/fs/node-workspace-file-system";
 import { FakeLogger } from "../../testing/fake-logger";
 import {
-  FakeCredentialStore,
   FakeHasher,
   FakeLocalConsent,
   FakeProgramResolver,
@@ -51,12 +50,6 @@ beforeEach(() => {
   logger.infos.length = 0;
   logger.errors.length = 0;
   logs.length = 0;
-  put(path.join(home, ".claude.json"), "claude-json.trapped.json");
-  put(
-    path.join(home, ".config/Claude/claude_desktop_config.json"),
-    "claude-desktop-config.trapped.json",
-  );
-  put(path.join(root, "ws", "projet", ".mcp.json"), "mcp-json.trapped.json");
   put(path.join(home, ".claude/plugins/installed_plugins.json"), "installed-plugins.v2.json");
 });
 afterEach(async () => {
@@ -99,7 +92,6 @@ function adapters() {
     hasher: new FakeHasher(),
     resolver: new FakeProgramResolver({ npx: "/usr/bin/npx" }),
     registry: new FakeToolApprovalRegistry(),
-    credentials: new FakeCredentialStore(),
     consent: new FakeLocalConsent(),
   };
 }
@@ -174,8 +166,8 @@ function snapshot(directory: string): Record<string, string> {
   return result;
 }
 
-describe("tools.discover via WebSocket (#148)", () => {
-  it("réponse à l'émetteur seul ; aucune valeur secrète ni chemin dans le message ni dans les journaux", async () => {
+describe("tools.discover via WebSocket (#148, #290)", () => {
+  it("réponse à l'émetteur seul ; aucun chemin de l'ordinateur dans le message ni dans les journaux", async () => {
     const s = await start();
     const a = await connect(s.port);
     const b = await connect(s.port);
@@ -184,145 +176,48 @@ describe("tools.discover via WebSocket (#148)", () => {
     const raw = JSON.stringify(a.messages[0]);
     const discovered = a.messages[0] as Discovered;
     expect(discovered.type).toBe("tools.discovered");
-    expect(discovered.sources.map((source) => source.state)).toEqual(["ok", "ok", "ok", "ok"]);
-    expect(discovered.entries.length).toBeGreaterThan(10);
-    expect(raw).not.toContain("FAUX");
+    expect(discovered.sources).toEqual([{ source: "claude_code_plugins", state: "ok" }]);
+    expect(discovered.entries.length).toBeGreaterThan(0);
     expect(raw).not.toContain(root);
     expect(raw).not.toContain("alice");
-    expect(JSON.stringify([logger.infos, logger.errors, logs])).not.toContain("FAUX");
     expect(b.messages).toEqual([]);
   });
 
-  it("une source invalide donne son état sans empêcher les autres, sans extrait du fichier", async () => {
-    put(path.join(home, ".claude.json"), "claude-json.invalid.txt");
+  it("un registre invalide donne son état, sans extrait du fichier", async () => {
+    put(path.join(home, ".claude/plugins/installed_plugins.json"), "installed-plugins.invalid.txt");
     const s = await start();
     const a = await connect(s.port);
     const discovered = await discover(a);
-    expect(discovered.sources.map((source) => [source.source, source.state])).toEqual([
-      ["claude_code_user", "invalid"],
-      ["claude_code_project", "invalid"],
-      ["claude_code_plugins", "ok"],
-      ["claude_desktop", "ok"],
-    ]);
-    expect(discovered.entries.length).toBeGreaterThan(0);
+    expect(discovered.sources).toEqual([{ source: "claude_code_plugins", state: "invalid" }]);
+    expect(discovered.entries).toEqual([]);
     expect(JSON.stringify([discovered, logger.infos, logs])).not.toContain("FAUX");
   });
 
-  it("version négociée 15 : error, rien n'est lu", async () => {
+  it("tools.store_secrets n'existe plus : type de commande inconnu", async () => {
     const s = await start();
-    const old = await connect(s.port, 15);
-    old.ws.send(JSON.stringify({ type: "tools.discover" }));
-    old.ws.send(
+    const a = await connect(s.port);
+    a.ws.send(
       JSON.stringify({
         type: "tools.store_secrets",
         requestId: "r1",
         entries: [{ entryId: "a", toolId: "b" }],
       }),
     );
-    await vi.waitFor(() => expect(old.messages).toHaveLength(2));
-    expect(old.messages).toEqual([
-      { type: "error", message: "type de commande inconnu" },
-      { type: "error", message: "type de commande inconnu", requestId: "r1" },
-    ]);
+    await vi.waitFor(() => expect(a.messages).toHaveLength(1));
+    expect(a.messages[0]).toMatchObject({ type: "error" });
   });
 
-  it("n'écrit rien dans les fichiers de configuration de Claude (découverte puis rangement)", async () => {
+  it("n'écrit rien dans les fichiers de configuration de Claude", async () => {
     const before = snapshot(home);
     const s = await start();
     const a = await connect(s.port);
-    const discovered = await discover(a);
-    const entry = discovered.entries.find((e) => e.importable && e.tool.name === "api-headers")!;
-    a.ws.send(
-      JSON.stringify({
-        type: "tools.store_secrets",
-        requestId: "r1",
-        entries: [{ entryId: entry.entryId, toolId: "api" }],
-      }),
-    );
-    await vi.waitFor(() => expect(a.messages).toHaveLength(1));
+    await discover(a);
     expect(snapshot(home)).toEqual(before);
   });
 });
 
-describe("tools.store_secrets via WebSocket (#148)", () => {
-  it("range les en-têtes relus dans le coffre, répond sans valeur, et ne relie rien", async () => {
-    const tools = adapters();
-    const s = await start(tools);
-    const a = await connect(s.port);
-    const b = await connect(s.port);
-    const discovered = await discover(a);
-    const entry = discovered.entries.find((e) => e.importable && e.tool.name === "api-headers")!;
-    expect(entry.secretCount).toBe(2);
-    a.ws.send(
-      JSON.stringify({
-        type: "tools.store_secrets",
-        requestId: "r1",
-        entries: [
-          { entryId: entry.entryId, toolId: "api" },
-          { entryId: "inconnu", toolId: "x" },
-        ],
-      }),
-    );
-    await vi.waitFor(() => expect(a.messages).toHaveLength(1));
-    expect(a.messages[0]).toEqual({
-      type: "tools.secrets_stored",
-      requestId: "r1",
-      results: [
-        { entryId: entry.entryId, toolId: "api", outcome: "stored" },
-        { entryId: "inconnu", toolId: "x", outcome: "unknown_entry" },
-      ],
-    });
-    expect(JSON.stringify(a.messages)).not.toContain("FAUX");
-    expect([...tools.credentials.entries.values()]).toEqual([
-      {
-        kind: "headers",
-        headers: {
-          Authorization: "Bearer sk-FAUXFAUXFAUXFAUXFAUXFAUXFAUX0002",
-          "X-Api-Key": "xoxb-0000-FAUXFAUXFAUX-0003",
-        },
-      },
-    ]);
-    // Ranger n'est pas relier : aucune autorisation, aucune demande, rien sur l'autre connexion.
-    expect(tools.registry.approvals.size).toBe(0);
-    expect(tools.consent.asked).toHaveLength(0);
-    expect(b.messages).toEqual([]);
-    expect(JSON.stringify([logger.infos, logger.errors, logs])).not.toContain("FAUX");
-  });
-
-  it("l'identifiant d'une entrée n'est utilisable que par la connexion qui l'a reçu, et jusqu'à sa fermeture", async () => {
-    const tools = adapters();
-    const s = await start(tools);
-    const a = await connect(s.port);
-    const b = await connect(s.port);
-    const discovered = await discover(a);
-    const entry = discovered.entries.find((e) => e.importable && e.tool.name === "api-headers")!;
-    const request = JSON.stringify({
-      type: "tools.store_secrets",
-      requestId: "r1",
-      entries: [{ entryId: entry.entryId, toolId: "api" }],
-    });
-    b.ws.send(request);
-    await vi.waitFor(() => expect(b.messages).toHaveLength(1));
-    expect(b.messages[0]).toMatchObject({ results: [{ outcome: "unknown_entry" }] });
-    expect(tools.credentials.entries.size).toBe(0);
-    a.ws.close();
-    await vi.waitFor(() => expect(a.ws.readyState).toBe(WebSocket.CLOSED));
-    expect(tools.credentials.entries.size).toBe(0);
-  });
-
-  it("couples mal formés : error avec le requestId, rien n'est rangé", async () => {
-    const tools = adapters();
-    const s = await start(tools);
-    const a = await connect(s.port);
-    a.ws.send(JSON.stringify({ type: "tools.store_secrets", requestId: "r1", entries: [] }));
-    await vi.waitFor(() => expect(a.messages).toHaveLength(1));
-    expect(a.messages[0]).toMatchObject({ type: "error", requestId: "r1" });
-    expect(tools.credentials.entries.size).toBe(0);
-  });
-});
-
-describe("sessions des agents après une découverte (#148)", () => {
-  it("settingSources reste [] : l'import copie des références, il ne charge jamais la configuration de l'utilisateur", async () => {
+describe("sessions des agents après une découverte (#148, #290)", () => {
+  it('settingSources est ["user"] (D3) : la découverte ne charge rien de plus', async () => {
     captured.length = 0;
     const s = await start();
     const a = await connect(s.port);
@@ -345,6 +240,6 @@ describe("sessions des agents après une découverte (#148)", () => {
       }),
     );
     await vi.waitFor(() => expect(captured).toHaveLength(1));
-    expect(captured[0]!.settingSources).toEqual([]);
+    expect(captured[0]!.settingSources).toEqual(["user"]);
   });
 });

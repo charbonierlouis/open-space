@@ -11,9 +11,13 @@ import {
   FakeBrowserInstaller,
   FakeBrowserLocator,
 } from "./testing/fake-browser-ports";
+import {
+  FakeClaudeConnectorCatalog,
+  FakeClaudeConnectorLogin,
+  FakeClaudeMcpCli,
+} from "./testing/fake-claude-connector-ports";
 import { FakeLogger } from "./testing/fake-logger";
 import {
-  FakeCredentialStore,
   FakeHasher,
   FakeLocalConsent,
   FakeProgramResolver,
@@ -40,8 +44,13 @@ const doubles = () => {
       hasher: new FakeHasher(),
       resolver: new FakeProgramResolver(),
       registry: new FakeToolApprovalRegistry(),
-      credentials: new FakeCredentialStore(),
       consent: new FakeLocalConsent(),
+    },
+    // Jamais la vraie CLI Claude ni un vrai terminal (#290).
+    connectors: {
+      catalog: new FakeClaudeConnectorCatalog(),
+      cli: new FakeClaudeMcpCli(),
+      login: new FakeClaudeConnectorLogin(),
     },
     browser: {
       locator,
@@ -104,7 +113,7 @@ describe("startEmbeddedBridge", () => {
     expect(first.expiresAt).toBeGreaterThan(Date.now());
     expect(JSON.stringify(d.logger)).not.toContain(first.code);
   });
-  it("le consentement local fourni par l'hôte reçoit les demandes de liaison d'outil", async () => {
+  it("le consentement local fourni par l'hôte reçoit les demandes d'ajout d'un connecteur", async () => {
     const d = doubles();
     const started = await startEmbeddedBridge({
       env: { OPEN_SPACE_BRIDGE_PORT: "0" },
@@ -128,14 +137,9 @@ describe("startEmbeddedBridge", () => {
       await new Promise((resolve) => ws.once("message", resolve));
       ws.send(
         JSON.stringify({
-          type: "tool.link",
-          tool: {
-            kind: "connector",
-            id: "slack",
-            name: "Slack",
-            transport: "http",
-            url: "https://mcp.example.com/slack",
-          },
+          type: "connector.add",
+          requestId: "req-1",
+          connector: { name: "slack", transport: "http", url: "https://mcp.example.com/slack" },
         }),
       );
       await vi.waitFor(() => expect(d.tools.consent.asked).toHaveLength(1));

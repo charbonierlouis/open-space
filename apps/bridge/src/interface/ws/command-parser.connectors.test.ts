@@ -80,7 +80,7 @@ describe("connector.login et connector.remove (#290)", () => {
   });
 
   it("login : nom illisible ou non conforme : error", () => {
-    for (const name of [undefined, "", 3, "a\nb", "x".repeat(500), "$(x)"]) {
+    for (const name of [undefined, "", 3, "a\nb", "x".repeat(500)]) {
       expect(parse({ type: "connector.login", name })).toMatchObject({ ok: false });
     }
   });

@@ -5,7 +5,7 @@ import {
   assignCommand,
   createHarness,
 } from "../testing/session-harness";
-import { remoteRef } from "../testing/tool-harness";
+import { pluginRef } from "../testing/tool-harness";
 
 describe("AssignTask — navigateur piloté (#120)", () => {
   it("outil browser relié : la session reçoit le navigateur, sans outil externe chargé", () => {
@@ -36,7 +36,7 @@ describe("AssignTask — navigateur piloté (#120)", () => {
     const h = createHarness();
     h.tools.locator.executable = BROWSER_EXECUTABLE;
     h.core.assignTask.execute(
-      assignCommand({ tools: [remoteRef()], browser: { allowedDomains: ["example.com"] } }),
+      assignCommand({ tools: [pluginRef()], browser: { allowedDomains: ["example.com"] } }),
     );
     expect(h.launcher.launches[0]!.request.browser).toBe(false);
   });

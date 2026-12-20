@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { MAX_TOOL_URL_LENGTH } from "@open-space/shared/domain";
-import { validateToolRef } from "../tools/tool-ref";
 import { cleanDiscoveredUrl } from "./url-cleaning";
 
 const cleaned = (raw: string) => {
@@ -113,21 +112,13 @@ describe("cleanDiscoveredUrl — nettoyage de l'URL d'un serveur distant", () =>
     expect(cleaned(raw).url).toBe("https://h.example.invalid/mcp");
   });
 
-  it("le résultat ne contient jamais ce qui a été retiré, et passe la validation du bridge", () => {
+  it("le résultat ne contient jamais ce qui a été retiré", () => {
     const raw =
       "https://alice:FAUXPASSWORD0006@mcp.example.invalid/mcp?access_token=FAUXQ0001&v=1#FAUXFRAG0002";
     const result = cleaned(raw);
     for (const secret of ["alice", "FAUXPASSWORD0006", "FAUXQ0001", "FAUXFRAG0002"]) {
       expect(result.url).not.toContain(secret);
     }
-    expect(
-      validateToolRef({
-        kind: "connector",
-        id: "x",
-        name: "X",
-        transport: "http",
-        url: result.url,
-      }).ok,
-    ).toBe(true);
+    expect(new URL(result.url).protocol).toBe("https:");
   });
 });

@@ -239,7 +239,7 @@ describe("connecteurs Claude Code via WebSocket (#290)", () => {
     const f = fakes();
     const s = await start(f);
     const a = await connect(s.port);
-    a.ws.send(JSON.stringify({ type: "connector.login", name: "$(calc)" }));
+    a.ws.send(JSON.stringify({ type: "connector.login", name: "a\nb" }));
     a.ws.send(JSON.stringify({ type: "connector.remove", requestId: "", name: "github" }));
     await vi.waitFor(() => expect(a.messages).toHaveLength(2));
     expect(a.messages.every((m) => m.type === "error")).toBe(true);

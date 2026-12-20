@@ -6,7 +6,6 @@ import {
   FakeBrowserLocator,
 } from "../../../testing/fake-browser-ports";
 import {
-  FakeCredentialStore,
   FakeHasher,
   FakeLocalConsent,
   FakeProgramResolver,
@@ -60,7 +59,6 @@ export function createTestBridgeServer(
       hasher: new FakeHasher(),
       resolver: new FakeProgramResolver({ npx: "/usr/bin/npx" }),
       registry: new FakeToolApprovalRegistry(),
-      credentials: new FakeCredentialStore(),
       consent: new FakeLocalConsent(),
       ...options.tools,
     },

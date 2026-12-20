@@ -76,7 +76,7 @@ export function connectorOf(raw: RawMcpServer): ClaudeConnector | undefined {
   }
   const removable = scope === "user";
   const make = <T extends object>(endpoint: T) =>
-    ({ ...base, scope, removable, ...endpoint }) as ClaudeConnector;
+    ({ ...base, scope, removable, ...endpoint }) as unknown as ClaudeConnector;
   if (raw.transport === undefined || raw.transport === "stdio") {
     const program = programOf(raw.command);
     return make({ transport: "stdio", ...(program === undefined ? {} : { program }) });

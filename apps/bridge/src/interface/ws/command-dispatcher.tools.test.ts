@@ -8,7 +8,7 @@ import {
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertModelDeps,
-  inertProbeDeps,
+  inertConnectorDeps,
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
@@ -28,7 +28,7 @@ function setup() {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
-    ...inertProbeDeps,
+    ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
@@ -67,24 +67,14 @@ describe("CommandDispatcher — outils (#117)", () => {
     expect(replies).toEqual([]);
   });
 
-  it("tool.link : la méthode et la version négociée sont transmises (#191)", () => {
-    const { dispatcher, linkOptions } = setup();
-    dispatcher.dispatch(
-      { ok: true, command: { kind: "linkTool", tool: TOOL, method: "access_key" } },
-      () => {},
-      { origin: "https://app.example", connectionId: "c1", protocolVersion: 18 },
-    );
-    expect(linkOptions).toEqual([{ method: "access_key", protocolVersion: 18 }]);
-  });
-
-  it("tool.link sans méthode : aucune méthode transmise (auto)", () => {
+  it("tool.link : la version négociée est transmise", () => {
     const { dispatcher, linkOptions } = setup();
     dispatcher.dispatch({ ok: true, command: { kind: "linkTool", tool: TOOL } }, () => {}, {
       origin: "https://app.example",
       connectionId: "c1",
-      protocolVersion: 19,
+      protocolVersion: 27,
     });
-    expect(linkOptions).toEqual([{ protocolVersion: 19 }]);
+    expect(linkOptions).toEqual([{ protocolVersion: 27 }]);
   });
 
   it("tools.check : réponse tools.checked à l'émetteur seul (reply)", () => {

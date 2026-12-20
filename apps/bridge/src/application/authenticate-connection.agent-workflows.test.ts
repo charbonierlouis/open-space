@@ -1,7 +1,4 @@
-import {
-  AGENT_ACTIONS_PROTOCOL_VERSION,
-  AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
-} from "@open-space/shared/domain";
+import { AGENT_ACTIONS_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { PairingDesk } from "../domain/connection/pairing-desk";
 import type { DomainEvent } from "../domain/events";
@@ -61,7 +58,7 @@ describe("AuthenticateConnection — rejeu des actions de workflow (#213)", () =
     const { callbacks, authenticate } = setup();
     void callbacks.organisation!.workflows!.createWorkflow(workflowDraftInput);
     const connection = new Connection();
-    hello(connection, authenticate, AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION);
+    hello(connection, authenticate, PROTOCOL_VERSION);
     expect(connection.ofKind("AgentActionRequested")).toHaveLength(1);
   });
 
@@ -77,7 +74,7 @@ describe("AuthenticateConnection — rejeu des actions de workflow (#213)", () =
     const { callbacks, authenticate } = setup();
     void callbacks.organisation!.createTask({ title: "Doc" });
     const connection = new Connection();
-    hello(connection, authenticate, AGENT_ACTIONS_PROTOCOL_VERSION);
+    hello(connection, authenticate, PROTOCOL_VERSION);
     expect(connection.ofKind("AgentActionRequested")).toHaveLength(1);
   });
 });

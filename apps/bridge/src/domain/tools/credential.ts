@@ -1,56 +1,29 @@
 /**
- * Identifiant local d'un outil, saisi dans le terminal du bridge (jamais dans le protocole) :
+ * Identifiant local saisi sur l'ordinateur (jamais dans le protocole) pendant l'accord d'un ajout de
+ * connecteur à Claude Code (#290) :
  *  - `headers` : en-têtes d'un connecteur distant (`Authorization: Bearer …` par défaut) ;
- *  - `env` : variables d'environnement secrètes d'une commande locale ;
- *  - `oauth` (#191) : jetons obtenus par la connexion OAuth d'un connecteur distant, produits par
- *    `ConnectToolWithOAuth` (jamais saisis) et injectés en `Authorization: Bearer` dans la session.
+ *  - `env` : variables d'environnement secrètes d'une commande locale.
+ * Il ne transite que par l'entrée standard de `claude mcp add-json` : le bridge ne le range plus.
  */
 export type Credential =
   | { kind: "headers"; headers: Record<string, string> }
-  | { kind: "env"; env: Record<string, string> }
-  | OAuthCredential;
+  | { kind: "env"; env: Record<string, string> };
 
-/** Identifiant saisi par l'utilisateur sur l'ordinateur (clé d'accès, variables) : jamais `oauth`. */
-export type TypedCredential = Extract<Credential, { kind: "headers" | "env" }>;
-
-export interface OAuthCredential {
-  kind: "oauth";
-  accessToken: string;
-  refreshToken?: string;
-  /** Échéance du jeton d'accès (epoch ms) ; absente = inconnue, renouvelé seulement sur refus. */
-  expiresAt?: number;
-  scope?: string;
-  /** Ressource RFC 8707 : URL canonique du connecteur, égale à l'URL de l'empreinte. */
-  resource: string;
-  /** Serveur d'autorisation retenu à la liaison : renouvellement sans nouvelle découverte. */
-  authorizationServer: { issuer: string; tokenEndpoint: string };
-  /** Client enregistré (RFC 7591), client public `token_endpoint_auth_method: "none"`. */
-  client: { clientId: string; clientSecret?: string; clientSecretExpiresAt?: number };
-}
+/** Identifiant saisi par l'utilisateur sur l'ordinateur (clé d'accès, variables). */
+export type TypedCredential = Credential;
 
 export type CredentialInput =
   { ok: true; credential: TypedCredential | undefined } | { ok: false; message: string };
 
-/** Jetons renvoyés par le serveur d'autorisation (déjà lus, valeurs NON fiables). */
-export interface IssuedTokens {
-  accessToken: string;
-  refreshToken?: string;
-  expiresInSeconds?: number;
-  scope?: string;
-}
-
-export type OAuthCredentialResult =
-  { ok: true; credential: OAuthCredential } | { ok: false; message: string };
-
 /**
- * Clé de rangement : identifiant ET empreinte exacte. Une référence modifiée (autre URL, autre
- * commande) n'hérite jamais de la clé de l'ancienne.
+ * Clé d'état d'un outil relié : identifiant ET empreinte exacte. Une référence modifiée n'hérite
+ * jamais de l'état de l'ancienne.
  */
 export function credentialKey(toolId: string, fingerprint: string): string {
   return `${toolId}@${fingerprint}`;
 }
 
-/** Variables d'environnement secrètes saisies au plus pour une même liaison. */
+/** Variables d'environnement secrètes saisies au plus pour un même ajout. */
 export const MAX_ENVIRONMENT_VARIABLES = 10;
 
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
@@ -87,78 +60,4 @@ export function environmentCredential(
     env[name] = value;
   }
   return { ok: true, credential: { kind: "env", env } };
-}
-
-// eslint-disable-next-line no-control-regex -- le motif cible précisément les caractères de contrôle
-const TOKEN_FORBIDDEN = /[\s\u0000-\u001f\u007f]/;
-
-/** Jeton utilisable dans un en-tête : non vide, sans espace ni caractère de contrôle. */
-const isUsableToken = (token: string): boolean => token !== "" && !TOKEN_FORBIDDEN.test(token);
-
-const expiryOf = (now: number, seconds: number | undefined): { expiresAt?: number } =>
-  seconds !== undefined && Number.isFinite(seconds) && seconds > 0
-    ? { expiresAt: now + seconds * 1000 }
-    : {};
-
-/**
- * Identifiant `oauth` d'un connecteur après l'échange du code. Les messages de refus ne reprennent
- * jamais un jeton.
- */
-export function oauthCredential(input: {
-  token: IssuedTokens;
-  now: number;
-  resource: string;
-  authorizationServer: OAuthCredential["authorizationServer"];
-  client: OAuthCredential["client"];
-}): OAuthCredentialResult {
-  const { token } = input;
-  if (!isUsableToken(token.accessToken)) return { ok: false, message: "jeton d'accès invalide" };
-  if (token.refreshToken !== undefined && !isUsableToken(token.refreshToken)) {
-    return { ok: false, message: "jeton de renouvellement invalide" };
-  }
-  return {
-    ok: true,
-    credential: {
-      kind: "oauth",
-      accessToken: token.accessToken,
-      ...(token.refreshToken === undefined ? {} : { refreshToken: token.refreshToken }),
-      ...expiryOf(input.now, token.expiresInSeconds),
-      ...(token.scope === undefined ? {} : { scope: token.scope }),
-      resource: input.resource,
-      authorizationServer: input.authorizationServer,
-      client: input.client,
-    },
-  };
-}
-
-/**
- * Identifiant après un renouvellement : nouveau jeton d'accès et nouvelle échéance ; le jeton de
- * renouvellement précédent est gardé si le serveur n'en renvoie pas (sinon rotation).
- */
-export function renewedOAuthCredential(
-  credential: OAuthCredential,
-  renewal: { token: IssuedTokens; now: number },
-): OAuthCredentialResult {
-  const { token, now } = renewal;
-  return oauthCredential({
-    token: {
-      accessToken: token.accessToken,
-      ...((token.refreshToken ?? credential.refreshToken) === undefined
-        ? {}
-        : { refreshToken: token.refreshToken ?? credential.refreshToken! }),
-      ...(token.expiresInSeconds === undefined ? {} : { expiresInSeconds: token.expiresInSeconds }),
-      ...((token.scope ?? credential.scope) === undefined
-        ? {}
-        : { scope: token.scope ?? credential.scope! }),
-    },
-    now,
-    resource: credential.resource,
-    authorizationServer: credential.authorizationServer,
-    client: credential.client,
-  });
-}
-
-/** En-tête injecté dans la session d'un connecteur relié par OAuth. */
-export function bearerHeadersOf(credential: OAuthCredential): Record<string, string> {
-  return { Authorization: `Bearer ${credential.accessToken}` };
 }

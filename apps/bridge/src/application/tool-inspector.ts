@@ -6,7 +6,6 @@ import { credentialKey } from "../domain/tools/credential";
 import { validateToolRef, type ToolRef, type ValidTool } from "../domain/tools/tool-ref";
 import type { BrowserLocator } from "./ports/browser-locator";
 import type { Hasher } from "./ports/hasher";
-import type { ProgramResolver } from "./ports/program-resolver";
 import type { ToolApprovalRegistry } from "./ports/tool-approval-registry";
 import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
 
@@ -30,7 +29,7 @@ export type Inspection =
     }
   | {
       outcome: "ready";
-      tool: Exclude<ValidTool, { kind: "browser" }>;
+      tool: Extract<ValidTool, { kind: "plugin" }>;
       resolved: ResolvedTool;
       fingerprint: string;
       /** Clé du coffre (identifiant + empreinte exacte). */
@@ -42,7 +41,6 @@ export type Inspection =
 export interface ToolInspectorDeps {
   fs: WorkspaceFileSystem;
   hasher: Hasher;
-  resolver: ProgramResolver;
   registry: ToolApprovalRegistry;
   /** Navigateur utilisable sur cet ordinateur (#120), sans effet de bord. */
   locator: BrowserLocator;
@@ -54,7 +52,7 @@ type Resolution = { ok: true; resolved: ResolvedTool } | { ok: false; report: To
 
 /**
  * Examine une référence d'outil SANS effet de bord : validation locale, résolution sur cet
- * ordinateur (programme dans le `PATH`, chemin réel du plugin), empreinte, puis état d'après
+ * ordinateur (chemin réel du plugin), empreinte, puis état d'après
  * l'autorisation locale. Le bridge ne fait pas confiance à la référence reçue.
  */
 export class ToolInspector {
@@ -76,7 +74,7 @@ export class ToolInspector {
           }
         : { outcome: "browser", tool, executable, report: toolLinkReport(tool.id, "linked") };
     }
-    const resolution = this.resolve(tool);
+    const resolution = this.resolvePlugin(tool.id, tool.segments);
     if (!resolution.ok) return { outcome: "unusable", report: resolution.report };
     const fingerprint = this.deps.hasher.sha256Hex(canonicalForm(resolution.resolved));
     const status = linkStatusOf(this.deps.registry.approvedFingerprint(tool.id), fingerprint);
@@ -88,25 +86,6 @@ export class ToolInspector {
       key: credentialKey(tool.id, fingerprint),
       report: toolLinkReport(tool.id, status),
     };
-  }
-
-  private resolve(tool: Exclude<ValidTool, { kind: "browser" }>): Resolution {
-    switch (tool.kind) {
-      case "stdio": {
-        const program = this.deps.resolver.resolve(tool.program);
-        if (program === null) {
-          return {
-            ok: false,
-            report: toolLinkReport(tool.id, "unreachable", "programme introuvable dans le PATH"),
-          };
-        }
-        return { ok: true, resolved: { kind: "stdio", program, args: tool.args } };
-      }
-      case "remote":
-        return { ok: true, resolved: { kind: "remote", transport: tool.transport, url: tool.url } };
-      case "plugin":
-        return this.resolvePlugin(tool.id, tool.segments);
-    }
   }
 
   /** Plugin : chemin réel (liens suivis) STRICTEMENT à l'intérieur du dossier des plugins. */
