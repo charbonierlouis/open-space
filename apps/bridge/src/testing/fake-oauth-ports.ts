@@ -9,10 +9,12 @@ import type {
 } from "../application/ports/oauth-client-registrar";
 import type { OAuthSecrets } from "../application/ports/oauth-secrets";
 import type {
+  FixedRedirectOpening,
   LoopbackRedirect,
   LoopbackRedirectReceiver,
   RedirectOutcome,
 } from "../application/ports/loopback-redirect-receiver";
+import { PREREGISTERED_REDIRECT_URI } from "../domain/tools/oauth/preregistered-client";
 import type { SystemBrowserOpener } from "../application/ports/system-browser-opener";
 import type {
   CodeExchangeRequest,
@@ -101,7 +103,11 @@ export class FakeLoopbackRedirect implements LoopbackRedirect {
 
 export class FakeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
   readonly redirects: FakeLoopbackRedirect[] = [];
+  /** Serveurs de retour à adresse fixe (client préenregistré, #286). */
+  readonly fixedRedirects: FakeLoopbackRedirect[] = [];
   failure: unknown;
+  /** Le port fixe est déjà pris par un autre programme. */
+  fixedPortBusy = false;
 
   open(): Promise<LoopbackRedirect> {
     if (this.failure !== undefined) return Promise.reject(this.failure);
@@ -110,6 +116,15 @@ export class FakeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
     );
     this.redirects.push(redirect);
     return Promise.resolve(redirect);
+  }
+
+  openFixed(): Promise<FixedRedirectOpening> {
+    if (this.failure !== undefined) return Promise.reject(this.failure);
+    if (this.fixedPortBusy) return Promise.resolve({ ok: false, reason: "port_busy" });
+    const redirect = new FakeLoopbackRedirect(PREREGISTERED_REDIRECT_URI);
+    this.redirects.push(redirect);
+    this.fixedRedirects.push(redirect);
+    return Promise.resolve({ ok: true, redirect });
   }
 
   get last(): FakeLoopbackRedirect {

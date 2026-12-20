@@ -4,6 +4,11 @@ import type * as Http from "node:http";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackRedirect } from "../../application/ports/loopback-redirect-receiver";
+import {
+  PREREGISTERED_REDIRECT_PATH,
+  PREREGISTERED_REDIRECT_PORT,
+  PREREGISTERED_REDIRECT_URI,
+} from "../../domain/tools/oauth/preregistered-client";
 import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
 
 /** Serveurs créés par l'adapter : permet d'y provoquer une erreur après `listen`. */
@@ -179,5 +184,62 @@ describe("NodeLoopbackRedirectReceiver", () => {
     const waiting = redirect.wait(new AbortController().signal);
     expect(() => created[0]!.emit("error", new Error("EMFILE"))).not.toThrow();
     expect(await waiting).toEqual({ kind: "aborted" });
+  });
+});
+
+describe("NodeLoopbackRedirectReceiver : adresse fixe d'un client préenregistré (#286)", () => {
+  async function openFixed(): Promise<LoopbackRedirect> {
+    const opening = await new NodeLoopbackRedirectReceiver().openFixed();
+    if (!opening.ok) throw new Error("port fixe indisponible");
+    opened.push(opening.redirect);
+    return opening.redirect;
+  }
+
+  it("écoute sur 127.0.0.1, port constant et chemin fixe", async () => {
+    const redirect = await openFixed();
+    expect(redirect.redirectUri).toBe(PREREGISTERED_REDIRECT_URI);
+    expect(redirect.redirectUri).toBe(
+      `http://127.0.0.1:${PREREGISTERED_REDIRECT_PORT}${PREREGISTERED_REDIRECT_PATH}`,
+    );
+  });
+
+  it("entend le retour sur l'adresse fixe, une seule fois, puis ferme le port", async () => {
+    const redirect = await openFixed();
+    const waiting = redirect.wait(new AbortController().signal);
+    const reply = await get(`${redirect.redirectUri}?code=C&state=S`);
+    expect(reply.status).toBe(200);
+    expect(await waiting).toEqual({ kind: "callback", code: "C", state: "S" });
+    await vi.waitFor(async () => expect(await refused(PREREGISTERED_REDIRECT_PORT)).toBe(true));
+  });
+
+  it("refuse un autre chemin, une autre méthode et un Host étranger", async () => {
+    const redirect = await openFixed();
+    const base = `http://127.0.0.1:${PREREGISTERED_REDIRECT_PORT}`;
+    expect((await get(`${base}/autre`)).status).toBe(404);
+    expect((await get(redirect.redirectUri, {}, "POST")).status).toBe(405);
+    expect((await get(redirect.redirectUri, { Host: "evil.example" })).status).toBe(400);
+  });
+
+  it("port déjà pris : réponse dédiée port_busy, sans lever", async () => {
+    const first = await openFixed();
+    const second = await new NodeLoopbackRedirectReceiver().openFixed();
+    expect(second).toEqual({ ok: false, reason: "port_busy" });
+    await first.close();
+  });
+
+  it("le port fixe est de nouveau libre après fermeture", async () => {
+    const first = await openFixed();
+    await first.close();
+    const again = await new NodeLoopbackRedirectReceiver().openFixed();
+    expect(again.ok).toBe(true);
+    if (again.ok) await again.redirect.close();
+  });
+
+  it("l'ouverture éphémère garde un port variable et un chemin aléatoire", async () => {
+    const a = await open();
+    const b = await open();
+    expect(a.redirectUri).not.toBe(PREREGISTERED_REDIRECT_URI);
+    expect(new URL(a.redirectUri).pathname).not.toBe(PREREGISTERED_REDIRECT_PATH);
+    expect(new URL(a.redirectUri).pathname).not.toBe(new URL(b.redirectUri).pathname);
   });
 });
