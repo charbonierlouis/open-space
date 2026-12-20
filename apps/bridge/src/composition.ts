@@ -329,7 +329,9 @@ export async function composeBridge(
   const connectorAdapters: ConnectorAdapters = {
     catalog:
       options.connectors?.catalog ?? new ClaudeSdkConnectorCatalog(undefined, undefined, claude),
-    cli: options.connectors?.cli ?? new ClaudeCodeMcpCli({ resolveBinary: resolveClaudeBinary }),
+    cli:
+      options.connectors?.cli ??
+      new ClaudeCodeMcpCli({ resolveBinary: resolveClaudeBinary, logger }),
     login:
       options.connectors?.login ??
       new TerminalClaudeConnectorLogin({

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { Logger } from "../../application/ports/logger";
 import type { McpServerConfiguration } from "../../domain/connectors/connector-draft";
 import { ClaudeMcpCliError, type ClaudeMcpCli } from "../../application/ports/claude-mcp-cli";
 
@@ -85,10 +86,13 @@ export interface ClaudeCodeMcpCliOptions {
   /** Exécution d'un programme ; absent : `spawnClaude`. */
   run?: ClaudeRun;
   timeoutMs?: number;
+  /** Journal des échecs de lancement (nom ou code de l'erreur seulement). */
+  logger?: Logger;
 }
 
 const ALREADY_EXISTS = /already exists/i;
-const NOT_FOUND = /no mcp server found|not found/i;
+// Le serveur absent de la portée utilisateur, et rien d'autre (un fichier ou un binaire introuvable est un échec).
+const NOT_FOUND = /No (user-scoped )?MCP server found/i;
 
 /** Un nom qui commencerait par `-` serait lu comme une option par la CLI. */
 const isSafeName = (name: string): boolean => name !== "" && !name.startsWith("-");
@@ -145,7 +149,17 @@ export class ClaudeCodeMcpCli implements ClaudeMcpCli {
     } catch (error) {
       if (error instanceof ClaudeMcpCliError) throw error;
       const code = (error as { code?: unknown } | null)?.code;
-      throw new ClaudeMcpCliError(code === "ENOENT" ? "binary_not_found" : "failed");
+      if (code === "ENOENT") throw new ClaudeMcpCliError("binary_not_found");
+      // Le nom ou le code seulement : le message d'une erreur de lancement peut citer des arguments.
+      const cause =
+        typeof code === "string" ? code : error instanceof Error ? error.name : "erreur";
+      const script = /\.(cmd|bat)$/i.test(binary)
+        ? " : un script .cmd ne peut pas être lancé sans shell, pointer vers le .exe"
+        : "";
+      this.options.logger?.error(
+        `[connecteurs] lancement de la CLI Claude impossible (${cause})${script}`,
+      );
+      throw new ClaudeMcpCliError("failed");
     }
   }
 }
