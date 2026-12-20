@@ -24,7 +24,6 @@ export interface ShellLocalConsentOptions {
 interface Open {
   requestId: number;
   collects: LinkPrompt["collects"];
-  storedCredential: boolean;
   settle: (decision: LinkDecision) => void;
 }
 
@@ -74,7 +73,6 @@ export class ShellLocalConsent implements LocalConsent {
       this.open = {
         requestId,
         collects: prompt.collects,
-        storedCredential: prompt.storedCredential === true,
         settle: (decision) => finish(decision, false),
       };
       this.send({ type: "consent-request", requestId, prompt });
@@ -86,22 +84,7 @@ export class ShellLocalConsent implements LocalConsent {
     const open = this.open;
     if (open?.requestId !== requestId) return;
     if (!decision.approved) return open.settle(REFUSED);
-    const { credential, clearCredential, oauthClient } = decision;
-    if (oauthClient !== undefined) {
-      // Un client OAuth (#286) ne répond qu'à la demande qui en attend un, sans autre saisie.
-      const allowed =
-        open.collects === "oauth_client" && credential === undefined && clearCredential !== true;
-      return open.settle(allowed ? { approved: true, oauthClient } : REFUSED);
-    }
-    if (clearCredential) {
-      // Suppression de la clé rangée : seulement si la demande en annonçait une, et sans nouvelle saisie.
-      const allowed =
-        open.storedCredential &&
-        open.collects !== "none" &&
-        open.collects !== "oauth_client" &&
-        credential === undefined;
-      return open.settle(allowed ? { approved: true, clearCredential: true } : REFUSED);
-    }
+    const { credential } = decision;
     if (credential === undefined) return open.settle({ approved: true });
     const expected =
       open.collects === "access_key" ? "headers" : open.collects === "environment" ? "env" : null;

@@ -3,7 +3,7 @@
 // `LinkDecision` du bridge sans en dépendre (la couche application n'importe pas le bridge).
 
 /** Ce que l'utilisateur doit saisir en plus de son accord. */
-export type ConsentCollects = "none" | "environment" | "access_key" | "oauth_client";
+export type ConsentCollects = "none" | "environment" | "access_key";
 
 /** Demande déjà préparée (texte neutralisé) par le domaine du bridge. */
 export interface ConsentPrompt {
@@ -13,8 +13,6 @@ export interface ConsentPrompt {
   collects: ConsentCollects;
   /** Question à poser ; absente : « Relier cet outil ? ». */
   question?: string;
-  /** Une clé est déjà rangée : une saisie vide la garde. */
-  storedCredential?: boolean;
 }
 
 /** Identifiant saisi (masqué) pendant l'accord : secret, jamais journalisé. */
@@ -22,21 +20,9 @@ export type ConsentCredential =
   | { kind: "headers"; headers: Record<string, string> }
   | { kind: "env"; env: Record<string, string> };
 
-/** Client OAuth préenregistré (#286) : identifiant en clair, secret facultatif (jamais journalisé). */
-export interface ConsentOAuthClient {
-  clientId: string;
-  clientSecret?: string;
-}
-
 /** Réponse de l'utilisateur ; le refus est la réponse par défaut. */
 export type ConsentAnswer =
-  | { approved: false }
-  | {
-      approved: true;
-      credential?: ConsentCredential;
-      clearCredential?: true;
-      oauthClient?: ConsentOAuthClient;
-    };
+  { approved: false } | { approved: true; credential?: ConsentCredential };
 
 /**
  * Affichage de la demande sur l'ordinateur (boîte native ou petite fenêtre dédiée) : attend la

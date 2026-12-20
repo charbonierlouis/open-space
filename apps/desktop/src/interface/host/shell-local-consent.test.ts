@@ -7,9 +7,7 @@ import {
 } from "./shell-local-consent";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
-const prompt = (
-  collects: "none" | "environment" | "access_key" = "access_key",
-) => ({
+const prompt = (collects: "none" | "environment" | "access_key" = "access_key") => ({
   title: "Demande de liaison de l'outil « Slack »",
   lines: ["  Origine : http://localhost:3000"],
   warnings: ["avertissement"],
@@ -55,15 +53,6 @@ describe("ShellLocalConsent (accord local relayé à la coque)", () => {
     const pending = consent.ask(prompt("environment"), new AbortController().signal);
     consent.handleResponse(0, { approved: true, credential: ENV });
     await expect(pending).resolves.toEqual({ approved: true, credential: ENV });
-  });
-
-  it("refuse une suppression de clé ou un client OAuth (#290 : plus de coffre ni d'OAuth)", async () => {
-    const a = consent.ask(prompt("access_key"), new AbortController().signal);
-    consent.handleResponse(0, { approved: true, clearCredential: true } as never);
-    await expect(a).resolves.toEqual({ approved: false });
-    const b = consent.ask(prompt("none"), new AbortController().signal);
-    consent.handleResponse(1, { approved: true, oauthClient: { clientId: "x" } } as never);
-    await expect(b).resolves.toEqual({ approved: false });
   });
 
   it("rend le refus", async () => {
