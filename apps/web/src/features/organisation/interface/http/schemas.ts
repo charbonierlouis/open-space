@@ -10,12 +10,7 @@ import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverabl
 import { MAX_REGISTRY_QUERY_LENGTH } from "../../application/search-connector-registry";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
 import { MISSED_POLICIES } from "../../domain/routine";
-import {
-  MAX_TOOL_ID_LENGTH,
-  TOOL_ID_PATTERN,
-  TOOL_KINDS,
-  TOOL_TRANSPORTS,
-} from "../../domain/tool";
+import { MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN, TOOL_KINDS } from "../../domain/tool";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.

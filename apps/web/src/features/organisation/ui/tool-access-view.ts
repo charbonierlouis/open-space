@@ -16,7 +16,6 @@ export const toolInitial = (name: string): string =>
   name.trim().charAt(0).toLocaleUpperCase("fr") || "?";
 
 const KIND_LABELS: Record<ToolKind, string> = {
-  connector: "Connecteur",
   plugin: "Plugin",
   browser: "Navigateur",
 };

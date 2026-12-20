@@ -42,9 +42,6 @@ export const toolDto = (tool: ToolRef) => ({
   id: tool.id,
   kind: tool.kind,
   name: tool.name,
-  ...(tool.transport !== undefined && { transport: tool.transport }),
-  ...(tool.url !== undefined && { url: tool.url }),
-  ...(tool.command !== undefined && { command: tool.command }),
   ...(tool.path !== undefined && { path: tool.path }),
 });
 

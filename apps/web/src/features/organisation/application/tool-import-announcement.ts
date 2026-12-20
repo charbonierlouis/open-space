@@ -13,16 +13,16 @@ export function importAnnouncement(state: ImportFlowState): string {
     case "unavailable":
       return "";
     case "loading":
-      return "Recherche des connecteurs et plugins installés sur votre ordinateur…";
+      return "Recherche des plugins installés sur votre ordinateur…";
     case "importing":
       return "Import en cours…";
     case "ready": {
       const n = state.report.entries.length;
       if (n === 0) return IMPORT_TEXT.empty;
-      return n === 1 ? "1 connecteur ou plugin trouvé" : `${n} connecteurs et plugins trouvés`;
+      return n === 1 ? "1 plugin trouvé" : `${n} plugins trouvés`;
     }
     case "done": {
-      const view = importResultView(state.outcome, state.reply, state.secretsIssue ?? null);
+      const view = importResultView(state.outcome);
       return `${view.partial ? "Import partiel" : "Import terminé"} : ${view.summary}`;
     }
   }

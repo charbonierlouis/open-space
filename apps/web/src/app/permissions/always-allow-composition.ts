@@ -20,7 +20,7 @@ export const grantAgentOf = (agent: Agent): GrantAgent => ({
     if (!granted.ok) return null;
     if (granted.value.kind === "skill") return { kind: "skill", skill: granted.value.skill };
     return granted.value.kind === "connector"
-      ? { kind: "connector", connectorId: granted.value.connectorId }
+      ? { kind: "connector", server: granted.value.server }
       : { kind: "capability", capability: granted.value.capability };
   },
 });

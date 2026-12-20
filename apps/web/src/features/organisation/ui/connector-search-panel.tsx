@@ -19,7 +19,7 @@ const SEARCH_DELAY_MS = 400;
 /**
  * « Chercher un connecteur » (#195) : un champ, puis les connecteurs du registre officiel MCP
  * (nom, description, mention « non vérifié par Open Space »). Le texte du registre est rendu comme
- * du texte, jamais comme du HTML ni comme un lien. « Connecter » est délégué au parcours d'ajout.
+ * du texte, jamais comme du HTML ni comme un lien. « Préremplir » est délégué au formulaire d'ajout (#290).
  */
 export function ConnectorSearchPanel({
   api,

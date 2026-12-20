@@ -157,7 +157,11 @@ const skillLevelsToRecord = (levels: SkillLevels): Record<string, string> =>
     Object.entries(levels).filter((entry): entry is [string, SkillLevel] => entry[1] !== undefined),
   );
 
-export const fromAgent = (agent: Agent): Row<typeof agents> => ({
+/**
+ * Ligne d'écriture d'un agent. La colonne `connector_levels` (ancien modèle, #290) n'est JAMAIS écrite :
+ * absente de la ligne, elle reste intacte en base (pas de migration).
+ */
+export const fromAgent = (agent: Agent): Omit<Row<typeof agents>, "connectorLevels"> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
   requestableTools: agent.requestableTools === undefined ? null : [...agent.requestableTools],

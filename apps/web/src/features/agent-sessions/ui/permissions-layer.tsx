@@ -55,7 +55,6 @@ export function PermissionsLayer({
   fallbackFocusRef,
   alwaysAllowOffer,
   alwaysAllow,
-  sessionRaised = false,
 }: {
   blocked: boolean;
   permissions: readonly PermissionRequest[];
@@ -71,8 +70,6 @@ export function PermissionsLayer({
   alwaysAllowOffer?: (request: PermissionRequest) => AlwaysAllowOffer | null;
   /** Enregistre ce droit pour l'agent ; la réponse `allow` n'est envoyée qu'après son succès. */
   alwaysAllow?: (agentId: string, tool: string, skill?: string) => Promise<AlwaysAllowResult>;
-  /** L'assistant relève le droit pour la session en cours (protocole v21+) : sinon l'annonce nuance. */
-  sessionRaised?: boolean;
 }) {
   const now = useNow();
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
@@ -168,7 +165,6 @@ export function PermissionsLayer({
         tool,
         alwaysAllow,
         answer: () => answerPermission(requestId, { allow: true, alwaysAllow: true }),
-        sessionRaised,
         // Relue après l'enregistrement : la demande a pu expirer ou être traitée ailleurs.
         stillPending: () =>
           latestPending.current.some((request) => request.requestId === requestId),
@@ -323,7 +319,7 @@ export function PermissionsLayer({
                     onClick={() => void grant()}
                     className={`h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                   >
-                    {granting ? "Enregistrement…" : "Toujours autoriser"}
+                    {granting ? "Enregistrement…" : offer.buttonLabel}
                   </button>
                 )}
                 <button
