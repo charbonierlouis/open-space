@@ -5225,12 +5225,30 @@ par connecteur) ; plugins, navigateur et niveaux de skills sont inchangés.
   (`mcpServerOfTool`, nom normalisé par Claude Code), pour la session seulement ; le site n'enregistre
   rien. La garde refuse tout outil MCP d'une source hors `sdk`, `plugin`, `user`, `claudeai`,
   `managed`, `enterprise`.
-- **D3 chargement** (spike R1) : `USER_MCP_OPTIONS` (`infrastructure/claude-sdk/idle-query.ts`) =
-  `settingSources: ["user"]`, `managedSettings: { allowManagedHooksOnly: true }` (crochets de
-  l'utilisateur, des projets et de leurs plugins neutralisés), `permissionMode: "default"` ; plus de
-  `strictMcpConfig`. Utilisé par les sessions d'agents et par la lecture du catalogue ; notre
-  PreToolUse se prononce en premier et garde les outils de connecteur en `ask`, aucun réglage
-  `project` / `local` n'est lu. La session du CEO garde sa configuration fermée.
+- **D3 chargement** (spike R1, `infrastructure/claude-sdk/user-mcp-options.ts` et
+  `user-mcp-policy.ts`) :
+  - **Mode `user`** : `settingSources: ["user"]` sans `strictMcpConfig` (serveurs de
+    `~/.claude.json` et connecteurs claude.ai du compte ; rien de `project` ni de `local`),
+    `permissionMode: "default"`, et au niveau géré `allowManagedHooksOnly` (aucun crochet de
+    l'utilisateur, des projets ni de leurs plugins ne s'exécute) et
+    `allowManagedPermissionRulesOnly` (les `permissions.allow` / `defaultMode` de l'utilisateur sont
+    sans effet). Le bridge n'envoie plus d'`allowedTools` : toute auto-approbation vient de sa garde
+    (crochet `PreToolUse` puis `canUseTool`). Les plugins installés activés par l'utilisateur sont
+    coupés par `settings.enabledPlugins: { "<id>@<marketplace>": false }` ; seuls les plugins reliés
+    à l'agent (option `plugins`) sont chargés.
+  - **Environnement géré** : un niveau de politique administré écarte par défaut ce que fournit le
+    bridge. `UserMcpPolicy` relit donc les réglages effectifs (`resolveSettings` du SDK, au démarrage
+    puis toutes les 5 min au plus) et ne retient le mode `user` que si les deux verrous sont
+    réellement en vigueur, la politique machine entièrement lue et les plugins installés connus.
+    Sinon, **mode isolé** : `settingSources: []` + `strictMcpConfig: true`, seuls les connecteurs
+    claude.ai restent (sessions et liste), avec une ligne de journal. Fermé par défaut avant la
+    première lecture. Limite : le `policyHelper` d'un administrateur n'est pas exécuté par
+    `resolveSettings`.
+  - La session du CEO et les lectures sans session gardent `settingSources: []` + `strictMcpConfig`.
+  - **Garde D2 sur la provenance** : le crochet transmet `mcp_server { name, source }` à la garde,
+    retenu par `tool_use_id` jusqu'à `canUseTool` ; sans provenance, un outil `mcp__*` dont aucun
+    serveur vu ne préfixe le nom est refusé, et un nom ambigu (`a` / `a__b`) dont un candidat est
+    refusé est refusé.
 - **D4 ajout** : `connector.add` → `validateConnectorDraft` (règles partagées de `tools.ts`) →
   accord local (`describeAddConnector` : commande ou adresse complète, avertissements `npx` sans
   version et interpréteur avec code, saisie masquée facultative de variables d'environnement ou d'un
