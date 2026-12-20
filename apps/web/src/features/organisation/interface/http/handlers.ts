@@ -656,12 +656,7 @@ export const setAgentPermissions = (
     const body = await validateBody(request, agentPermissionsSchema);
     if (!body.ok) return body.response;
     return respond(
-      await cases.setAgentPermissions.execute(
-        id.value,
-        body.value.levels,
-        body.value.connectorLevels,
-        body.value.skillLevels,
-      ),
+      await cases.setAgentPermissions.execute(id.value, body.value.levels, body.value.skillLevels),
       (agent) => jsonResponse(200, { agent: agentDto(agent) }),
     );
   });

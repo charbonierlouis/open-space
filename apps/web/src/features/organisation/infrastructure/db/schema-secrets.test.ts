@@ -62,9 +62,11 @@ describe("schéma Postgres : aucun champ secret", () => {
     },
   );
 
-  it("la table des outils n'a que les champs d'un outil, plus son entreprise", () => {
+  it("la table des outils n'a que les champs d'un outil, son entreprise et les colonnes héritées des connecteurs (#290, sans migration)", () => {
     const columns = getTableConfig(schema.companyTools).columns.map((column) => column.name);
-    expect(columns.sort()).toEqual(["company_id", ...TOOL_FIELDS].sort());
+    expect(columns.sort()).toEqual(
+      ["company_id", ...TOOL_FIELDS, "transport", "url", "command"].sort(),
+    );
   });
 
   it("les accès des bureaux et des agents sont une colonne jsonb d'identifiants, par défaut inherit", () => {

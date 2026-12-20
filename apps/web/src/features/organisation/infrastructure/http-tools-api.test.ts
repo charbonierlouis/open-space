@@ -14,13 +14,7 @@ function fakeFetch(respond: (url: string, init?: RequestInit) => Response | Prom
   return { fetchFn, calls };
 }
 
-const docs = {
-  id: "docs",
-  kind: "connector",
-  name: "Docs",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
-};
+const docs = { id: "docs", kind: "plugin", name: "Docs", path: "plugins/docs" };
 
 describe("HttpToolsApi.list : GET /api/company/tools", () => {
   it("renvoie les outils de l'entreprise", async () => {
@@ -65,12 +59,7 @@ describe("HttpToolsApi.list : GET /api/company/tools", () => {
 describe("HttpToolsApi.add : POST /api/company/tools", () => {
   it("envoie le brouillon, renvoie l'outil créé", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(201, { tool: docs }));
-    const draft = {
-      kind: "connector",
-      name: "Docs",
-      transport: "http",
-      url: "https://docs.example.com/mcp",
-    } as const;
+    const draft = { kind: "plugin", name: "Docs", path: "plugins/docs" } as const;
     const result = await new HttpToolsApi(fetchFn).add(draft);
     expect(calls[0]!.url).toBe("/api/company/tools");
     expect(calls[0]!.init?.method).toBe("POST");

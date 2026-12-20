@@ -915,13 +915,13 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     }
     // B ajoute « docs » chez lui : pas de conflit avec A, et A garde le sien.
     const own = await handlers.addCompanyTool(
-      call("/api/company/tools", "POST", { ...docs, url: "https://b.example.com" }),
+      call("/api/company/tools", "POST", { ...docs, path: "plugins/docs-b" }),
       deps,
     );
     expect(own.status).toBe(201);
-    expect((await tools())[0].url).toBe("https://b.example.com");
+    expect((await tools())[0].path).toBe("plugins/docs-b");
     world.currentUser.signIn("user-a");
-    expect((await tools())[0].url).toBe("https://a.example.com");
+    expect((await tools())[0].path).toBe("plugins/docs");
     // Le bureau de A n'a pas bougé.
     const read = await handlers.getOffice(call(`/api/offices/${office}`), deps, {
       officeId: office,

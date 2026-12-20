@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { AgentCapability, ConnectorLevels, Id, SkillLevels } from "@open-space/shared/domain";
+import type { AgentCapability, Id, SkillLevels } from "@open-space/shared/domain";
 import {
   INITIAL_ORGANISATION_STATE,
   selectFocusedOffice,
@@ -84,7 +84,6 @@ export interface UseOrganisation extends OrganisationState {
   setAgentPermissions: (
     id: Id,
     levels: CapabilityLevels | undefined,
-    connectorLevels?: ConnectorLevels,
     skillLevels?: SkillLevels,
   ) => Promise<Result<Agent, AgentChangeFailure>>;
   alwaysAllow: (
@@ -158,12 +157,8 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const setAgentPermissions = useCallback(
-    (
-      id: Id,
-      levels: CapabilityLevels | undefined,
-      connectorLevels?: ConnectorLevels,
-      skillLevels?: SkillLevels,
-    ) => session.setAgentPermissions(id, levels, connectorLevels, skillLevels),
+    (id: Id, levels: CapabilityLevels | undefined, skillLevels?: SkillLevels) =>
+      session.setAgentPermissions(id, levels, skillLevels),
     [session],
   );
   const alwaysAllow = useCallback(

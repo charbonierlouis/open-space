@@ -70,9 +70,6 @@ export const toolCreateSchema = z.strictObject({
   id: z.string().optional(),
   kind: z.enum(TOOL_KINDS),
   name: z.string(),
-  transport: z.enum(TOOL_TRANSPORTS).optional(),
-  url: z.string().optional(),
-  command: z.string().optional(),
   path: z.string().optional(),
 });
 
@@ -148,9 +145,9 @@ export const agentUpdateSchema = z
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
 export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
 /**
- * Droits d'un agent : niveaux par capacité (`levels`), par connecteur (`connectorLevels`, #207)
- * et/ou par skill (`skillLevels`, #209), au moins l'un des trois. Seule la forme est vérifiée ici ; valeurs, bornes et connecteurs connus
- * sont des règles du domaine.
+ * Droits d'un agent : niveaux par capacité (`levels`) et/ou par skill (`skillLevels`, #209), au moins
+ * l'un des deux. Les connecteurs n'ont plus de niveaux ici (#290 : Claude Code les gère). Seule la forme
+ * est vérifiée ; valeurs et bornes sont des règles du domaine.
  */
 export const agentPermissionsSchema = z
   .strictObject({
@@ -162,16 +159,11 @@ export const agentPermissionsSchema = z
         commands: z.string(),
       })
       .optional(),
-    connectorLevels: z.record(z.string(), z.string()).optional(),
     skillLevels: z.record(z.string(), z.string()).optional(),
   })
-  .refine(
-    (body) =>
-      body.levels !== undefined ||
-      body.connectorLevels !== undefined ||
-      body.skillLevels !== undefined,
-    { message: "Précisez `levels`, `connectorLevels` et/ou `skillLevels`." },
-  );
+  .refine((body) => body.levels !== undefined || body.skillLevels !== undefined, {
+    message: "Précisez `levels` et/ou `skillLevels`.",
+  });
 /**
  * « Toujours autoriser » (#207) : le nom de l'outil de la demande, jamais un identifiant d'agent ni de
  * droit. Pour l'outil `Skill` (#209), `skill` est le nom de la skill appelée (borné ; sa validité est

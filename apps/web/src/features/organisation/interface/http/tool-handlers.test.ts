@@ -153,6 +153,16 @@ describe("GET et POST /api/company/tools", () => {
     expect(await s.listTools()).toEqual([]);
   });
 
+  it.each([
+    { url: "https://docs.example.com/mcp" },
+    { transport: "http" },
+    { command: "server --token=abc" },
+  ])("400 : un outil n'a plus ni adresse, ni transport, ni commande (#290) : %j", async (extra) => {
+    const s = setup();
+    expect((await s.addTool({ ...docs, ...extra })).status).toBe(400);
+    expect(await s.listTools()).toEqual([]);
+  });
+
   it("409 tool_exists pour un identifiant déjà pris", async () => {
     const s = setup();
     await s.addTool(docs);
@@ -162,10 +172,6 @@ describe("GET et POST /api/company/tools", () => {
   });
 
   it.each([
-    [{ ...docs, url: "https://user:pass@docs.example.com/mcp" }, "url"],
-    [{ ...docs, url: "https://docs.example.com/mcp?token=abc" }, "url"],
-    [{ ...docs, url: "http://docs.example.com/mcp" }, "url"],
-    [{ ...github, command: "server --token=abc" }, "command"],
     [{ ...docs, name: "" }, "name"],
     [{ ...docs, id: "Pas Un Slug" }, "id"],
   ])("422 avec le champ fautif : %j", async (body, field) => {

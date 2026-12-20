@@ -134,15 +134,15 @@ describe("POST /api/company/template : outils choisis (#116)", () => {
     expect(await tools(world)).toEqual([]);
   });
 
-  it("422 et rien d'écrit si un outil est invalide (secret dans l'URL)", async () => {
+  it("422 et rien d'écrit si un outil est invalide (chemin hors des plugins)", async () => {
     const world = createHttpWorld();
     const response = await apply(world, {
       templateId: "fullstack",
       projects,
-      tools: [{ ...docs, url: "https://u:p@docs.example.com" }],
+      tools: [{ ...docs, path: "../secret" }],
     });
     expect(response.status).toBe(422);
-    expect((await json(response)).error).toMatchObject({ code: "invalid", field: "url" });
+    expect((await json(response)).error).toMatchObject({ code: "invalid", field: "path" });
     expect(await tools(world)).toEqual([]);
     const offices = await json(await handlers.listOffices(call("GET", "/api/offices"), world.deps));
     // Seul le bureau du CEO, fondé avec l'entreprise : aucun bureau du modèle.

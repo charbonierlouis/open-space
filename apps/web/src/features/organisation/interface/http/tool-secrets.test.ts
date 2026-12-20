@@ -134,12 +134,7 @@ describe("schémas de requête : stricts, sans nom de secret", () => {
 });
 
 describe("DTO de réponse : aucun nom de secret", () => {
-  const stdio = toolFixture({
-    id: "gh",
-    transport: "stdio",
-    url: undefined,
-    command: "npx server",
-  });
+  const stdio = toolFixture({ id: "gh", path: "plugins/gh" });
   const plugin = { id: "p", kind: "plugin" as const, name: "P", path: "plugins/p" };
   const explicit = { mode: "explicit" as const, toolIds: ["gh", "p"] };
 

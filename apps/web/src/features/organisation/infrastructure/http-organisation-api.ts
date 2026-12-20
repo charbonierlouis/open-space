@@ -3,12 +3,9 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
   STEP_KINDS,
-  isConnectorLevel,
   isSkillLevel,
   isSkillName,
   type AgentCapability,
-  type ConnectorLevel,
-  type ConnectorLevels,
   type SkillLevel,
   type SkillLevels,
   type Id,
@@ -57,13 +54,7 @@ import type {
 } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
-import {
-  TOOL_KINDS,
-  TOOL_TRANSPORTS,
-  type ToolKind,
-  type ToolRef,
-  type ToolTransport,
-} from "../domain/tool";
+import { TOOL_KINDS, type ToolKind, type ToolRef } from "../domain/tool";
 
 /** Sous-ensemble de `fetch` utilisé ici (injectable dans les tests). */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -139,18 +130,6 @@ function toRequestableTools(raw: unknown): { requestableTools?: string[] } | nul
   return { requestableTools: [...raw] };
 }
 
-/** Niveaux par connecteur (#207) : absents = pas de clé ; mal formés (objet, niveau connu) = `null`. */
-function toConnectorLevels(raw: unknown): { connectorLevels?: ConnectorLevels } | null {
-  if (raw === undefined) return {};
-  if (!isObject(raw) || Array.isArray(raw)) return null;
-  const levels: Record<string, ConnectorLevel> = {};
-  for (const [id, level] of Object.entries(raw)) {
-    if (!isConnectorLevel(level)) return null;
-    levels[id] = level;
-  }
-  return { connectorLevels: levels };
-}
-
 /** Niveaux par skill (#209) : absents = pas de clé ; mal formés (objet, nom de skill, niveau connu) = `null`. */
 function toSkillLevels(raw: unknown): { skillLevels?: SkillLevels } | null {
   if (raw === undefined) return {};
@@ -169,8 +148,8 @@ function toGrant(raw: unknown): AlwaysAllowGrant | null {
   if (raw.kind === "capability" && AGENT_CAPABILITIES.some((c) => c === raw.capability)) {
     return { kind: "capability", capability: raw.capability as AgentCapability, level: "auto" };
   }
-  if (raw.kind === "connector" && isString(raw.connectorId)) {
-    return { kind: "connector", connectorId: raw.connectorId, level: "auto" };
+  if (raw.kind === "connector" && isString(raw.server)) {
+    return { kind: "connector", server: raw.server, level: "auto" };
   }
   if (raw.kind === "skill" && isSkillName(raw.skill)) {
     return { kind: "skill", skill: raw.skill, level: "auto" };
@@ -188,8 +167,6 @@ function toAgent(raw: unknown): Agent | null {
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   const requestableTools = toRequestableTools(raw.requestableTools);
   if (requestableTools === null) return null;
-  const connectorLevels = toConnectorLevels(raw.connectorLevels);
-  if (connectorLevels === null) return null;
   const skillLevels = toSkillLevels(raw.skillLevels);
   if (skillLevels === null) return null;
   if (!isToolApproval(toolApproval)) return null;
@@ -208,7 +185,6 @@ function toAgent(raw: unknown): Agent | null {
     systemPrompt,
     allowedTools,
     ...requestableTools,
-    ...connectorLevels,
     ...skillLevels,
     toolApproval,
     model,
@@ -273,20 +249,14 @@ function toProfile(raw: unknown): RecruitmentProfile | null {
 /** Outil effectif (#116) : les seuls champs d'un outil, sinon `null` ; un champ en trop n'est jamais conservé. */
 export function toTool(raw: unknown): ToolRef | null {
   if (!isObject(raw)) return null;
-  const { id, kind, name, transport, url, command, path } = raw;
+  const { id, kind, name, path } = raw;
   if (!isString(id) || !isString(name)) return null;
   if (!TOOL_KINDS.includes(kind as ToolKind)) return null;
-  if (transport !== undefined && !TOOL_TRANSPORTS.includes(transport as ToolTransport)) return null;
-  for (const text of [url, command, path]) {
-    if (text !== undefined && !isString(text)) return null;
-  }
+  if (path !== undefined && !isString(path)) return null;
   return {
     id,
     kind: kind as ToolKind,
     name,
-    ...(transport !== undefined && { transport: transport as ToolTransport }),
-    ...(url !== undefined && { url: url as string }),
-    ...(command !== undefined && { command: command as string }),
     ...(path !== undefined && { path: path as string }),
   };
 }
@@ -383,8 +353,6 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   if (!Array.isArray(allowedTools) || !allowedTools.every(isString)) return null;
   const requestableTools = toRequestableTools(agent.requestableTools);
   if (requestableTools === null) return null;
-  const connectorLevels = toConnectorLevels(agent.connectorLevels);
-  if (connectorLevels === null) return null;
   const skillLevels = toSkillLevels(agent.skillLevels);
   if (skillLevels === null) return null;
   const organisation = toOrganisation(raw.organisation);
@@ -400,7 +368,6 @@ function toAssignment(raw: unknown): TaskAssignment | null {
       systemPrompt,
       allowedTools: [...allowedTools],
       ...requestableTools,
-      ...connectorLevels,
       ...skillLevels,
       toolApproval,
       model,
@@ -769,7 +736,6 @@ export class HttpOrganisationApi implements OrganisationApi {
   async setAgentPermissions(
     agentId: Id,
     levels: CapabilityLevels | undefined,
-    connectorLevels?: ConnectorLevels,
     skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>> {
     const body = await this.send(
@@ -777,7 +743,6 @@ export class HttpOrganisationApi implements OrganisationApi {
       `/api/agents/${encodeURIComponent(agentId)}/permissions`,
       {
         ...(levels !== undefined && { levels }),
-        ...(connectorLevels !== undefined && { connectorLevels }),
         ...(skillLevels !== undefined && { skillLevels }),
       },
       "le réglage des droits a été refusé",

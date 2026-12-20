@@ -79,11 +79,6 @@ export const agentDto = (agent: Agent) => ({
   systemPrompt: agent.systemPrompt,
   allowedTools: [...agent.allowedTools],
   ...(agent.requestableTools !== undefined && { requestableTools: [...agent.requestableTools] }),
-  ...(agent.connectorLevels !== undefined && {
-    connectorLevels: Object.fromEntries(
-      Object.entries(agent.connectorLevels).filter(([, level]) => level !== undefined),
-    ),
-  }),
   ...(agent.skillLevels !== undefined && {
     skillLevels: Object.fromEntries(
       Object.entries(agent.skillLevels).filter(([, level]) => level !== undefined),
@@ -183,9 +178,6 @@ export const assignmentDto = (
     allowedTools: [...assignment.agent.allowedTools],
     ...(assignment.agent.requestableTools !== undefined && {
       requestableTools: [...assignment.agent.requestableTools],
-    }),
-    ...(assignment.agent.connectorLevels !== undefined && {
-      connectorLevels: { ...assignment.agent.connectorLevels },
     }),
     ...(assignment.agent.skillLevels !== undefined && {
       skillLevels: { ...assignment.agent.skillLevels },

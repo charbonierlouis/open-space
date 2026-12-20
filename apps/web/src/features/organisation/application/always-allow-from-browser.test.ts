@@ -21,14 +21,14 @@ const setup = () => {
 };
 
 describe("AlwaysAllowFromBrowser : « Toujours autoriser » (#207)", () => {
-  it("outil de connecteur : le connecteur passe en Automatique, même pour un agent non restreint", async () => {
+  it("outil de connecteur : le droit du serveur est rendu pour la tâche, même pour un agent non restreint (#290)", async () => {
     const { api, useCase } = setup();
     const result = await useCase.execute("old", "mcp__atlassian__getJiraIssue");
     expect(result).toMatchObject({
       ok: true,
       value: {
-        agent: { id: "old", connectorLevels: { atlassian: "auto" } },
-        grant: { kind: "connector", connectorId: "atlassian", level: "auto" },
+        agent: { id: "old" },
+        grant: { kind: "connector", server: "atlassian", level: "auto" },
       },
     });
     expect(api.alwaysAllowCalls).toEqual([{ id: "old", tool: "mcp__atlassian__getJiraIssue" }]);

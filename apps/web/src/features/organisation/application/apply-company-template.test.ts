@@ -93,10 +93,9 @@ describe("ApplyCompanyTemplate", () => {
 
 describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
   const docs = {
-    kind: "connector" as const,
+    kind: "plugin" as const,
     name: "Documentation",
-    transport: "http" as const,
-    url: "https://docs.example.com/mcp",
+    path: "plugins/documentation",
   };
 
   it("ajoute les outils choisis à l'entreprise, avec les bureaux et les agents", async () => {
@@ -133,9 +132,9 @@ describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
     const result = await new ApplyCompanyTemplate(...world.deps).execute({
       templateId: "fullstack",
       projects: fullstackProjects,
-      tools: [docs, { ...docs, name: "Piégé", url: "https://u:p@docs.example.com" }],
+      tools: [docs, { ...docs, name: "Piégé", path: "../secret" }],
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "url" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "path" } });
     const state = world.uow.snapshot();
     expect([state.tools, state.offices, state.agents]).toEqual([[], [], []]);
   });

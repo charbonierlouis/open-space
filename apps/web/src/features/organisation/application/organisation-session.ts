@@ -1,4 +1,4 @@
-import type { AgentCapability, ConnectorLevels, Id, SkillLevels } from "@open-space/shared/domain";
+import type { AgentCapability, Id, SkillLevels } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
@@ -556,16 +556,10 @@ export class OrganisationSession {
   async setAgentPermissions(
     agentId: Id,
     levels: CapabilityLevels | undefined,
-    connectorLevels?: ConnectorLevels,
     skillLevels?: SkillLevels,
   ): Promise<Result<Agent, AgentChangeFailure>> {
     if (this.state.status !== "ready") return err({ kind: "not_ready" });
-    const updated = await this.setAgentPermissionsFromBrowser.execute(
-      agentId,
-      levels,
-      connectorLevels,
-      skillLevels,
-    );
+    const updated = await this.setAgentPermissionsFromBrowser.execute(agentId, levels, skillLevels);
     if (!updated.ok) {
       if (isStaleAgentChange(updated.error) && this.getState().status === "ready") {
         await this.reconcile();
