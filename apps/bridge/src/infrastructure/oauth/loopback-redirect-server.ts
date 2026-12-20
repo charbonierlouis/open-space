@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
@@ -36,6 +36,7 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
   private outcome: RedirectOutcome | undefined;
   private settle: ((outcome: RedirectOutcome) => void) | undefined;
   private closing: Promise<void> | undefined;
+  private expectedState: string | undefined;
 
   constructor(
     private readonly server: Server,
@@ -52,7 +53,8 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
     });
   }
 
-  wait(signal: AbortSignal): Promise<RedirectOutcome> {
+  wait(signal: AbortSignal, expectedState: string): Promise<RedirectOutcome> {
+    this.expectedState = expectedState;
     return new Promise((resolve) => {
       const done = (outcome: RedirectOutcome) => {
         resolve(outcome);
@@ -71,6 +73,14 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
       this.server.closeAllConnections();
     });
     return this.closing;
+  }
+
+  /** Comparaison en temps constant du `state` reçu avec celui attendu. */
+  private isExpected(state: string | undefined): boolean {
+    if (state === undefined || this.expectedState === undefined) return false;
+    const received = Buffer.from(state);
+    const expected = Buffer.from(this.expectedState);
+    return received.length === expected.length && timingSafeEqual(received, expected);
   }
 
   private handle(req: IncomingMessage, res: ServerResponse): void {
@@ -100,6 +110,9 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
 
     const code = parameter(url.searchParams, "code");
     const state = parameter(url.searchParams, "state");
+    // Seul le retour de CETTE connexion consomme l'usage unique : une page web quelconque peut joindre
+    // 127.0.0.1, elle ne doit ni fermer l'écoute ni masquer le vrai retour.
+    if (!this.isExpected(state)) return void reply(400, page("Requête refusée."));
     const error = parameter(url.searchParams, "error");
     this.outcome = {
       kind: "callback",
@@ -124,6 +137,17 @@ class NodeLoopbackRedirect implements LoopbackRedirect {
  *    `S256` protègent le retour. Port déjà pris : `port_busy`, sans lever.
  */
 export class NodeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
+  private readonly fixedPort: number;
+
+  /** `fixedPort` : réglable pour les tests (port libre dynamique) ; par défaut, le port documenté. */
+  constructor(options: { fixedPort?: number } = {}) {
+    this.fixedPort = options.fixedPort ?? PREREGISTERED_REDIRECT_PORT;
+  }
+
+  get fixedRedirectUri(): string {
+    return `http://127.0.0.1:${this.fixedPort}${PREREGISTERED_REDIRECT_PATH}`;
+  }
+
   async open(): Promise<LoopbackRedirect> {
     const server = createServer();
     await listen(server, 0);
@@ -140,20 +164,21 @@ export class NodeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
   async openFixed(): Promise<FixedRedirectOpening> {
     const server = createServer();
     try {
-      await listen(server, PREREGISTERED_REDIRECT_PORT);
+      await listen(server, this.fixedPort);
     } catch (err) {
       server.close();
-      if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
-        return { ok: false, reason: "port_busy" };
-      }
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EADDRINUSE") return { ok: false, reason: "port_busy" };
+      // Windows réserve des plages (Hyper-V, WSL) : EACCES, ce n'est pas une panne du bridge.
+      if (code === "EACCES") return { ok: false, reason: "port_forbidden" };
       throw err;
     }
-    const host = `127.0.0.1:${PREREGISTERED_REDIRECT_PORT}`;
+    const host = `127.0.0.1:${this.fixedPort}`;
     return {
       ok: true,
       redirect: new NodeLoopbackRedirect(
         server,
-        `http://${host}${PREREGISTERED_REDIRECT_PATH}`,
+        this.fixedRedirectUri,
         PREREGISTERED_REDIRECT_PATH,
         host,
       ),

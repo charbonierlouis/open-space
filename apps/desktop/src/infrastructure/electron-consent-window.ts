@@ -2,6 +2,7 @@ import {
   CLEAR_STORED_CREDENTIAL_INPUT,
   environmentCredential,
   headerCredential,
+  MAX_CLIENT_ID_LENGTH,
   MAX_ENVIRONMENT_VARIABLES,
   preregisteredOAuthClient,
   type Credential,
@@ -122,7 +123,7 @@ const environmentInput = z.strictObject({
 });
 
 const oauthClientInput = z.strictObject({
-  clientId: z.string().max(MAX_NAME * 4),
+  clientId: z.string().max(MAX_CLIENT_ID_LENGTH),
   clientSecret: secret,
 });
 

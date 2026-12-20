@@ -8,7 +8,6 @@ import {
   MAX_PROMPT_WARNINGS,
   type LinkPrompt,
 } from "../link-prompt";
-import { PREREGISTERED_REDIRECT_URI } from "./preregistered-client";
 
 export interface PreregisteredClientInput {
   /** Origine (déjà vérifiée) de la page qui demande la liaison. */
@@ -19,6 +18,8 @@ export interface PreregisteredClientInput {
   connectorUrl: string;
   /** Émetteur retenu dans les métadonnées du connecteur : texte non fiable. */
   authorizationServerUrl: string;
+  /** Adresse de retour exacte à déclarer chez le service (celle que le bridge écoutera vraiment). */
+  redirectUri: string;
 }
 
 const safe = (text: string): string => neutralizeControlCharacters(text);
@@ -63,7 +64,7 @@ export function describePreregisteredOAuthClient(input: PreregisteredClientInput
       `  Adresse : ${safe(input.connectorUrl)}`,
       ...(serverHost !== connectorHost ? [`  Serveur d'autorisation : ${serverHost}`] : []),
       "  Pour continuer, créez une application OAuth chez ce service et déclarez-y cette adresse de retour :",
-      `    ${PREREGISTERED_REDIRECT_URI}`,
+      `    ${safe(input.redirectUri)}`,
       "  Saisissez ensuite son identifiant client, puis son secret si le service en a fourni un (facultatif).",
       "  Le service reste libre d'accepter ou de refuser ce client ; la connexion peut donc échouer chez lui.",
       "  L'identifiant et le secret restent sur cet ordinateur.",

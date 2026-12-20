@@ -38,7 +38,8 @@ const refuse = (message: string): PreregisteredOAuthClientResult => ({ ok: false
 
 /**
  * Client saisi sur l'ordinateur. Identifiant : non vide, borné, sans espace ni caractère de contrôle.
- * Secret : facultatif (vide = client public), borné, sans caractère de contrôle. Les messages de refus
+ * Secret : facultatif (vide = client public), borné, sans caractère de contrôle ; il est ROGNÉ
+ * (espaces et retours à la ligne d'un copier-coller), comme l'identifiant. Les messages de refus
  * ne reprennent jamais la saisie.
  */
 export function preregisteredOAuthClient(

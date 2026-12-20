@@ -2,10 +2,7 @@ import type { OAuthCredential } from "../domain/tools/credential";
 import { oauthCredential } from "../domain/tools/credential";
 import { describeOAuthConnection } from "../domain/tools/oauth/connection-prompt";
 import { buildAuthorizationUrl } from "../domain/tools/oauth/authorization-request";
-import {
-  PREREGISTERED_REDIRECT_PORT,
-  preregisteredOAuthClient,
-} from "../domain/tools/oauth/preregistered-client";
+import { preregisteredOAuthClient } from "../domain/tools/oauth/preregistered-client";
 import { describePreregisteredOAuthClient } from "../domain/tools/oauth/preregistered-client-prompt";
 import type { Clock } from "./ports/clock";
 import type { CredentialStore } from "./ports/credential-store";
@@ -57,7 +54,6 @@ const MESSAGES = {
   unsupportedMetadata:
     "ce service annonce une connexion OAuth que le bridge ne peut pas utiliser : connexion impossible",
   invalidClient: "identifiant client manquant ou invalide",
-  portBusy: `le port ${PREREGISTERED_REDIRECT_PORT} est déjà utilisé sur cet ordinateur : fermez le programme qui l'occupe, puis relancez la connexion`,
 } as const;
 
 /** Connecteur distant à relier, tel que la liaison l'a inspecté. */
@@ -203,7 +199,7 @@ export class ConnectToolWithOAuth {
     let redirect: LoopbackRedirect;
     try {
       const opening = await this.deps.receiver.openFixed();
-      if (!opening.ok) return failed(MESSAGES.portBusy);
+      if (!opening.ok) return failed(this.portMessage(opening.reason));
       redirect = opening.redirect;
     } catch (err) {
       this.deps.logger.error(`connexion OAuth : serveur de retour impossible (${errorName(err)})`);
@@ -215,6 +211,14 @@ export class ConnectToolWithOAuth {
     } finally {
       await redirect.close().catch(() => undefined);
     }
+  }
+
+  /** Phrase du bridge quand le port de retour fixe n'est pas utilisable (le port n'est pas secret). */
+  private portMessage(reason: "port_busy" | "port_forbidden"): string {
+    const port = new URL(this.deps.receiver.fixedRedirectUri).port;
+    return reason === "port_busy"
+      ? `le port ${port} est déjà utilisé sur cet ordinateur (un autre Open Space ouvert ?) : fermez le programme qui l'occupe, puis relancez la connexion`
+      : `le système interdit l'usage du port ${port} (plage réservée) : libérez-le ou redémarrez, puis relancez la connexion`;
   }
 
   /** Client déjà rangé pour cette empreinte exacte (identifiant `oauth`) : seuls l'identifiant et le secret. */
@@ -238,6 +242,7 @@ export class ConnectToolWithOAuth {
         name: request.name,
         connectorUrl: request.url,
         authorizationServerUrl: discovered.authorizationServer.issuer,
+        redirectUri: this.deps.receiver.fixedRedirectUri,
       }),
       signal,
     );
@@ -360,7 +365,7 @@ export class ConnectToolWithOAuth {
     });
     signal.addEventListener("abort", stop, { once: true });
     try {
-      const callback = redirect.wait(waiting.signal);
+      const callback = redirect.wait(waiting.signal, state);
       if ((await browser.open(authorizationUrl)) === "unavailable") {
         return failed(MESSAGES.browserUnavailable);
       }
