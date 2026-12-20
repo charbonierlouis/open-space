@@ -77,7 +77,9 @@ export class RemoveConnector {
           this.controller.signal,
         );
       } catch (error) {
-        logger.error("[connecteurs] retrait : la demande locale a échoué", error);
+        logger.error(
+          `[connecteurs] retrait : la demande locale a échoué (${error instanceof Error ? error.name : "erreur"})`,
+        );
         return { ok: false, reason: "failed" };
       }
       if (!decision.approved) {

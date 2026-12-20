@@ -30,16 +30,31 @@ export type ObservedMcpServer = Pick<RawMcpServer, "name" | "status" | "source">
 export class ListConnectors {
   private current: ConnectorsListing | undefined;
   private inFlight: Promise<ConnectorsListing> | undefined;
+  /** Relecture demandée pendant une lecture en cours : lancée dès que celle-ci se termine. */
+  private queued: Promise<ConnectorsListing> | undefined;
 
   constructor(private readonly deps: ListConnectorsDeps) {}
 
   execute(options: { refresh?: boolean } = {}): Promise<ConnectorsListing> {
-    if (this.inFlight) return this.inFlight;
-    if (options.refresh !== true && this.current?.state === "ok") {
-      return Promise.resolve(this.current);
+    const refresh = options.refresh === true;
+    const running = this.inFlight;
+    if (running !== undefined) {
+      if (!refresh) return running;
+      // Le catalogue a pu changer après le début de la lecture en cours (ajout, retrait) : une
+      // nouvelle lecture suit, partagée entre tous les rafraîchissements demandés entre-temps.
+      this.queued ??= running.then(() => {
+        this.queued = undefined;
+        return this.startRead();
+      });
+      return this.queued;
     }
+    if (!refresh && this.current?.state === "ok") return Promise.resolve(this.current);
+    return this.startRead();
+  }
+
+  private startRead(): Promise<ConnectorsListing> {
     const started = this.read().finally(() => {
-      this.inFlight = undefined;
+      if (this.inFlight === started) this.inFlight = undefined;
     });
     this.inFlight = started;
     return started;
@@ -83,7 +98,10 @@ export class ListConnectors {
       const servers = await this.deps.catalog.read();
       listing = { state: "ok", ...buildConnectorList(servers) };
     } catch (error) {
-      this.deps.logger.error("[connecteurs] lecture de la liste impossible", error);
+      // Le nom seul : le message d'une erreur du binaire ou du SDK peut contenir un secret.
+      this.deps.logger.error(
+        `[connecteurs] lecture de la liste impossible (${error instanceof Error ? error.name : "erreur"})`,
+      );
       listing = { state: "unavailable" };
     }
     const previous = this.current;

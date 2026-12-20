@@ -65,7 +65,9 @@ export class LoginConnector {
     } catch (error) {
       this.throttle.forget(name);
       if (error instanceof ClaudeConnectorLoginError) return fail(error.reason);
-      logger.error("[connecteurs] ouverture du terminal de connexion impossible", error);
+      logger.error(
+        `[connecteurs] ouverture du terminal de connexion impossible (${error instanceof Error ? error.name : "erreur"})`,
+      );
       return fail("failed");
     }
   }

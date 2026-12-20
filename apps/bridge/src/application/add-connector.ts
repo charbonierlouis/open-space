@@ -108,7 +108,9 @@ export class AddConnector {
       );
     } catch (error) {
       // La cause (terminal fermé…) est journalisée ; jamais dans la réponse.
-      logger.error("[connecteurs] ajout : la demande locale a échoué", error);
+      logger.error(
+        `[connecteurs] ajout : la demande locale a échoué (${error instanceof Error ? error.name : "erreur"})`,
+      );
       return { ok: false, reason: "failed" };
     }
     if (!decision.approved) {
