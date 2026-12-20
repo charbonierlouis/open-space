@@ -14,24 +14,21 @@ const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
 
 const start = (over?: Partial<SessionSpec>) => new SessionPool(2).start("t1", "at1", spec(over));
 
-describe("AgentSession : droits relevés pendant la session (#207)", () => {
-  it("sans relèvement : la spécification d'origine", () => {
-    const s = start({ connectorLevels: { slack: "ask" } });
-    expect(s.allowedTools).toEqual(["Read"]);
-    expect(s.connectorLevels).toEqual({ slack: "ask" });
-  });
-
-  it("relever un connecteur le passe en auto, sans toucher la spécification reçue", () => {
-    const s = start({ connectorLevels: { slack: "ask", jira: "never" } });
-    s.raiseConnector("slack");
-    expect(s.connectorLevels).toEqual({ slack: "auto", jira: "never" });
-    expect(s.spec.connectorLevels).toEqual({ slack: "ask", jira: "never" });
-  });
-
-  it("sans niveaux d'origine : les crée avec le seul connecteur relevé", () => {
+describe("AgentSession : droits relevés pendant la session (#207, #290)", () => {
+  it("sans relèvement : la spécification d'origine, aucun serveur ouvert", () => {
     const s = start();
-    s.raiseConnector("slack");
-    expect(s.connectorLevels).toEqual({ slack: "auto" });
+    expect(s.allowedTools).toEqual(["Read"]);
+    expect(s.mcpServers.openNames()).toEqual([]);
+  });
+
+  it("ouvrir un connecteur chargé ne vaut que pour la session et ne touche pas la spécification", () => {
+    const s = start();
+    s.mcpServers.report([{ name: "claude.ai Figma", source: "claudeai", readOnlyTools: [] }]);
+    expect(s.mcpServers.open("claude_ai_Figma")).toBe(true);
+    expect(s.mcpServers.openNames()).toEqual(["claude_ai_Figma"]);
+    expect(s.spec.allowedTools).toEqual(["Read"]);
+    // Une autre session de l'agent repart de zéro.
+    expect(start().mcpServers.openNames()).toEqual([]);
   });
 
   it("ajoute des outils exécutés sans demande, sans doublon", () => {

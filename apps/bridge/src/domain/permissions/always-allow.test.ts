@@ -2,41 +2,37 @@ import { describe, expect, it } from "vitest";
 import { alwaysAllowRaise } from "./always-allow";
 
 const base = {
-  connectorIds: ["atlassian", "slack"],
+  connectorServers: ["figma", "claude_ai_Figma"],
   allowedTools: ["Read"],
   toolApproval: "ask_always" as const,
 };
 
-describe("alwaysAllowRaise : droit relevé par « Toujours autoriser » (#207)", () => {
-  it("connecteur relié : relève le connecteur", () => {
-    expect(alwaysAllowRaise({ ...base, tool: "mcp__atlassian__getJiraIssue" })).toEqual({
+describe("alwaysAllowRaise : droit relevé par « Toujours autoriser » (#207, #290)", () => {
+  it("connecteur chargé : ouvre le serveur pour la session (nom normalisé par Claude Code)", () => {
+    expect(alwaysAllowRaise({ ...base, tool: "mcp__figma__get_file" })).toEqual({
       kind: "connector",
-      connectorId: "atlassian",
+      server: "figma",
+    });
+    expect(alwaysAllowRaise({ ...base, tool: "mcp__claude_ai_Figma__whoami" })).toEqual({
+      kind: "connector",
+      server: "claude_ai_Figma",
     });
   });
 
-  it("connecteur sur « ask » ou sans réglage : relevé", () => {
-    for (const connectorLevels of [{ atlassian: "ask" as const }, {}]) {
-      expect(
-        alwaysAllowRaise({ ...base, connectorLevels, tool: "mcp__atlassian__getJiraIssue" }),
-      ).toEqual({ kind: "connector", connectorId: "atlassian" });
-    }
-  });
-
-  it("connecteur sur « never » : ignoré", () => {
-    expect(
-      alwaysAllowRaise({
-        ...base,
-        connectorLevels: { atlassian: "never" },
-        tool: "mcp__atlassian__getJiraIssue",
-      }),
-    ).toBeUndefined();
-  });
-
-  it("serveur non relié, interne ou plugin : ignoré", () => {
-    for (const tool of ["mcp__pirate__x", "mcp__open_space__verdict"]) {
+  it("serveur non chargé comme connecteur (plugin, projet, inconnu) ou interne : ignoré", () => {
+    for (const tool of [
+      "mcp__pirate__x",
+      "mcp__open_space__verdict",
+      "mcp__open_space_browser__go",
+    ]) {
       expect(alwaysAllowRaise({ ...base, tool })).toBeUndefined();
     }
+  });
+
+  it("serveur refusé même s'il figurait dans les connecteurs : ignoré", () => {
+    expect(
+      alwaysAllowRaise({ ...base, refusedServers: ["figma"], tool: "mcp__figma__x" }),
+    ).toBeUndefined();
   });
 
   it("capacité : tous les outils de la capacité sont relevés", () => {

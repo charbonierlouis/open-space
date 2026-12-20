@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { alwaysAllowRaise } from "./always-allow";
 
 const base = {
-  connectorIds: [],
+  connectorServers: [],
   allowedTools: ["Read"],
   toolApproval: "ask_always" as const,
   tool: "Skill",
