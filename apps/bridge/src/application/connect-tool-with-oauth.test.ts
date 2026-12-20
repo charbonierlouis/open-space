@@ -606,7 +606,48 @@ describe("ConnectToolWithOAuth : client préenregistré (#286)", () => {
     const message = failed(await pending);
     expect(message).toContain(String(PREREGISTERED_REDIRECT_PORT));
     expect(message).toMatch(/déjà utilisé/);
+    expect(message).toMatch(/autre Open Space/);
     expect(s.browser.opened).toEqual([]);
+  });
+
+  it("port de retour fixe interdit par le système : message adapté", async () => {
+    const s = setup();
+    s.discovery.result = noRegistration();
+    s.receiver.fixedPortForbidden = true;
+    const pending = s.run();
+    await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
+    s.consent.answer({ approved: true, oauthClient: FIGMA_CLIENT });
+    const message = failed(await pending);
+    expect(message).toContain(String(PREREGISTERED_REDIRECT_PORT));
+    expect(message).toMatch(/réservé|interdit/);
+    expect(s.browser.opened).toEqual([]);
+  });
+
+  it("l'adresse affichée et utilisée est celle du récepteur (port réel)", async () => {
+    const s = setup();
+    s.discovery.result = noRegistration();
+    s.receiver.fixedRedirectUri = "http://127.0.0.1:45555/oauth/callback";
+    s.userSignsIn();
+    const pending = s.run();
+    await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
+    expect(s.consent.asked[0]!.lines.join("\n")).toContain(s.receiver.fixedRedirectUri);
+    expect(s.consent.asked[0]!.lines.join("\n")).not.toContain(PREREGISTERED_REDIRECT_URI);
+    s.consent.answer({ approved: true, oauthClient: FIGMA_CLIENT });
+    await pending;
+    expect(new URL(s.browser.opened[0]!).searchParams.get("redirect_uri")).toBe(
+      s.receiver.fixedRedirectUri,
+    );
+  });
+
+  it("le serveur de retour reçoit le state attendu (il ne consomme que ce retour-là)", async () => {
+    const s = setup();
+    s.discovery.result = noRegistration();
+    s.userSignsIn();
+    const pending = s.run();
+    await vi.waitFor(() => expect(s.consent.asked).toHaveLength(1));
+    s.consent.answer({ approved: true, oauthClient: FIGMA_CLIENT });
+    await pending;
+    expect(s.receiver.last.expectedState).toBe("state-1");
   });
 
   it("erreur à l'ouverture du serveur de retour fixe : failed générique, cause journalisée sans secret", async () => {

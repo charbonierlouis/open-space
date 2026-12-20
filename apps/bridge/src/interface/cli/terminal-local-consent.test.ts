@@ -248,6 +248,7 @@ describe("TerminalLocalConsent : client OAuth préenregistré (#286)", () => {
       name: "Figma",
       connectorUrl: "https://mcp.figma.example/mcp",
       authorizationServerUrl: "https://mcp.figma.example",
+      redirectUri: PREREGISTERED_REDIRECT_URI,
     });
 
   it("affiche l'explication et l'adresse de retour exacte avant de demander l'accord", async () => {

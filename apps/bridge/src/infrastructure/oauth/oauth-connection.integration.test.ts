@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createConnection } from "node:net";
+import { createConnection, createServer as createNetServer } from "node:net";
 import { readFileSync } from "node:fs";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,10 +10,7 @@ import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk"
 import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import {
-  PREREGISTERED_REDIRECT_PORT,
-  PREREGISTERED_REDIRECT_URI,
-} from "../../domain/tools/oauth/preregistered-client";
+import { NodeLoopbackRedirectReceiver } from "./loopback-redirect-server";
 import type { Scheduler } from "../../application/ports/scheduler";
 import type { SystemBrowserOpener } from "../../application/ports/system-browser-opener";
 import type { BridgeServer } from "../../interface/ws/bridge-server";
@@ -278,6 +275,7 @@ async function start(
   tools = adapters(),
   browser = new FollowingBrowser(fakes),
   scheduler?: Scheduler,
+  receiver?: NodeLoopbackRedirectReceiver,
 ) {
   server = await createTestBridgeServer(
     { ...loadConfig({}), port: 0, token: TOKEN, workspaceRoot: root },
@@ -285,7 +283,7 @@ async function start(
       queryFn,
       log: (line) => logs.push(line),
       tools,
-      oauth: { browser },
+      oauth: { browser, ...(receiver === undefined ? {} : { receiver }) },
       ...(scheduler === undefined ? {} : { scheduler }),
     },
   );
@@ -487,14 +485,25 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
   it("service sans enregistrement dynamique (#286) : client préenregistré saisi sur l'ordinateur, adresse de retour fixe, jamais la clé fixe", async () => {
     fakes.noRegistration = true;
     // L'utilisateur a déclaré l'adresse de retour affichée chez le service.
-    fakes.registeredRedirects.push(PREREGISTERED_REDIRECT_URI);
-    const { server: s, tools, browser } = await start();
+    // Port libre dynamique : le test n'occupe jamais le vrai port fixe.
+    const probe = createNetServer();
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+    const fixedPort = (probe.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const receiver = new NodeLoopbackRedirectReceiver({ fixedPort });
+    const redirectUri = receiver.fixedRedirectUri;
+    fakes.registeredRedirects.push(redirectUri);
+    const {
+      server: s,
+      tools,
+      browser,
+    } = await start(adapters(), new FollowingBrowser(fakes), undefined, receiver);
     const { ws, messages } = await connect(s.port);
     ws.send(JSON.stringify({ type: "tool.link", tool: connector() }));
     await vi.waitFor(() => expect(tools.consent.asked).toHaveLength(1));
     const prompt = tools.consent.asked[0]!;
     expect(prompt.collects).toBe("oauth_client");
-    expect(prompt.lines.join("\n")).toContain(PREREGISTERED_REDIRECT_URI);
+    expect(prompt.lines.join("\n")).toContain(redirectUri);
     expect(browser.opened).toEqual([]);
     expect(fakes.authorizeQueries).toEqual([]);
 
@@ -505,7 +514,7 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
     await vi.waitFor(() => expect(toolStatuses(messages)).toContain("linked"));
     expect(toolStatuses(messages)).toEqual(["awaiting_local_approval", "connecting", "linked"]);
     expect(tools.consent.asked).toHaveLength(1);
-    expect(fakes.authorizeQueries[0]!.get("redirect_uri")).toBe(PREREGISTERED_REDIRECT_URI);
+    expect(fakes.authorizeQueries[0]!.get("redirect_uri")).toBe(redirectUri);
     expect(fakes.tokenRequests[0]!.get("client_id")).toBe("client-integration");
     expect(tools.credentials.get([...tools.credentials.entries.keys()][0]!)).toMatchObject({
       kind: "oauth",
@@ -513,7 +522,7 @@ describe("connexion OAuth d'un connecteur distant, de bout en bout (#191)", () =
       client: { clientId: "client-integration", clientSecret: "SECRET-CLIENT-INTEGRATION" },
     });
     // Le port fixe est fermé après usage.
-    await vi.waitFor(async () => expect(await portOpen(PREREGISTERED_REDIRECT_PORT)).toBe(false));
+    await vi.waitFor(async () => expect(await portOpen(fixedPort)).toBe(false));
     // Ni secret client, ni jeton dans les messages ni dans les journaux.
     const text = allText(messages);
     for (const secret of [...SECRETS, "SECRET-CLIENT-INTEGRATION"]) {

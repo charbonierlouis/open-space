@@ -16,6 +16,7 @@ const BASE = {
   name: "Figma",
   connectorUrl: "https://mcp.figma.example/mcp",
   authorizationServerUrl: "https://mcp.figma.example",
+  redirectUri: PREREGISTERED_REDIRECT_URI,
 };
 
 const text = (input = BASE): string => {
@@ -39,6 +40,13 @@ describe("describePreregisteredOAuthClient (demande locale d'un client préenreg
   it("affiche l'adresse de retour exacte à déclarer chez le service", () => {
     const prompt = describePreregisteredOAuthClient(BASE);
     expect(prompt.lines.join("\n")).toContain(PREREGISTERED_REDIRECT_URI);
+  });
+
+  it("affiche l'adresse de retour reçue (port réel du récepteur)", () => {
+    const uri = "http://127.0.0.1:45555/oauth/callback";
+    const prompt = describePreregisteredOAuthClient({ ...BASE, redirectUri: uri });
+    expect(prompt.lines.join("\n")).toContain(uri);
+    expect(prompt.lines.join("\n")).not.toContain(PREREGISTERED_REDIRECT_URI);
   });
 
   it("demande l'identifiant client puis le secret facultatif, sans promettre un service", () => {
@@ -86,6 +94,7 @@ describe("describePreregisteredOAuthClient (demande locale d'un client préenreg
       name: long,
       connectorUrl: `https://${long}.example/mcp`,
       authorizationServerUrl: `https://${long}.autre.example`,
+      redirectUri: PREREGISTERED_REDIRECT_URI,
     });
     expect(prompt.title.length).toBeLessThanOrEqual(MAX_PROMPT_TITLE);
     expect(prompt.lines.length).toBeLessThanOrEqual(MAX_PROMPT_LINES);

@@ -40,6 +40,13 @@ describe("preregisteredOAuthClient (objet-valeur)", () => {
     });
   });
 
+  it("rogne aussi le secret (copier-coller avec espaces ou retour à la ligne)", () => {
+    expect(preregisteredOAuthClient("abc", "  s3cr3t \n")).toEqual({
+      ok: true,
+      client: { clientId: "abc", clientSecret: "s3cr3t" },
+    });
+  });
+
   it("refuse un identifiant vide", () => {
     expect(preregisteredOAuthClient("   ", undefined)).toMatchObject({ ok: false });
   });

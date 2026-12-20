@@ -75,13 +75,16 @@ export class FakeOAuthClientRegistrar implements OAuthClientRegistrar {
 export class FakeLoopbackRedirect implements LoopbackRedirect {
   closed = false;
   waited = false;
+  /** `state` que l'adaptateur doit exiger avant de consommer l'usage unique. */
+  expectedState: string | undefined;
   private settle: ((outcome: RedirectOutcome) => void) | undefined;
   private delivered: RedirectOutcome | undefined;
 
   constructor(readonly redirectUri: string) {}
 
-  wait(signal: AbortSignal): Promise<RedirectOutcome> {
+  wait(signal: AbortSignal, expectedState: string): Promise<RedirectOutcome> {
     this.waited = true;
+    this.expectedState = expectedState;
     return new Promise((resolve) => {
       this.settle = resolve;
       if (this.delivered) resolve(this.delivered);
@@ -106,8 +109,12 @@ export class FakeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
   /** Serveurs de retour à adresse fixe (client préenregistré, #286). */
   readonly fixedRedirects: FakeLoopbackRedirect[] = [];
   failure: unknown;
+  /** Adresse de retour fixe que ce récepteur ouvre (celle que l'utilisateur déclare). */
+  fixedRedirectUri = PREREGISTERED_REDIRECT_URI;
   /** Le port fixe est déjà pris par un autre programme. */
   fixedPortBusy = false;
+  /** Le système interdit ce port (plage réservée). */
+  fixedPortForbidden = false;
 
   open(): Promise<LoopbackRedirect> {
     if (this.failure !== undefined) return Promise.reject(this.failure);
@@ -121,7 +128,8 @@ export class FakeLoopbackRedirectReceiver implements LoopbackRedirectReceiver {
   openFixed(): Promise<FixedRedirectOpening> {
     if (this.failure !== undefined) return Promise.reject(this.failure);
     if (this.fixedPortBusy) return Promise.resolve({ ok: false, reason: "port_busy" });
-    const redirect = new FakeLoopbackRedirect(PREREGISTERED_REDIRECT_URI);
+    if (this.fixedPortForbidden) return Promise.resolve({ ok: false, reason: "port_forbidden" });
+    const redirect = new FakeLoopbackRedirect(this.fixedRedirectUri);
     this.redirects.push(redirect);
     this.fixedRedirects.push(redirect);
     return Promise.resolve({ ok: true, redirect });
