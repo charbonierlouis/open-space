@@ -17,7 +17,6 @@ import {
 } from "../domain";
 import type {
   CEO_CHAT_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
 } from "../domain";
@@ -38,7 +37,7 @@ type ToolsOf<C extends AgentCapability> = (typeof CAPABILITY_TOOLS)[C][number];
 type CapabilityTool = ToolsOf<AgentCapability>;
 
 export type RequestableToolsContractTypeTests = [
-  // Protocole v18 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v17.
+  // Protocole v18 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   Expect<
     Equal<
       Exclude<
@@ -48,7 +47,6 @@ export type RequestableToolsContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof REQUESTABLE_TOOLS_PROTOCOL_VERSION, 18>>,
   Expect<Equal<typeof CONTRACT_REQUESTABLE_TOOLS_PROTOCOL_VERSION, 18>>,
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
@@ -73,7 +71,6 @@ export type RequestableToolsContractTypeTests = [
       | "systemPrompt"
       | "allowedTools"
       | "requestableTools"
-      | "connectorLevels"
       | "skillLevels"
       | "toolApproval"
       | "model"

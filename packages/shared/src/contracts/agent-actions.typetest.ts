@@ -19,7 +19,6 @@ import type {
   CREATE_TASK_TOOL,
   Id,
   LIST_TEAM_TOOL,
-  MIN_PROTOCOL_VERSION,
   ORGANISATION_MCP_SERVER_NAME,
   PROTOCOL_VERSION,
   SILENT_ORGANISATION_TOOLS,
@@ -45,7 +44,7 @@ type AgentActionEvent = Extract<BridgeEvent, { type: "agent.action" }>;
 type AgentActionResultCommand = Extract<AppCommand, { type: "agent.action_result" }>;
 
 export type AgentActionsContractTypeTests = [
-  // Protocole v23 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v22.
+  // Protocole v23 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   Expect<
     Equal<
       Exclude<
@@ -76,7 +75,6 @@ export type AgentActionsContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof AGENT_ACTIONS_PROTOCOL_VERSION, 23>>,
   Expect<Equal<typeof CONTRACT_AGENT_ACTIONS_PROTOCOL_VERSION, 23>>,
   Expect<Equal<typeof SKILL_LEVELS_PROTOCOL_VERSION, 22>>,

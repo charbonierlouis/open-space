@@ -26,7 +26,8 @@ import {
   TOOL_ID_PATTERN,
   alwaysAllowTargetOf,
   canCreateAgentTasks,
-  connectorIdOfTool,
+  isInternalMcpServerName,
+  mcpServerOfTool,
   isAgentActionKind,
   isAgentActionRefusalCode,
   isFinalAgentActionOutcome,
@@ -82,7 +83,7 @@ describe("isSilentOrganisationTool (#212)", () => {
     for (const tool of SILENT_ORGANISATION_TOOLS) {
       expect(isSilentOperatingTool(tool)).toBe(false);
       expect(isForbiddenTool(tool, strictest)).toBe(false);
-      expect(connectorIdOfTool(tool)).toBeUndefined();
+      expect(isInternalMcpServerName(mcpServerOfTool(tool) ?? "")).toBe(true);
       expect(alwaysAllowTargetOf(tool, { title: "x" })).toBeUndefined();
     }
   });

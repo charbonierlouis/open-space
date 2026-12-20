@@ -8,7 +8,6 @@
 import type {
   AgentCapability,
   AlwaysAllowTarget,
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   alwaysAllowTargetOf,
 } from "../domain";
@@ -31,17 +30,17 @@ export type AlwaysAllowContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof CONNECTOR_LEVELS_PROTOCOL_VERSION, 21>>,
   // « Toujours » : un drapeau littéral, absent = accord pour cet appel seulement.
   Expect<Equal<Extract<PermissionResponse, { allow: true }>["alwaysAllow"], true | undefined>>,
   // Un refus ne porte jamais « toujours ».
   Expect<Equal<Extract<PermissionResponse, { allow: false }>["alwaysAllow"], undefined>>,
-  // Cible du relèvement : un connecteur, une capacité qui peut être automatique (jamais web), ou
-  // une skill de l'espace de travail (v22, #209).
+  // Cible du relèvement : le serveur MCP d'un connecteur Claude Code, pour la session seulement
+  // (#290, rien n'est enregistré sur la fiche), une capacité qui peut être automatique (jamais web),
+  // ou une skill de l'espace de travail (v22, #209).
   Expect<
     Equal<
       AlwaysAllowTarget,
-      | { readonly kind: "connector"; readonly connectorId: string }
+      | { readonly kind: "connector"; readonly server: string }
       | { readonly kind: "capability"; readonly capability: Exclude<AgentCapability, "web"> }
       | { readonly kind: "skill"; readonly skill: string }
     >

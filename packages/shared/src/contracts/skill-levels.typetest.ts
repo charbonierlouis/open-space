@@ -6,18 +6,10 @@
  * Un `@ts-expect-error` inutile est lui-même une erreur : chaque forme interdite doit bien être
  * refusée. Ce fichier n'est exporté par aucun point d'entrée.
  */
-import {
-  SKILL_LEVELS,
-  type Agent,
-  type ConnectorLevel,
-  type SkillLevel,
-  type SkillLevels,
-} from "../domain";
+import { SKILL_LEVELS, type Agent, type SkillLevel, type SkillLevels } from "../domain";
 import type {
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
   MAX_SKILL_LEVELS,
   MAX_SKILL_NAME_LENGTH,
-  MIN_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   SKILL_NEVER_MESSAGE,
   SKILL_TOOL_NAME,
@@ -41,15 +33,12 @@ type TaskAssign = Extract<AppCommand, { type: "task.assign" }>;
 type PermissionResponse = Extract<AppCommand, { type: "permission.response" }>;
 
 export type SkillLevelsContractTypeTests = [
-  // Protocole v22 : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v21. La version
+  // Protocole v22 : ajout pur, négocié (minimum relevé à v27 par #290). La version
   // courante est épinglée par le contrat du dernier changement (`agent-actions.typetest.ts`, v23).
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof SKILL_LEVELS_PROTOCOL_VERSION, 22>>,
   Expect<Equal<typeof CONTRACT_SKILL_LEVELS_PROTOCOL_VERSION, 22>>,
-  Expect<Equal<typeof CONNECTOR_LEVELS_PROTOCOL_VERSION, 21>>,
   // Langage ubiquitaire : mêmes trois niveaux que la fiche (Jamais, Demander, Automatique).
   Expect<Equal<SkillLevel, "never" | "ask" | "auto">>,
-  Expect<Equal<SkillLevel, ConnectorLevel>>,
   Expect<Equal<(typeof SKILL_LEVELS)[number], SkillLevel>>,
   Expect<Equal<typeof MAX_SKILL_LEVELS, 64>>,
   Expect<Equal<typeof MAX_SKILL_NAME_LENGTH, 64>>,
@@ -114,7 +103,6 @@ export const skillLevelsContractValues = {
     attemptId: "a1",
     agent: {
       ...agent,
-      connectorLevels: {},
       skillLevels: { "jira-ticket-analysis": "auto", publish: "never" },
     },
     workingDirectory: "frontend",

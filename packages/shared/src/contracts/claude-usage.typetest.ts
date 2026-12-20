@@ -9,7 +9,6 @@ import type {
   CLAUDE_USAGE_PROTOCOL_VERSION,
   ClaudeUsage,
   MAX_USAGE_RESET_HORIZON_MS,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TaskFailureReason,
   USAGE_LIMIT_PERCENT,
@@ -30,7 +29,7 @@ type ClaudeUsageEvent = Extract<BridgeEvent, { type: "claude.usage" }>;
 type AvailableUsage = Extract<ClaudeUsage, { status: "available" }>;
 
 export type ClaudeUsageContractTypeTests = [
-  // Protocole v14 : ajout pur, la plage reste ouverte aux pairs v12 et v13 (fonction négociée).
+  // Protocole v14 : ajout pur, fonction négociée (minimum relevé à v27 par #290).
   // (au moins v14 : les versions suivantes gardent l'utilisation de Claude)
   Expect<
     Equal<
@@ -38,7 +37,6 @@ export type ClaudeUsageContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CLAUDE_USAGE_PROTOCOL_VERSION, 14>>,
   // Un seul événement, aucune commande : le bridge pousse, le site ne demande jamais.
   Expect<Equal<Extract<BridgeEventType, "claude.usage">, "claude.usage">>,

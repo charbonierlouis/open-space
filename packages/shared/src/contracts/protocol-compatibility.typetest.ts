@@ -34,15 +34,15 @@ type BridgeUpdate = Extract<AppCommand, { type: "bridge.update" }>;
 type BridgeUpdateStatus = Extract<BridgeEvent, { type: "bridge.update_status" }>;
 
 export type ProtocolCompatibilityContractTypeTests = [
-  // Protocole v13 ou plus (#155) : ce build parle [12, PROTOCOL_VERSION] ; la version exacte est
-  // épinglée par le contrat du dernier changement, pas ici.
+  // Protocole v13 ou plus (#155) : ce build parle [MIN_PROTOCOL_VERSION, PROTOCOL_VERSION] ; la
+  // version exacte est épinglée par le dernier contrat. Minimum relevé de 12 à 27 par #290.
   Expect<
     Equal<
       Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12>,
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
+  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof MAINTENANCE_SESSION_TIMEOUT_MS, number>>,
   // Langage ubiquitaire.
   Expect<Equal<LaunchMode, "desktop" | "cli">>,

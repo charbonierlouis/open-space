@@ -37,7 +37,6 @@ import {
 } from "../domain";
 import type {
   CEO_CHAT_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "../domain";
@@ -70,7 +69,7 @@ type CeoDone = Extract<BridgeEvent, { type: "ceo.done" }>;
 type CeoChatFailed = Extract<BridgeEvent, { type: "ceo.chat_failed" }>;
 
 export type CeoChatContractTypeTests = [
-  // Protocole v17 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v16.
+  // Protocole v17 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   Expect<
     Equal<
       Exclude<
@@ -80,7 +79,6 @@ export type CeoChatContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof CONTRACT_CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,

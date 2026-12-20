@@ -20,7 +20,6 @@ import {
 } from "../domain";
 import type {
   CLAUDE_USAGE_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   REACT_COMPONENT_PROTOCOL_VERSION,
 } from "../domain";
@@ -43,14 +42,13 @@ type DeliverableFailed = Extract<BridgeEvent, { type: "deliverable.failed" }>;
 type DeliverableChunk = Extract<BridgeEvent, { type: "deliverable.chunk" }>;
 
 export type ReactComponentContractTypeTests = [
-  // Protocole v15 ou plus : ajout pur, négocié ; plage ouverte dès v12.
+  // Protocole v15 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   Expect<
     Equal<
       Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14>,
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof REACT_COMPONENT_PROTOCOL_VERSION, 15>>,
   Expect<Equal<typeof CONTRACT_REACT_COMPONENT_PROTOCOL_VERSION, 15>>,
   // Les fonctions plus anciennes gardent leur version d'introduction.
