@@ -1,14 +1,17 @@
 import {
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
   isClaudeConnectorsAvailable,
+  isClaudeDesktopImportAvailable,
   isCommandAllowedAt,
   isToolDiscoveryAvailable,
   supportsClaudeConnectors,
+  supportsClaudeDesktopImport,
   supportsConnectorTrust,
   supportsToolDiscovery,
 } from "./command-policy";
@@ -118,6 +121,35 @@ describe("connecteurs Claude Code (#290)", () => {
     ).toBe(false);
     expect(
       isClaudeConnectorsAvailable({ status: "disconnected", negotiatedProtocolVersion: 27 }),
+    ).toBe(false);
+  });
+});
+
+describe("import des connecteurs de Claude Desktop (#359, v29)", () => {
+  it.each(["connectors.discover_claude_desktop", "connector.import"])(
+    "%s n'est envoyée qu'à partir de la v29",
+    (type) => {
+      expect(isCommandAllowedAt(type, CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION - 1)).toBe(false);
+      expect(isCommandAllowedAt(type, null)).toBe(false);
+      expect(isCommandAllowedAt(type, CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION)).toBe(true);
+    },
+  );
+
+  it("supportsClaudeDesktopImport : refuse sans version négociée ou en v28", () => {
+    expect(supportsClaudeDesktopImport(null)).toBe(false);
+    expect(supportsClaudeDesktopImport(28)).toBe(false);
+    expect(supportsClaudeDesktopImport(29)).toBe(true);
+  });
+
+  it("isClaudeDesktopImportAvailable : ordinateur relié ET v29", () => {
+    expect(
+      isClaudeDesktopImportAvailable({ status: "connected", negotiatedProtocolVersion: 29 }),
+    ).toBe(true);
+    expect(
+      isClaudeDesktopImportAvailable({ status: "connected", negotiatedProtocolVersion: 28 }),
+    ).toBe(false);
+    expect(
+      isClaudeDesktopImportAvailable({ status: "disconnected", negotiatedProtocolVersion: 29 }),
     ).toBe(false);
   });
 });

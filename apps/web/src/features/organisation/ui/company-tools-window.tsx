@@ -8,7 +8,7 @@ import { composeConnectorSearch } from "./compose-connector-search";
 import { toolsToCheck } from "./tool-link-state";
 import { shouldCheckTools, toolsCheckKey } from "./tools-check";
 import type { ClaudeConnectorsAccess } from "./claude-connectors-access";
-import type { ClaudeImportAccess } from "./claude-import-access";
+import type { ClaudeDesktopImportAccess, ClaudeImportAccess } from "./claude-import-access";
 import { CompanyToolsEditor, type AddTool, type RemoveTool } from "./company-tools-editor";
 import { useCompanyTools } from "./use-company-tools";
 import { useOrganisation } from "./organisation-provider";
@@ -32,12 +32,15 @@ export function CompanyToolsWindow({
   linking,
   claudeImport,
   claudeConnectors,
+  claudeDesktopImport,
 }: {
   linking?: ToolLinking;
-  /** « Importer mes plugins depuis Claude » (#148), fourni par la composition. */
+  /** « Importer depuis Claude » (#148), fourni par la composition. */
   claudeImport?: ClaudeImportAccess;
   /** Connecteurs de Claude Code (#290), fournis par la composition. */
   claudeConnectors?: ClaudeConnectorsAccess;
+  /** Connecteurs de Claude Desktop importables (#359), fournis par la composition. */
+  claudeDesktopImport?: ClaudeDesktopImportAccess;
 }) {
   const { state, api, setTools, retry } = useCompanyTools();
   const { reload } = useOrganisation();
@@ -121,6 +124,7 @@ export function CompanyToolsWindow({
       onRemove={onRemove}
       confirmRemoval
       claudeImport={claudeImport}
+      claudeDesktopImport={claudeDesktopImport}
     />
   );
 }
