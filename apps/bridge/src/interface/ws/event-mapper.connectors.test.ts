@@ -45,3 +45,26 @@ describe("toBridgeEvent — connecteurs Claude Code (#290)", () => {
     });
   });
 });
+
+describe("toBridgeEvent — autoAllowed (#297)", () => {
+  it("ConnectorsListed : autoAllowed est relayé tel quel", () => {
+    const event = toBridgeEvent({
+      kind: "ConnectorsListed",
+      listing: {
+        state: "ok",
+        truncated: false,
+        connectors: [
+          {
+            name: "figma",
+            status: "connected",
+            scope: "user",
+            removable: true,
+            transport: "stdio",
+            autoAllowed: true,
+          },
+        ],
+      },
+    });
+    expect(event).toMatchObject({ connectors: [{ name: "figma", autoAllowed: true }] });
+  });
+});

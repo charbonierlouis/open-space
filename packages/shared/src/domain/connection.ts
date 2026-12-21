@@ -204,8 +204,14 @@
  *    `MIN_PROTOCOL_VERSION` monte à 27 (rupture assumée, décision #290) ; un site ou un bridge plus
  *    ancien voit l'invitation existante à mettre à jour (`protocol_mismatch`, session de maintenance
  *    pour `bridge.update`). Le site (Vercel) et l'app de bureau sont publiés ensemble.
+ *  - v28 (#297, #292 étape 2) : autorisation automatique d'un connecteur. Commande `connector.trust`
+ *    `{ name, trusted }` (l'activation exige un accord LOCAL, la désactivation aucun), réponses
+ *    `connector.trusted` / `connector.trust_failed` (`ClaudeConnectorTrustFailureReason`), champ
+ *    `autoAllowed` de `ClaudeConnector` dans `connectors.listed`. Ajout pur, négocié
+ *    (`CONNECTOR_TRUST_PROTOCOL_VERSION`) : un site v27 ne reçoit pas `autoAllowed` et ne peut pas
+ *    envoyer la commande ; `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -338,6 +344,13 @@ export const CLAUDE_LOGIN_PROTOCOL_VERSION = 25;
  * acceptée l'atteint ; la vérification reste en défense en profondeur.
  */
 export const CLAUDE_CONNECTORS_PROTOCOL_VERSION = 27;
+
+/**
+ * Version du protocole qui introduit l'autorisation automatique d'un connecteur (#297) :
+ * `connector.trust` n'est acceptée, et `autoAllowed` n'est émis dans `connectors.listed`, que si la
+ * version négociée l'atteint (sinon `error` / champ retiré).
+ */
+export const CONNECTOR_TRUST_PROTOCOL_VERSION = 28;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

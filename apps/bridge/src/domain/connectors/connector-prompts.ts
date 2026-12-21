@@ -158,3 +158,46 @@ export function describeRemoveConnector(input: RemoveConnectorPromptInput): Link
     ),
   };
 }
+
+export interface TrustConnectorPromptInput {
+  origin: string;
+  /** Nom du connecteur dans la configuration de Claude Code : texte non fiable, neutralisé. */
+  name: string;
+  /** Source (portée) du connecteur : `user` (configuration Claude Code) ou `claudeai` (compte claude.ai). */
+  source: "user" | "claudeai";
+  transport: "stdio" | "http" | "sse" | "claudeai";
+}
+
+/**
+ * Accord local d'une AUTORISATION AUTOMATIQUE (`connector.trust` avec `trusted: true`, #297) : cite le
+ * nom ET la source du connecteur, et dit que les agents agiront chez le service sans demander. Rien
+ * n'est saisi, la réponse par défaut est non. La désactivation, elle, n'affiche rien.
+ */
+export function describeTrustConnector(input: TrustConnectorPromptInput): LinkPrompt {
+  return {
+    title: cap(
+      `Demande d'autorisation automatique du connecteur « ${safe(input.name)} »`,
+      MAX_PROMPT_TITLE,
+    ),
+    lines: [
+      `  Origine : ${safe(input.origin)}`,
+      `  Connecteur : ${safe(input.name)} (${input.transport})`,
+      `  Source : ${input.source}`,
+    ].map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: [
+      cap(
+        "Tous les agents d'Open Space pourront utiliser TOUS les outils de ce connecteur sans demander, y compris pour écrire chez le service (modifier un fichier, fusionner une demande de changement…), dans toutes leurs tâches.",
+        MAX_PROMPT_WARNING,
+      ),
+      cap(
+        "L'autorisation ne vaut que pour ce connecteur tel qu'il est configuré maintenant ; vous pourrez la retirer à tout moment depuis Open Space.",
+        MAX_PROMPT_WARNING,
+      ),
+    ],
+    collects: "none",
+    question: cap(
+      "Autoriser ce connecteur automatiquement ? (oui/non, non par défaut) : ",
+      MAX_PROMPT_QUESTION,
+    ),
+  };
+}

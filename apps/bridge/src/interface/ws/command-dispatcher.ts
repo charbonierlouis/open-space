@@ -8,7 +8,11 @@ import type { AddConnector } from "../../application/add-connector";
 import type { ListConnectors } from "../../application/list-connectors";
 import type { LoginConnector } from "../../application/login-connector";
 import type { RemoveConnector } from "../../application/remove-connector";
-import { supportsClaudeConnectors } from "../../domain/connectors/protocol-support";
+import type { TrustConnector } from "../../application/trust-connector";
+import {
+  supportsClaudeConnectors,
+  supportsConnectorTrust,
+} from "../../domain/connectors/protocol-support";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -64,6 +68,7 @@ export interface CommandDispatcherDeps {
   addConnector: Pick<AddConnector, "execute">;
   loginConnector: Pick<LoginConnector, "execute">;
   removeConnector: Pick<RemoveConnector, "execute">;
+  trustConnector: Pick<TrustConnector, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
@@ -202,6 +207,7 @@ export class CommandDispatcher {
       case "addConnector":
       case "loginConnector":
       case "removeConnector":
+      case "trustConnector":
         this.dispatchConnectors(command, reply, context);
         return;
       case "checkModels":
@@ -321,7 +327,14 @@ export class CommandDispatcher {
   private dispatchConnectors(
     command: Extract<
       ParsedCommand,
-      { kind: "listConnectors" | "addConnector" | "loginConnector" | "removeConnector" }
+      {
+        kind:
+          | "listConnectors"
+          | "addConnector"
+          | "loginConnector"
+          | "removeConnector"
+          | "trustConnector";
+      }
     >,
     reply: (event: BridgeEvent) => void,
     context: ConnectionContext,
@@ -337,6 +350,14 @@ export class CommandDispatcher {
         message: "type de commande inconnu",
         ...(requestId === undefined ? {} : { requestId }),
       });
+      return;
+    }
+    if (
+      command.kind === "trustConnector" &&
+      !supportsConnectorTrust(context.protocolVersion ?? PROTOCOL_VERSION)
+    ) {
+      // v28 (#297) : un site v27 ne connaît pas `connector.trust`, même réponse qu'à une commande inconnue.
+      reply({ type: "error", message: "type de commande inconnu" });
       return;
     }
     switch (command.kind) {
@@ -360,6 +381,14 @@ export class CommandDispatcher {
           .then(reply)
           .catch(() =>
             reply({ type: "connector.login_failed", name: command.name, reason: "failed" }),
+          );
+        return;
+      case "trustConnector":
+        void this.deps.trustConnector
+          .execute({ name: command.name, trusted: command.trusted, origin: context.origin })
+          .then(reply)
+          .catch(() =>
+            reply({ type: "connector.trust_failed", name: command.name, reason: "failed" }),
           );
         return;
       case "removeConnector":

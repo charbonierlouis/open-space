@@ -1,5 +1,6 @@
 import {
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CONNECTOR_TRUST_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import {
   isCommandAllowedAt,
   isToolDiscoveryAvailable,
   supportsClaudeConnectors,
+  supportsConnectorTrust,
   supportsToolDiscovery,
 } from "./command-policy";
 
@@ -70,6 +72,20 @@ describe("isToolDiscoveryAvailable : bouton « Importer depuis mon Claude » (#1
       expect(isToolDiscoveryAvailable({ status, negotiatedProtocolVersion: 16 })).toBe(false);
     },
   );
+});
+
+describe("autorisation automatique d'un connecteur (#297)", () => {
+  it("connector.trust n'est envoyée qu'à partir de la v28", () => {
+    expect(isCommandAllowedAt("connector.trust", CONNECTOR_TRUST_PROTOCOL_VERSION - 1)).toBe(false);
+    expect(isCommandAllowedAt("connector.trust", null)).toBe(false);
+    expect(isCommandAllowedAt("connector.trust", CONNECTOR_TRUST_PROTOCOL_VERSION)).toBe(true);
+  });
+
+  it("supportsConnectorTrust : refuse sans version négociée ou en v27", () => {
+    expect(supportsConnectorTrust(null)).toBe(false);
+    expect(supportsConnectorTrust(27)).toBe(false);
+    expect(supportsConnectorTrust(28)).toBe(true);
+  });
 });
 
 describe("connecteurs Claude Code (#290)", () => {

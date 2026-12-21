@@ -84,6 +84,14 @@ y a accès. Depuis la fenêtre « Outils » du site :
 - **Retirer** (portée utilisateur seulement, après accord sur l'ordinateur) lance
   `claude mcp remove <nom> --scope user` : le connecteur disparaît aussi de Claude Code. Un connecteur
   claude.ai se retire sur claude.ai (Paramètres → Connecteurs).
+- **Autoriser automatiquement** (protocole v28, #297) : un connecteur autorisé automatiquement est
+  appelé par tous les agents sans demande de validation, **y compris pour écrire** chez le service
+  (modifier un fichier Figma, fusionner une PR). L'activer demande un accord sur l'ordinateur (qui cite
+  le nom et la source du connecteur) ; le désactiver n'en demande aucun et prend effet dès l'appel
+  suivant. Le réglage reste sur l'ordinateur (`connector-trust.json`, droits 0600), lié au connecteur
+  tel qu'il est configuré : un connecteur retiré, modifié ou de même nom d'une autre source ne le
+  conserve pas. Les connecteurs gérés par l'organisation ne peuvent pas l'être. Un site plus ancien
+  (v27) ne voit pas le réglage.
 
 Le binaire utilisé est celui du bridge (celui de l'app de bureau, sinon celui du SDK) : pas besoin de
 `claude` dans le `PATH`. Détail : `docs/architecture.md`, § « Connecteurs : Claude Code seule
@@ -127,7 +135,8 @@ agents de confiance.
   connecteur est demandé, sauf s'il est dans `allowedTools` ou annoté « lecture seule » par le serveur
   avec `auto_read_only`. Un serveur de portée projet, locale ou inconnue est refusé. Le bouton
   « Toujours autoriser » passe la capacité concernée en « Automatique » sur la fiche ; pour un
-  connecteur, il vaut **pour cette tâche** seulement (rien n'est enregistré sur l'agent). Il n'est
+  connecteur, il vaut **pour cette tâche** seulement (rien n'est enregistré sur l'agent) ; seule
+  l'« autorisation automatique » du connecteur (voir plus haut) vaut durablement. Il n'est
   jamais proposé pour le web, le CEO ni l'écriture d'un fichier auto-exécuté.
 - Outils de fonctionnement (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`) :
   jamais de demande.

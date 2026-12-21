@@ -5,6 +5,7 @@ import type { ConnectorsListing } from "../../domain/connectors/events";
 import { CommandDispatcher, type CommandDispatcherDeps } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
+  inertConnectorDeps,
   inertBrowserDeps,
   inertClaudeLoginDeps,
   inertClaudeSignInDeps,
@@ -69,6 +70,7 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
         });
       },
     },
+    trustConnector: inertConnectorDeps.trustConnector,
     ...over,
   });
   const dispatch = (command: object, protocolVersion = PROTOCOL_VERSION) =>
@@ -161,5 +163,52 @@ describe("CommandDispatcher — connecteurs Claude Code (#290)", () => {
     for (const reply of replies) {
       expect(reply).toMatchObject({ type: "error", message: "type de commande inconnu" });
     }
+  });
+});
+
+describe("CommandDispatcher — autorisation automatique (#297)", () => {
+  it("trustConnector : nom, choix et origine transmis ; réponse à l'émetteur seul", async () => {
+    const calls: unknown[] = [];
+    const { dispatch, replies } = setup({
+      trustConnector: {
+        execute: (request) => {
+          calls.push(request);
+          return Promise.resolve({
+            type: "connector.trusted" as const,
+            name: request.name,
+            trusted: request.trusted,
+          });
+        },
+      },
+    });
+    dispatch({ kind: "trustConnector", name: "figma", trusted: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([{ name: "figma", trusted: true, origin: "https://app.example" }]);
+    expect(replies).toEqual([{ type: "connector.trusted", name: "figma", trusted: true }]);
+  });
+
+  it("un site en v27 ne peut pas l'envoyer : error, le cas d'usage n'est jamais appelé", async () => {
+    const calls: unknown[] = [];
+    const { dispatch, replies } = setup({
+      trustConnector: {
+        execute: (request) => {
+          calls.push(request);
+          return Promise.resolve({ type: "connector.trusted" as const, name: "x", trusted: true });
+        },
+      },
+    });
+    dispatch({ kind: "trustConnector", name: "figma", trusted: true }, 27);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([]);
+    expect(replies).toEqual([{ type: "error", message: "type de commande inconnu" }]);
+  });
+
+  it("trustConnector qui rejette : trust_failed failed, jamais le message", async () => {
+    const { dispatch, replies } = setup({
+      trustConnector: { execute: () => Promise.reject(new Error("boom SECRET")) },
+    });
+    dispatch({ kind: "trustConnector", name: "figma", trusted: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(replies).toEqual([{ type: "connector.trust_failed", name: "figma", reason: "failed" }]);
   });
 });

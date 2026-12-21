@@ -153,3 +153,27 @@ describe("commandes supprimées par #290", () => {
     expect(JSON.stringify(result)).not.toContain("connectorLevels");
   });
 });
+
+describe("connector.trust (#297)", () => {
+  it("nom et booléen valides : commande trustConnector", () => {
+    expect(parse({ type: "connector.trust", name: "claude.ai Figma", trusted: true })).toEqual({
+      ok: true,
+      command: { kind: "trustConnector", name: "claude.ai Figma", trusted: true },
+    });
+    expect(parse({ type: "connector.trust", name: "figma", trusted: false })).toMatchObject({
+      ok: true,
+      command: { trusted: false },
+    });
+  });
+
+  it("nom non conforme ou trusted non booléen : refusé", () => {
+    for (const name of [undefined, "", " figma", "fi\u0000gma", "x".repeat(101), 3]) {
+      expect(parse({ type: "connector.trust", name, trusted: true })).toMatchObject({ ok: false });
+    }
+    for (const trusted of [undefined, "true", 1, null]) {
+      expect(parse({ type: "connector.trust", name: "figma", trusted })).toMatchObject({
+        ok: false,
+      });
+    }
+  });
+});

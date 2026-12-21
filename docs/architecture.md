@@ -451,7 +451,7 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
   `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v27, `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v28 (#297, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -5274,6 +5274,37 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
 - **D8** : aucune migration ; lignes `company_tools.kind = 'connector'`, `agents.connector_levels` et
   identifiants restés dans `tool_access` ignorés à la lecture (mappers), jamais réécrits ni envoyés
   au bridge ; le schéma Drizzle et la contrainte `company_tools_kind_check` sont inchangés.
+- **D9 autorisation automatique (#292, étapes 1 et 2, protocole v28)** : le fondateur peut faire
+  confiance durablement à un connecteur ; ses agents appellent alors tous ses outils, écriture
+  comprise, sans demande (réglage global, pas de droits par agent).
+  - **Où vit le réglage** : sur l'ordinateur, dans `connector-trust.json` (droits 0600, dossier de
+    données du bridge ; `FileConnectorTrustRegistry`, port `ConnectorTrustRegistry`), sur le modèle de
+    `approvals.json`. Seul le bridge l'écrit, après accord local : un site compromis ne peut pas
+    activer l'auto-autorisation. Sacrifié : le réglage ne suit pas d'un ordinateur à l'autre, comme
+    les connecteurs eux-mêmes (option « base web » écartée).
+  - **Clé** : (source, nom brut, empreinte de configuration — transport + adresse ou commande,
+    jamais un secret). Un connecteur réajouté avec une autre adresse, ou de même nom mais d'une autre
+    source, n'est pas reconnu. `connector.remove` efface l'entrée ; une liste `ok` complète et stable
+    purge les connecteurs absents (retrait hors d'Open Space). Portée `managed` : jamais autorisée.
+  - **Garde** : `ToolGuardOptions.trustedServers`, relu à chaque appel d'outil, évalué au même endroit
+    que `openServers` (après les refus : source non admise, serveur jamais vu, nom ambigu).
+    L'activation et la désactivation prennent effet à l'appel suivant, tâche en cours comprise.
+  - **Protocole v28 (#297)** : commande `connector.trust { name, trusted }` ; réponses
+    `connector.trusted { name, trusted }` / `connector.trust_failed { name, reason }`, `reason` =
+    `not_found` (absent de la dernière liste, ou modifié pendant l'accord), `consent_refused` (refus,
+    délai, aucun accord affichable), `not_allowed` (portée `managed`, ou sans empreinte exploitable),
+    `failed` (écriture du registre impossible) ; champ `autoAllowed` de `ClaudeConnector` dans
+    `connectors.listed`, rediffusée après chaque changement. Ajout pur : `MIN_PROTOCOL_VERSION` reste
+    27 ; un site v27 ne reçoit pas `autoAllowed` (`adaptForProtocol`) et sa commande est refusée
+    comme inconnue (`error`).
+  - **Cas d'usage `TrustConnector`** : activation = accord LOCAL dans la même file que l'ajout et le
+    retrait (`LocalConsent`), invite citant le nom, la source et l'origine, et disant que les agents
+    écriront chez le service sans demander ; le connecteur est relu après l'accord (modifié ⇒
+    `not_found`, rien d'écrit). Désactivation = aucun accord, idempotente. `ListConnectors` renseigne
+    `autoAllowed` (empreintes gardées en mémoire, jamais envoyées) et rediffuse la liste si une
+    empreinte change hors d'Open Space.
+  - **À venir (#298)** : interrupteur dans la fenêtre Outils et « Toujours autoriser ce connecteur »
+    dans la demande de permission.
 - **Web, Organisation** :
   - domaine : `claude-connector-draft.ts` (`createClaudeConnectorDraft`, mêmes règles que le
     bridge) ; outils de l'entreprise réduits à `plugin` | `browser` ; `Agent` sans `connectorLevels` ;

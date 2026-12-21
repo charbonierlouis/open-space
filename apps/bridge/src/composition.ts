@@ -47,6 +47,7 @@ import { AddConnector } from "./application/add-connector";
 import { ListConnectors } from "./application/list-connectors";
 import { LoginConnector } from "./application/login-connector";
 import { RemoveConnector } from "./application/remove-connector";
+import { TrustConnector } from "./application/trust-connector";
 import { SequentialConsent } from "./application/sequential-consent";
 import type { ClaudeConnectorCatalog } from "./application/ports/claude-connector-catalog";
 import type { ClaudeConnectorLogin } from "./application/ports/claude-connector-login";
@@ -409,6 +410,13 @@ export async function composeBridge(
     logger,
     trust: connectorAdapters.trust,
   });
+  // Autorisation automatique (#297) : activée après accord LOCAL (même file que l'ajout et le retrait).
+  const trustConnector = new TrustConnector({
+    list: listConnectors,
+    registry: connectorAdapters.trust,
+    consent: toolAdapters.consent,
+    logger,
+  });
   const loginConnector = new LoginConnector({
     list: listConnectors,
     login: connectorAdapters.login,
@@ -537,6 +545,7 @@ export async function composeBridge(
       addConnector,
       loginConnector,
       removeConnector,
+      trustConnector,
       readDeliverable,
       revealDeliverable,
       decideCeo,
@@ -577,6 +586,7 @@ export async function composeBridge(
       tools.abort();
       addConnector.abort();
       removeConnector.abort();
+      trustConnector.abort();
       return core.shutdown.execute();
     },
   });

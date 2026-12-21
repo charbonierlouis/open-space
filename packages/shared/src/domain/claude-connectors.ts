@@ -82,6 +82,12 @@ interface ClaudeConnectorBase {
    */
   name: string;
   status: ClaudeConnectorStatus;
+  /**
+   * Autorisation automatique (#297, v28) : `true` si l'utilisateur a accepté, sur l'ordinateur, que
+   * les agents appellent les outils de ce connecteur SANS demande (écriture comprise). Toujours
+   * `false` pour la portée `managed`. Absent d'une liste envoyée à un site en v27.
+   */
+  autoAllowed?: boolean;
 }
 
 /**
@@ -214,6 +220,33 @@ const CLAUDE_CONNECTOR_REMOVE_FAILURE_REASON_RECORD: Record<
 export const CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS = Object.keys(
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASON_RECORD,
 ) as readonly ClaudeConnectorRemoveFailureReason[];
+
+/**
+ * Raison d'échec de `connector.trust` (`connector.trust_failed`), jamais un texte :
+ *  - `not_found` : nom absent de la dernière liste du bridge (ou liste indisponible), ou connecteur
+ *    modifié pendant l'accord ;
+ *  - `consent_refused` : l'accord sur l'ordinateur est refusé, a expiré ou ne peut pas s'afficher
+ *    (aucun terminal interactif) ; rien n'est changé ;
+ *  - `not_allowed` : portée `managed` (posée par l'administrateur), ou connecteur sans empreinte de
+ *    configuration exploitable ;
+ *  - `failed` : l'autorisation n'a pas pu être enregistrée sur l'ordinateur ; rien n'est changé.
+ * La désactivation n'échoue que par `not_found` ou `failed`.
+ */
+export type ClaudeConnectorTrustFailureReason =
+  "not_found" | "consent_refused" | "not_allowed" | "failed";
+
+const CLAUDE_CONNECTOR_TRUST_FAILURE_REASON_RECORD: Record<
+  ClaudeConnectorTrustFailureReason,
+  true
+> = {
+  not_found: true,
+  consent_refused: true,
+  not_allowed: true,
+  failed: true,
+};
+export const CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS = Object.keys(
+  CLAUDE_CONNECTOR_TRUST_FAILURE_REASON_RECORD,
+) as readonly ClaudeConnectorTrustFailureReason[];
 
 /** Nombre maximal de connecteurs dans `connectors.listed` ; au-delà : `truncated: true`. */
 export const MAX_CLAUDE_CONNECTORS = 100;
