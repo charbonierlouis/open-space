@@ -715,11 +715,13 @@ export class OrganisationSession {
       const { error } = hired;
       // Relu quand l'API en sait plus que nous : « indisponible » (l'agent a pu être recruté),
       // `office_full` (décidé ici sur un état périmé, ou par l'API), ou `unknown_reference`
-      // (bureau supprimé côté serveur) : état périmé.
+      // (bureau supprimé côté serveur) ou `profile_already_hired` (embauché depuis un autre onglet) : état périmé.
       const stale =
         error.kind === "unavailable" ||
         (error.kind === "rejected" &&
-          (error.code === "unknown_reference" || error.code === "office_full"));
+          (error.code === "unknown_reference" ||
+            error.code === "office_full" ||
+            error.code === "profile_already_hired"));
       if (stale && this.getState().status === "ready") await this.reconcile();
       return hired;
     }

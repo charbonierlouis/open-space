@@ -1,3 +1,4 @@
+import type { Agent } from "../domain/agent";
 import { forbiddenCapabilities } from "../domain/tool-policy";
 import {
   profileCapabilities,
@@ -29,6 +30,10 @@ export interface ShopCard {
   readonly permissions: PermissionSections;
   /** Mise en garde honnête (#12) sur les commandes, courte ; `null` si le profil n'en lance pas. */
   readonly commandsNote: string | null;
+  /** Ce profil a déjà un agent dans l'entreprise : badge « Déjà embauché », embauche désactivée. */
+  readonly hired: boolean;
+  /** Raison annoncée (reliée au bouton par `aria-describedby`) ; `null` si embauchable. */
+  readonly hiredReason: string | null;
 }
 
 /** Une capacité telle qu'affichée : le domaine donne la famille, l'interface le libellé. */
@@ -135,8 +140,17 @@ export const PERMISSION_LEGEND = "= l'agent vous demande la permission à chaque
 export const SAFETY_FOOTNOTE =
   "Tout outil autre que la lecture demande votre accord, à chaque usage ; ce qui n'est pas prévu est refusé d'office. Un agent embauché avant les permissions n'est pas restreint (signalé dans « Mon équipe »). Une commande approuvée s'exécute avec vos droits (bac à sable prévu : #33).";
 
-export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
+/** Profils (catalogue ou personnalisés) qui ont déjà un agent, où qu'il soit installé (#299, #300). */
+export function hiredProfileIds(agents: readonly Pick<Agent, "profileId">[]): ReadonlySet<string> {
+  return new Set(agents.flatMap((agent) => (agent.profileId === null ? [] : [agent.profileId])));
+}
+
+export function shopCards(
+  profiles: readonly RecruitmentProfile[],
+  hiredIds: ReadonlySet<string> = new Set(),
+): ShopCard[] {
   return profiles.map((profile) => {
+    const hired = hiredIds.has(profile.id);
     const editsFiles = profileCapabilities(profile).some(
       (capability) => capability.kind === "edit",
     );
@@ -160,6 +174,10 @@ export function shopCards(profiles: readonly RecruitmentProfile[]): ShopCard[] {
       permissions: permissionSections(capabilities, profile.pronoun),
       commandsNote: capabilities.some((capability) => capability.kind === "commands")
         ? COMMANDS_NOTE
+        : null,
+      hired,
+      hiredReason: hired
+        ? `${profile.draft.name} est déjà dans votre équipe : un profil ne s'embauche qu'une fois.`
         : null,
     };
   });

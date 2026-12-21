@@ -545,6 +545,21 @@ describe("OrganisationSession — recrutement", () => {
     expect(hired(session, "a")).toEqual(["Ada", "B", "C"]);
   });
 
+  it("profile_already_hired renvoyé par l'API (autre onglet) : refus affiché et liste relue", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    // Le profil a été embauché depuis un autre onglet : seul le serveur le sait.
+    api.agents.push(agentFixture({ id: "2", officeId: "a", name: "B", profileId: profile.id }));
+    api.hireFailure = {
+      kind: "rejected",
+      code: "profile_already_hired",
+      message: "Ce profil est déjà embauché dans votre entreprise.",
+    };
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result).toMatchObject({ ok: false, error: { code: "profile_already_hired" } });
+    expect(hired(session, "a")).toEqual(["Ada", "B"]);
+  });
+
   it("renvoie un refus 4xx sans toucher à l'état", async () => {
     const { api, session } = setup(roomy);
     await session.load();
