@@ -27,6 +27,9 @@ export interface SchemaStep {
   readonly branches: readonly SchemaBranch[];
 }
 
+/** Une étape en cours de saisie n'a pas encore de titre : le schéma l'écrit quand même. */
+const titled = (title: string | undefined): string => title?.trim() || "Étape sans titre";
+
 const successors = (step: WorkflowStep): Continuation[] =>
   step.type === "work" ? [step.next] : [step.onOk, step.onKo];
 
@@ -61,7 +64,7 @@ function loopEdges(workflow: Pick<Workflow, "steps" | "startStepId">): Set<strin
 export function workflowSchema(workflow: Pick<Workflow, "steps" | "startStepId">): SchemaStep[] {
   const numbers = stepNumbers(workflow.steps);
   const loops = loopEdges(workflow);
-  const titleOf = (id: string) => workflow.steps.find((step) => step.id === id)?.title ?? id;
+  const titleOf = (id: string) => titled(workflow.steps.find((step) => step.id === id)?.title);
   const branch = (
     label: SchemaBranch["label"],
     continuation: Continuation,
@@ -81,7 +84,7 @@ export function workflowSchema(workflow: Pick<Workflow, "steps" | "startStepId">
   return workflow.steps.map((step) => ({
     id: step.id,
     position: numbers[step.id] ?? 0,
-    title: step.title,
+    title: titled(step.title),
     type: step.type,
     start: step.id === workflow.startStepId,
     branches:

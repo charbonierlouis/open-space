@@ -4,6 +4,7 @@ import {
   officeFixture,
   workflowFixture,
 } from "../../../testing/organisation-fixtures";
+import { workflowSchema } from "./workflow-schema-view";
 import { findDefaultWorkflow } from "../domain/default-workflows";
 import {
   DEFAULT_MAX_LOOPS,
@@ -23,6 +24,7 @@ import {
   agentOptions,
   agentProblem,
   duplicateEditor,
+  liveSchemaSource,
   continuationChoice,
   continuationFields,
   continuationOptions,
@@ -584,5 +586,31 @@ describe("locateError : champ que l'éditeur n'affiche pas", () => {
         field: null,
       });
     }
+  });
+});
+
+describe("schéma en direct pendant l'édition", () => {
+  it("part de la première étape et suit l'ordre de la liste", () => {
+    const form = addStep(addStep(emptyEditor(), "check"), "work");
+    const source = liveSchemaSource(form);
+    expect(source.startStepId).toBe(form.steps[0]!.id);
+    expect(source.steps).toEqual(form.steps);
+  });
+
+  it("donne un nom de repli tant que le nom n'est pas saisi", () => {
+    expect(liveSchemaSource(emptyEditor()).name).toBe("nouveau workflow");
+    expect(liveSchemaSource({ ...emptyEditor(), name: "  Relu  " }).name).toBe("Relu");
+  });
+
+  it("reflète aussitôt une étape déplacée ou une suite modifiée", () => {
+    const form = addStep(emptyEditor(), "work");
+    const second = form.steps[1]!;
+    expect(liveSchemaSource(moveStep(form, 1, "up")).startStepId).toBe(second.id);
+    const linked = setContinuation(form, 0, "next", second.id);
+    expect(workflowSchema(liveSchemaSource(linked))[0]!.branches[0]!.target).toEqual({
+      kind: "step",
+      position: 2,
+      title: "Étape sans titre",
+    });
   });
 });

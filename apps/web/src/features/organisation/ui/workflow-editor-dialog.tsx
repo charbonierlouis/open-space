@@ -27,6 +27,7 @@ import {
   continuationOptions,
   editorFromWorkflow,
   emptyEditor,
+  liveSchemaSource,
   moveStep,
   removeStep,
   setContinuation,
@@ -40,6 +41,7 @@ import {
   type AgentOption,
 } from "./workflow-editor-view";
 import type { AgentCheck } from "../domain/workflow";
+import { WorkflowSchema } from "./workflow-schema";
 
 const field =
   "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
@@ -189,6 +191,10 @@ export function WorkflowEditorDialog({
               {AGENT_OFFICE_HINT}
             </p>
             <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
+            <div className="flex flex-col gap-1.5">
+              <h4 className="text-sm font-bold">Aperçu de l&apos;enchaînement</h4>
+              <WorkflowSchema workflow={liveSchemaSource(form)} />
+            </div>
             <ol className="flex flex-col gap-3">
               {form.steps.map((step, index) => {
                 const sid = `${uid}-${step.id}`;
