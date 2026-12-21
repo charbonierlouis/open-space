@@ -6,6 +6,7 @@ import {
   ensureOfficeMayClose,
   ensureNoTaskEngaged,
   ensureOfficeCanClose,
+  ensureProfileNotHired,
   ensureSeatAvailable,
   ensureSeatsCoverHeadcount,
   freeSeats,
@@ -131,5 +132,27 @@ describe("ensureAgentMayBeDismissed : renvoyer un agent", () => {
       ok: false,
       error: { code: "ceo_locked" },
     });
+  });
+});
+
+describe("ensureProfileNotHired (#299)", () => {
+  const colleagues = [
+    agentFixture({ id: "a1", profileId: "designer" }),
+    agentFixture({ id: "a2", profileId: null }),
+  ];
+
+  it("refuse un profil déjà embauché dans l'entreprise (409 profile_already_hired)", () => {
+    expect(ensureProfileNotHired("designer", colleagues)).toMatchObject({
+      ok: false,
+      error: { code: "profile_already_hired", message: expect.stringContaining("déjà") },
+    });
+  });
+
+  it("accepte un autre profil", () => {
+    expect(ensureProfileNotHired("reviewer", colleagues).ok).toBe(true);
+  });
+
+  it("ne limite pas les agents sans profil (agent personnalisé, agent d'avant)", () => {
+    expect(ensureProfileNotHired(null, colleagues).ok).toBe(true);
   });
 });

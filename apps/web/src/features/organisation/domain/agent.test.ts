@@ -593,3 +593,17 @@ describe("setAgentPermissions (droits d'un agent restreint)", () => {
     ).toMatchObject({ ok: false, error: { code: "invalid", field: "levels" } });
   });
 });
+
+describe("hireAgent : profil d'origine (#299)", () => {
+  it("garde la trace du profil dont vient l'agent", () => {
+    const result = hireAgent({ id: "a", now: 1 }, { ...draft, profileId: "designer" }, null);
+    expect(result).toMatchObject({ ok: true, value: { profileId: "designer" } });
+  });
+
+  it("un agent sans profil (personnalisé, de départ) a profileId null", () => {
+    expect(hireAgent({ id: "a", now: 1 }, draft, null)).toMatchObject({
+      ok: true,
+      value: { profileId: null },
+    });
+  });
+});

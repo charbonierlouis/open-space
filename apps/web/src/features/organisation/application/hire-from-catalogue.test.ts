@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { modelChoiceToModel } from "../domain/model-choice";
-import { RECRUITMENT_CATALOGUE, hireDraftOf } from "../domain/recruitment-catalogue";
+import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 
 const profile = RECRUITMENT_CATALOGUE[0]!;
@@ -65,6 +65,18 @@ describe("HireFromCatalogue", () => {
     const result = await hire.execute({ profileId: profile.id, office, agents: stale });
     expect(api.hired[0]?.name).toBe(profile.draft.name);
     expect(result.ok && result.value.name).toBe(`${profile.draft.name} (3)`);
+  });
+
+  it("refuse un profil déjà embauché dans l'entreprise sans appeler l'API (#299)", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "x", officeId: "autre-bureau", profileId: profile.id }),
+    ]);
+    const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "profile_already_hired" },
+    });
+    expect(api.hired).toEqual([]);
   });
 
   it("refuse un profil inconnu sans appeler l'API", async () => {

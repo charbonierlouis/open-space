@@ -36,6 +36,7 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
 export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   id: "agent-1",
   kind: "hired",
+  profileId: null,
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
