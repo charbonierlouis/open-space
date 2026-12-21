@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { PROTOCOL_VERSION, type BridgeEvent } from "@open-space/shared/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,7 +34,9 @@ import { createTestBridgeServer } from "./testing/test-bridge-server";
 
 const ORIGIN = "http://localhost:3000";
 const TOKEN = "test-token";
-const FIXTURES = new URL("../../infrastructure/claude-config/fixtures/", import.meta.url).pathname;
+const FIXTURES = fileURLToPath(
+  new URL("../../infrastructure/claude-config/fixtures/", import.meta.url),
+);
 
 let root: string;
 let home: string;

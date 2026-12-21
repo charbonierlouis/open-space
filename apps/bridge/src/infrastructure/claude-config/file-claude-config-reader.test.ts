@@ -12,13 +12,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeLogger } from "../../testing/fake-logger";
 import { NodeWorkspaceFileSystem } from "../fs/node-workspace-file-system";
 import { locateClaudeConfig } from "./claude-config-locations";
 import { FileClaudeConfigReader } from "./file-claude-config-reader";
 
-const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
+const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const LIMITS = { maxBytes: 1024 * 1024 };
 
 let home: string;
