@@ -1,5 +1,6 @@
 import type {
   ClaudeConfigReader,
+  DesktopConfigReading,
   ConfigReading,
   ReadLimits,
 } from "../application/ports/claude-config-reader";
@@ -12,6 +13,7 @@ import type { PluginInstall } from "../domain/tools/discovery/server-declaration
  */
 export class FakeClaudeConfigReader implements ClaudeConfigReader {
   plugins: ConfigReading<PluginInstall[]> = { state: "absent" };
+  desktop: DesktopConfigReading = { state: "absent" };
   /** Lectures effectuées, dans l'ordre. */
   readonly calls: string[] = [];
   /** Bornes reçues à chaque lecture. */
@@ -38,6 +40,13 @@ export class FakeClaudeConfigReader implements ClaudeConfigReader {
     if (this.gate) await this.gate;
     if (this.failWith !== undefined) throw this.failWith;
     return this.plugins;
+  }
+  async readDesktopConfig(limits: ReadLimits): Promise<DesktopConfigReading> {
+    this.calls.push("desktop");
+    this.limits.push(limits);
+    if (this.gate) await this.gate;
+    if (this.failWith !== undefined) throw this.failWith;
+    return this.desktop;
   }
 }
 

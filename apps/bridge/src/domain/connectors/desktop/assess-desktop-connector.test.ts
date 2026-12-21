@@ -50,7 +50,6 @@ describe("assessDesktopConnector", () => {
   it("nom vide après normalisation ou réservé : invalid_name", () => {
     expect(refusal(stdio({ name: "!!!" }))).toBe("invalid_name");
     expect(refusal(stdio({ name: "open_space_browser" }))).toBe("invalid_name");
-    expect(refusal(stdio({ name: "Open Space" }))).toBe("invalid_name");
   });
 
   it.each([

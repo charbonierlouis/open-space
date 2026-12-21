@@ -1,10 +1,12 @@
 import type {
   ClaudeConfigReader,
   ConfigReading,
+  DesktopConfigReading,
   ReadLimits,
 } from "../../application/ports/claude-config-reader";
 import type { Logger } from "../../application/ports/logger";
 import type { WorkspaceFileSystem } from "../../application/ports/workspace-file-system";
+import { parseDesktopConfig } from "../../domain/connectors/desktop/parse-desktop-config";
 import type { PluginInstall } from "../../domain/tools/discovery/server-declaration";
 import type { ClaudeConfigLocations } from "./claude-config-locations";
 import { parseInstalledPlugins } from "./parse-installed-plugins";
@@ -28,6 +30,19 @@ export class FileClaudeConfigReader implements ClaudeConfigReader {
   readInstalledPlugins(limits: ReadLimits): Promise<ConfigReading<PluginInstall[]>> {
     return Promise.resolve(
       this.read(this.options.locations.installedPlugins, limits, parseInstalledPlugins),
+    );
+  }
+
+  readDesktopConfig(limits: ReadLimits): Promise<DesktopConfigReading> {
+    const file = this.options.locations.desktopConfig;
+    if (file === undefined) return Promise.resolve({ state: "unsupported" });
+    return Promise.resolve(
+      this.read(file, limits, (data) => {
+        const parsed = parseDesktopConfig(data);
+        return parsed.ok
+          ? { declarations: parsed.declarations, truncated: parsed.truncated }
+          : undefined;
+      }),
     );
   }
 
