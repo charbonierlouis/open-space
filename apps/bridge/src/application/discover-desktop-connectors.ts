@@ -26,8 +26,7 @@ export type DesktopDiscovery =
   | { state: "ok"; entries: DesktopDiscoveryEntry[]; truncated: boolean }
   | { state: Exclude<DiscoverySourceState, "ok"> | "unsupported" };
 
-export type DesktopEntryRefusal =
-  "unknown_entry" | "changed" | "not_importable" | "duplicate_name" | "already_exists";
+export type DesktopEntryRefusal = "unknown_entry" | "changed" | "not_importable" | "already_exists";
 
 /** Entrée relue et revérifiée : la déclaration COMPLÈTE (secrets compris) ne sort jamais du bridge. */
 export type ResolvedDesktopEntry =
@@ -113,10 +112,8 @@ export class DiscoverDesktopConnectors {
     if (assessment.reason === "already_in_claude_code") {
       return { ok: false, reason: "already_exists" };
     }
-    return {
-      ok: false,
-      reason: assessment.reason === "duplicate_name" ? "duplicate_name" : "not_importable",
-    };
+    // Un doublon de nom (`duplicate_name`) est un refus de la découverte : à l'import, non importable.
+    return { ok: false, reason: "not_importable" };
   }
 
   /** Noms connus de Claude Code (toutes portées) ; liste indisponible : aucun nom connu. */

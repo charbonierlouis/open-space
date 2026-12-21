@@ -23,6 +23,8 @@ export interface DesktopConnectorSummary {
 }
 
 const MAX_DISPLAY_LENGTH = 80;
+/** Plafond du nombre de secrets affiché. */
+const MAX_SECRET_COUNT = 99;
 const CONTROL_OR_BIDI = new RegExp(
   `[${TOOL_CONTROL_CHARACTERS.source.slice(1, -1)}\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]`,
   "g",
@@ -49,7 +51,10 @@ export function summarizeDesktopConnector(
     transport: declaration.transport,
     program,
     address: assessment.importable ? (assessment.url ?? null) : null,
-    secretCount: Object.keys(declaration.env).length + Object.keys(declaration.headers).length,
+    secretCount: Math.min(
+      MAX_SECRET_COUNT,
+      Object.keys(declaration.env).length + Object.keys(declaration.headers).length,
+    ),
     importable: assessment.importable,
     reason: assessment.importable ? null : assessment.reason,
   };
