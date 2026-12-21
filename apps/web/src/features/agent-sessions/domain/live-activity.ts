@@ -21,6 +21,25 @@ function without(board: LiveBoard, agentId: Id): LiveBoard {
   return Object.fromEntries(Object.entries(board).filter(([id]) => id !== agentId));
 }
 
+/** Durée d'affichage de la pastille « Terminé » (#230), depuis l'instant où le statut est reçu. */
+export const DONE_BUBBLE_MS = 30_000;
+
+/**
+ * Instant (ms) où la pastille « Terminé » de cette entrée s'éteint ; `null` pour toute autre activité.
+ * « Erreur » n'expire jamais : elle demande une action et reste jusqu'à la prochaine activité.
+ */
+export function doneBubbleExpiry(live: LiveActivity): number | null {
+  return live.activity === "done" ? live.since + DONE_BUBBLE_MS : null;
+}
+
+/** Prochain instant (ms) où une pastille « Terminé » encore affichée s'éteint ; `null` sans pastille. */
+export function nextDoneExpiry(board: LiveBoard, now: number): number | null {
+  const upcoming = Object.values(board)
+    .map(doneBubbleExpiry)
+    .filter((at): at is number => at !== null && at > now);
+  return upcoming.length === 0 ? null : Math.min(...upcoming);
+}
+
 /** Activités qui comptent comme « au travail » (barre du haut, #15). */
 const WORKING: ReadonlySet<AgentActivity> = new Set<AgentActivity>([
   "thinking",
