@@ -59,14 +59,15 @@ describe("liste d'import des plugins (#148, #290)", () => {
   it("une seule source : les plugins installés de Claude Code", () => {
     const view = build(report([ok(plugin("style"))]));
     expect(view.groups.map((g) => [g.source, g.label])).toEqual([
-      ["claude_code_plugins", "Claude Code · plugins installés"],
+      ["claude_code_plugins", "Plugins de Claude Code"],
     ]);
     expect(view.groups[0]!.entries.map((e) => e.name)).toEqual(["style"]);
   });
 
-  it("ne parle plus de connecteurs : ils viennent de Claude Code, pas d'un import", () => {
-    expect(IMPORT_TEXT.button).toBe("Importer mes plugins depuis Claude");
-    expect(IMPORT_TEXT.intro).not.toMatch(/connecteur/i);
+  it("libellés de la boîte : Claude Code et Claude Desktop", () => {
+    expect(IMPORT_TEXT.button).toBe("Importer depuis Claude");
+    expect(IMPORT_TEXT.title).toBe("Importer depuis Claude");
+    expect(IMPORT_TEXT.subtitle).toBe("Plugins de Claude Code et connecteurs de Claude Desktop");
     expect(IMPORT_TEXT.empty).toBe("Aucun plugin trouvé dans Claude Code");
   });
 
@@ -77,7 +78,7 @@ describe("liste d'import des plugins (#148, #290)", () => {
       name: "style",
       kindLabel: "Plugin",
       detail: "style@market · version 1.2.0",
-      origin: "Claude Code · plugins installés",
+      origin: "Plugins de Claude Code",
       checked: false,
       disabled: false,
       disabledReason: null,
@@ -149,7 +150,7 @@ describe("liste d'import des plugins (#148, #290)", () => {
     expect(view.groups).toEqual([
       {
         source: "claude_code_plugins",
-        label: "Claude Code · plugins installés",
+        label: "Plugins de Claude Code",
         states: [{ scope: null, text: "fichier introuvable", severity: "info" }],
         entries: [],
       },
@@ -166,12 +167,69 @@ describe("liste d'import des plugins (#148, #290)", () => {
   it("rappelle que les connecteurs claude.ai ne s'importent pas : ils sont dans Claude Code", () => {
     expect(build(report([])).claudeAiNotice).toBe(IMPORT_TEXT.connectorsNotice);
     expect(IMPORT_TEXT.connectorsNotice).toBe(
-      "Les connecteurs ne s'importent pas : ils sont lus directement dans Claude Code (section « Connecteurs »).",
+      "Les connecteurs déjà présents dans Claude Code ne s'importent pas : ils sont lus directement (section « Connecteurs »).",
     );
   });
 
   it("le nom d'un plugin est du texte non fiable, jamais interprété", () => {
     const view = entryOf(build(report([refused("<img src=x>", "invalid_entry")])), "e-<img src=x>");
     expect(view.name).toBe("<img src=x>");
+  });
+});
+
+describe("liste d'import avec le groupe Claude Desktop (#359)", () => {
+  const youtube = {
+    entryId: "yt",
+    sourceName: "YouTube",
+    secretCount: 2,
+    transport: "stdio",
+    program: "youtube-mcp",
+    importable: true,
+    name: "youtube",
+  } as const;
+  const desktop = { state: "ok", entries: [youtube], truncated: false } as const;
+
+  it("sans Claude Desktop : pas de groupe, comme avant", () => {
+    expect(build(report([ok(plugin("a"))])).desktop).toBeNull();
+  });
+
+  it("avec Claude Desktop : le groupe est construit et ses cases comptent dans la sélection", () => {
+    const view = buildImportList({
+      report: report([ok(plugin("a"))]),
+      existing: [],
+      selection: toggleEntry(EMPTY_IMPORT_SELECTION, "e-a"),
+      desktop,
+      desktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
+      connectorNames: [],
+    });
+    expect(view.desktop?.label).toBe("Connecteurs de Claude Desktop");
+    expect(view.selectedCount).toBe(2);
+    expect(view.canImport).toBe(true);
+  });
+
+  it("seul un connecteur coché suffit à importer ; les plugins restent listés", () => {
+    const view = buildImportList({
+      report: report([ok(plugin("a"))]),
+      existing: [],
+      selection: EMPTY_IMPORT_SELECTION,
+      desktop,
+      desktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
+      connectorNames: [],
+    });
+    expect(view.canImport).toBe(true);
+    expect(view.groups[0]!.entries).toHaveLength(1);
+  });
+
+  it("une source Claude Desktop absente n'empêche pas les plugins", () => {
+    const view = buildImportList({
+      report: report([ok(plugin("a"))]),
+      existing: [],
+      selection: toggleEntry(EMPTY_IMPORT_SELECTION, "e-a"),
+      desktop: { state: "absent" },
+    });
+    expect(view.desktop?.states).toEqual([
+      { text: "Claude Desktop introuvable sur cet ordinateur", severity: "info" },
+    ]);
+    expect(view.canImport).toBe(true);
   });
 });

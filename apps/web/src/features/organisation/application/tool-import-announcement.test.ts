@@ -59,3 +59,58 @@ describe("importAnnouncement : texte de la région vocale permanente (#148, #290
     ).toBe("Import terminé : 1 outil ajouté");
   });
 });
+
+describe("importAnnouncement : Claude Desktop (#359)", () => {
+  const found = {
+    state: "ok",
+    truncated: false,
+    entries: [
+      {
+        entryId: "yt",
+        sourceName: "YouTube",
+        secretCount: 0,
+        transport: "stdio",
+        importable: true,
+        name: "youtube",
+      },
+    ],
+  } as const;
+
+  it("recherche : les connecteurs sont nommés quand Claude Desktop est interrogé", () => {
+    expect(importAnnouncement({ phase: "loading", desktop: { state: "pending" } })).toBe(
+      "Recherche des plugins et des connecteurs sur votre ordinateur…",
+    );
+  });
+
+  it("liste prête : plugins puis connecteurs trouvés", () => {
+    const base = { phase: "ready", report: report(2), selection: EMPTY_IMPORT_SELECTION } as const;
+    expect(importAnnouncement({ ...base, desktop: found })).toBe(
+      "2 plugins trouvés, 1 connecteur de Claude Desktop trouvé",
+    );
+    expect(importAnnouncement({ ...base, desktop: { state: "absent" } })).toBe("2 plugins trouvés");
+    expect(
+      importAnnouncement({ ...base, desktop: { state: "ok", entries: [], truncated: false } }),
+    ).toBe("2 plugins trouvés");
+  });
+
+  it("attente de l'accord : le nom du connecteur et l'ordinateur", () => {
+    expect(
+      importAnnouncement({
+        phase: "importing",
+        report: report(1),
+        selection: EMPTY_IMPORT_SELECTION,
+        waiting: "youtube",
+      }),
+    ).toBe("Confirmez l'ajout de « youtube » sur votre ordinateur");
+  });
+
+  it("terminé : le résumé compte aussi les connecteurs", () => {
+    expect(
+      importAnnouncement({
+        phase: "done",
+        outcome: { added: [], failed: [] },
+        desktop: [{ entryId: "yt", name: "youtube", outcome: { ok: true, name: "youtube" } }],
+      }),
+    ).toBe("Import terminé : 1 connecteur ajouté");
+  });
+});
