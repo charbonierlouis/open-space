@@ -5259,6 +5259,7 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
 - **D5 retrait** : `connector.remove` → nom de portée `user` dans la dernière liste
   (`not_removable` sinon) → accord local (`describeRemoveConnector`, non par défaut) →
   `ClaudeMcpCli.remove` ; `not_found` de la CLI = retiré.
+- **Import depuis Claude Desktop (#355)** : voir la section « Import des connecteurs de Claude Desktop ».
 - **D6 connexion** : `connector.login` → nom de la dernière liste et `canLogInClaudeConnector` →
   `ClaudeConnectorLogin.start` : vrai terminal (`terminal-claude-connector-login.ts`, spike R3)
   exécutant `<binaire> mcp login <nom>`, binaire et nom passés par l'environnement (nom restreint à
@@ -5339,6 +5340,29 @@ trustSupported, bridge }`) ;
 - **Supprimés** (bridge) : OAuth (`infrastructure/oauth/*`, serveur de retour sur `127.0.0.1`),
   coffre (`CredentialStore`), sonde, import des connecteurs, niveaux par connecteur. Aucun nouvel
   écouteur : le bridge n'écoute que sur `127.0.0.1`.
+
+### Import des connecteurs de Claude Desktop (#355)
+
+Un serveur MCP déclaré dans Claude Desktop (et absent de Claude Code) est repris dans Claude Code.
+Étapes : #356 (lecture, domaine), #357 (cas d'usage, ci-dessous), #358 (branchement WebSocket, le
+protocole n'est pas modifié avant).
+
+- **Domaine pur** (`domain/connectors/desktop/`) : `parseDesktopConfig`, `assessDesktopConnector` /
+  `assessDesktopDeclarations` (deux entrées au même nom proposé : la seconde est `duplicate_name`, motif
+  de refus de la découverte), `windowsScriptLaunchOf`, `desktopConnectorFingerprint`,
+  `summarizeDesktopConnector` (sans secret, `secretCount` plafonné à 99).
+- **`DiscoverDesktopConnectors`** : lecture seule via `ClaudeConfigReader.readDesktopConfig`, croisement
+  avec `ListConnectors`, identifiants opaques (remplacés à chaque découverte), empreinte retenue par
+  entrée.
+- **`ImportDesktopConnector`** : relecture et empreinte (entrée modifiée : `changed`) ; programme résolu
+  par `ProgramResolver` (`resolve` pour un nom nu, `isExecutableFile` pour un chemin absolu et `%ComSpec%`),
+  un `.cmd` / `.bat` est lancé par `cmd /c` via `windowsScriptLaunchOf` ; accord local
+  `describeImportDesktopConnector` sans saisie (commande, arguments et avertissements communs avec
+  l'ajout par `stdioCommandDetails`, NOMS des variables et en-têtes seulement) ; `ClaudeMcpCli.add` par
+  l'entrée standard ; liste relue. File d'accords bornée par `MAX_PENDING_CONNECTOR_REQUESTS` (pleine :
+  `failed`), clé de partage (origine, entrée).
+- **Secrets** : aucune valeur (variables, en-têtes, arguments) ne sort dans un résultat ou un journal ;
+  les arguments ne sont montrés que dans l'accord, qui reste sur l'ordinateur.
 
 ### Se connecter à Claude depuis le site (#216, v25)
 

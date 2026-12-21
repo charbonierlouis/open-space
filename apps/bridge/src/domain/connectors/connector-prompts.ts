@@ -53,34 +53,54 @@ export interface AddConnectorPromptInput {
   resolvedProgram?: string;
 }
 
+export interface StdioCommandDetails {
+  /** Lignes « Arguments » (neutralisées, numérotées). */
+  argumentLines: string[];
+  /** Avertissements : exécution locale, `npx -y` sans version, évaluation en ligne, non ASCII. */
+  warnings: string[];
+}
+
+/**
+ * Arguments affichés et avertissements d'une commande locale : partagé par l'accord d'ajout et celui
+ * d'import. `program` est le programme réellement visé (pour un `.cmd`, le script cible).
+ */
+export function stdioCommandDetails(program: string, args: readonly string[]): StdioCommandDetails {
+  const warnings = ["Cette commande s'exécutera sur cet ordinateur avec vos droits."];
+  if (isUnpinnedNpx(program, args)) {
+    warnings.push(
+      "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
+    );
+  }
+  if (isInlineEvaluation(program, args)) {
+    warnings.push(
+      "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
+    );
+  }
+  if (args.some((arg) => NON_ASCII.test(arg))) {
+    warnings.push(
+      "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
+    );
+  }
+  return {
+    argumentLines:
+      args.length > 0
+        ? ["  Arguments :", ...args.map((arg, i) => `    ${i + 1}. ${safe(arg)}`)]
+        : ["  Arguments : (aucun)"],
+    warnings,
+  };
+}
+
 function describeDraft(input: AddConnectorPromptInput): { lines: string[]; warnings: string[] } {
   const { draft } = input;
   if (draft.transport === "stdio") {
-    const warnings = ["Cette commande s'exécutera sur cet ordinateur avec vos droits."];
-    if (isUnpinnedNpx(draft.program, draft.args)) {
-      warnings.push(
-        "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
-      );
-    }
-    if (isInlineEvaluation(draft.program, draft.args)) {
-      warnings.push(
-        "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
-      );
-    }
-    if (draft.args.some((arg) => NON_ASCII.test(arg))) {
-      warnings.push(
-        "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
-      );
-    }
+    const { argumentLines, warnings } = stdioCommandDetails(draft.program, draft.args);
     return {
       lines: [
         `  Programme : ${safe(draft.program)}`,
         ...(input.resolvedProgram === undefined
           ? []
           : [`  Chemin résolu : ${safe(input.resolvedProgram)}`]),
-        ...(draft.args.length > 0
-          ? ["  Arguments :", ...draft.args.map((arg, i) => `    ${i + 1}. ${safe(arg)}`)]
-          : ["  Arguments : (aucun)"]),
+        ...argumentLines,
       ],
       warnings,
     };
@@ -121,6 +141,80 @@ export function describeAddConnector(input: AddConnectorPromptInput): LinkPrompt
     collects: draft.transport === "stdio" ? "environment" : "access_key",
     question: cap(
       "Ajouter ce connecteur à Claude Code ? (oui/non, non par défaut) : ",
+      MAX_PROMPT_QUESTION,
+    ),
+  };
+}
+
+export interface ImportDesktopConnectorPromptInput {
+  /** Origine (déjà vérifiée) de la page qui demande l'import. */
+  origin: string;
+  /** Nom dans Claude Desktop et nom dans Claude Code : textes non fiables, neutralisés. */
+  originalName: string;
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  /** Programme à lancer (chemin résolu) ; avec `script`, c'est `cmd` et `script` la cible. */
+  program?: string;
+  script?: string;
+  /** Arguments du programme (ou du script cible) : montrés dans l'accord, qui reste sur l'ordinateur. */
+  args?: readonly string[];
+  /** Adresse nettoyée d'un serveur distant. */
+  address?: string;
+  /** NOMS des variables et des en-têtes repris : jamais leurs valeurs. */
+  environmentNames: readonly string[];
+  headerNames: readonly string[];
+}
+
+/**
+ * Accord local d'un IMPORT depuis Claude Desktop : rien n'est saisi (la configuration, secrets compris,
+ * est reprise du fichier de Claude Desktop), seuls les NOMS des variables et des en-têtes sont montrés.
+ */
+export function describeImportDesktopConnector(
+  input: ImportDesktopConnectorPromptInput,
+): LinkPrompt {
+  const names = (label: string, list: readonly string[]): string[] =>
+    list.length === 0 ? [] : [`  ${label} : ${list.map(safe).join(", ")}`];
+  const details =
+    input.transport === "stdio"
+      ? stdioCommandDetails(input.script ?? input.program ?? "", input.args ?? [])
+      : undefined;
+  const target =
+    details === undefined
+      ? [`  Adresse (${input.transport}) : ${safe(input.address ?? "")}`]
+      : [
+          `  Programme : ${safe(input.program ?? "")}`,
+          ...(input.script === undefined ? [] : [`  Script lancé : ${safe(input.script)}`]),
+          ...details.argumentLines,
+        ];
+  const warnings =
+    details === undefined
+      ? ["Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte."]
+      : [...details.warnings];
+  warnings.push(
+    "La configuration, secrets compris, est copiée depuis Claude Desktop vers celle de Claude Code.",
+  );
+  return {
+    title: cap(
+      `Demande d'import du connecteur « ${safe(input.name)} » depuis Claude Desktop`,
+      MAX_PROMPT_TITLE,
+    ),
+    lines: [
+      `  Origine : ${safe(input.origin)}`,
+      `  Connecteur : ${safe(input.name)} (nommé « ${safe(input.originalName)} » dans Claude Desktop)`,
+      "  Source : configuration de Claude Desktop",
+      "  Destination : configuration Claude Code de l'utilisateur (portée utilisateur)",
+      ...target,
+      ...names("Variables d'environnement (noms)", input.environmentNames),
+      ...names("En-têtes (noms)", input.headerNames),
+    ]
+      .slice(0, MAX_PROMPT_LINES)
+      .map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: warnings
+      .slice(0, MAX_PROMPT_WARNINGS)
+      .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
+    collects: "none",
+    question: cap(
+      "Importer ce connecteur dans Claude Code ? (oui/non, non par défaut) : ",
       MAX_PROMPT_QUESTION,
     ),
   };

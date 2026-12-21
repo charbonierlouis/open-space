@@ -6,6 +6,7 @@ import type { DesktopDeclaration, DesktopTransport } from "./parse-desktop-confi
 
 export type DesktopRefusal =
   | "already_in_claude_code"
+  | "duplicate_name"
   | "unsupported_transport"
   | "invalid_name"
   | "invalid_command"
