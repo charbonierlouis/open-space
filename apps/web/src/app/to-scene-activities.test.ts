@@ -4,6 +4,7 @@ import { agentBubbles } from "@/features/office-scene/domain/agent-bubble";
 import { poseKindFor } from "@/features/office-scene/domain/agent-pose";
 import { computeFloorPlan } from "@/features/office-scene/domain/floor-plan";
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
+import { DONE_BUBBLE_MS, nextDoneExpiry } from "@/features/agent-sessions/domain/live-activity";
 import {
   nextPermissionExpiry,
   sameSceneActivities,
@@ -190,5 +191,64 @@ describe("temps réel : l'activité reçue change la pose et la bulle de l'agent
     const scene = toSceneActivities(live);
     expect(poseKindFor(scene.a1?.activity)).toBe("rest");
     expect(agentBubbles(plan, scene)).toEqual([]);
+  });
+});
+
+describe("pastille « Terminé » : elle s'éteint 30 s après sa réception (#230)", () => {
+  const finish = (agentId: string, since: number): LiveBoard => ({
+    [agentId]: { agentId, taskId: "t", activity: "done", since },
+  });
+  it("fin de tâche reçue : l'agent est « done » (bulle Terminé), jusqu'à 29,999 s", () => {
+    const live = finish("a1", 1_000);
+    expect(toSceneActivities(live, [], 1_000)["a1"]?.activity).toBe("done");
+    expect(toSceneActivities(live, [], 1_000 + DONE_BUBBLE_MS - 1)["a1"]?.activity).toBe("done");
+  });
+
+  it("30 s après la fin : plus d'activité, l'agent est au repos (« Libre »)", () => {
+    expect(toSceneActivities(finish("a1", 1_000), [], 1_000 + DONE_BUBBLE_MS)).toEqual({});
+  });
+
+  it("une nouvelle tâche remplace la pastille tout de suite et elle ne revient pas à 30 s", () => {
+    const finished = finish("a1", 0);
+    const restarted = applyToBoard(
+      finished,
+      { type: "status", agentId: "a1", taskId: "t2", activity: "thinking" },
+      10_000,
+    );
+    expect(toSceneActivities(restarted, [], 10_000)["a1"]?.activity).toBe("thinking");
+    expect(toSceneActivities(restarted, [], DONE_BUBBLE_MS)["a1"]?.activity).toBe("thinking");
+  });
+
+  it("deux agents qui finissent à 10 s d'écart : chacun s'éteint à ses propres 30 s", () => {
+    const live: LiveBoard = { ...finish("a1", 0), ...finish("a2", 10_000) };
+    const at = (now: number) => Object.keys(toSceneActivities(live, [], now)).sort();
+    expect(at(DONE_BUBBLE_MS - 1)).toEqual(["a1", "a2"]);
+    expect(at(DONE_BUBBLE_MS)).toEqual(["a2"]);
+    expect(at(10_000 + DONE_BUBBLE_MS)).toEqual([]);
+  });
+
+  it("une erreur ne s'éteint jamais seule (10 min plus tard, elle est encore là)", () => {
+    const live: LiveBoard = { a1: { agentId: "a1", taskId: "t", activity: "error", since: 0 } };
+    expect(toSceneActivities(live, [], 10 * 60_000)["a1"]?.activity).toBe("error");
+    expect(nextDoneExpiry(live, 0)).toBeNull();
+  });
+
+  it("reproduit le bug : task_finished puis status « done » laisse l'entrée au tableau (journal intact)", () => {
+    let live: LiveBoard = { a1: { agentId: "a1", taskId: "t", activity: "editing", since: 0 } };
+    live = applyToBoard(
+      live,
+      { type: "task_finished", agentId: "a1", taskId: "t", outcome: "completed" },
+      5,
+    );
+    live = applyToBoard(live, { type: "status", agentId: "a1", taskId: "t", activity: "done" }, 5);
+    expect(live["a1"]?.activity).toBe("done");
+    expect(toSceneActivities(live, [], 5 + DONE_BUBBLE_MS)).toEqual({});
+  });
+
+  it("prochaine échéance : la plus proche des pastilles encore affichées, sinon aucune", () => {
+    const live: LiveBoard = { ...finish("a1", 0), ...finish("a2", 10_000) };
+    expect(nextDoneExpiry(live, 5_000)).toBe(DONE_BUBBLE_MS);
+    expect(nextDoneExpiry(live, DONE_BUBBLE_MS)).toBe(10_000 + DONE_BUBBLE_MS);
+    expect(nextDoneExpiry(live, 10_000 + DONE_BUBBLE_MS)).toBeNull();
   });
 });

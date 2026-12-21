@@ -1,5 +1,5 @@
 import type { AgentActivity } from "@open-space/shared/domain";
-import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
+import { doneBubbleExpiry, type LiveBoard } from "@/features/agent-sessions/domain/live-activity";
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
 import type { AgentLiveState } from "@/features/office-scene/domain/agent-bubble";
 
@@ -14,7 +14,8 @@ const SHOWS_DETAIL: ReadonlySet<AgentActivity> = new Set(["reading", "editing"])
  *
  * La main levée (« attend votre accord ») vient des demandes d'accord en attente et non expirées à
  * l'instant `now`, pas du seul statut : un statut resté « attend » après la réponse ou l'expiration compte
- * pour de la réflexion. Vit dans `src/app` : la composition est seule à connaître les deux contextes.
+ * pour de la réflexion. La pastille « Terminé » s'éteint 30 s après sa réception (#230) : l'agent
+ * retombe au repos ; le tableau, lui, n'est pas modifié. Vit dans `src/app` : la composition est seule à connaître les deux contextes.
  */
 export function toSceneActivities(
   board: LiveBoard,
@@ -25,19 +26,21 @@ export function toSceneActivities(
     permissions.filter((request) => request.expiresAt > now).map((request) => request.agentId),
   );
   const scene: Record<string, AgentLiveState> = Object.fromEntries(
-    Object.values(board).map((live): [string, AgentLiveState] => {
-      if (waiting.has(live.agentId)) return [live.agentId, { activity: "waiting_permission" }];
-      const activity = live.activity === "waiting_permission" ? "thinking" : live.activity;
-      return [
-        live.agentId,
-        {
-          activity,
-          ...(live.detail !== undefined && SHOWS_DETAIL.has(activity)
-            ? { detail: live.detail }
-            : {}),
-        },
-      ];
-    }),
+    Object.values(board)
+      .filter((live) => (doneBubbleExpiry(live) ?? Infinity) > now)
+      .map((live): [string, AgentLiveState] => {
+        if (waiting.has(live.agentId)) return [live.agentId, { activity: "waiting_permission" }];
+        const activity = live.activity === "waiting_permission" ? "thinking" : live.activity;
+        return [
+          live.agentId,
+          {
+            activity,
+            ...(live.detail !== undefined && SHOWS_DETAIL.has(activity)
+              ? { detail: live.detail }
+              : {}),
+          },
+        ];
+      }),
   );
   for (const agentId of waiting) scene[agentId] = { activity: "waiting_permission" };
   return scene;
