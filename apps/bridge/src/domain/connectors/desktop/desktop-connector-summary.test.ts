@@ -49,10 +49,25 @@ describe("summarizeDesktopConnector", () => {
     expect(s.secretCount).toBe(1);
   });
 
+  it("neutralise le nom d'origine et le programme (contrôle, bidi, longueur)", () => {
+    const d: DesktopDeclaration = {
+      ...youtube,
+      name: "a\u001b[31mb\u202Ec" + "x".repeat(200),
+      command: "C:\\bin\\p\u0007\u2066q.exe",
+    };
+    const s = summarizeDesktopConnector(d, assessDesktopConnector(d, []));
+    expect(s.originalName).not.toMatch(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/);
+    expect(s.originalName.length).toBeLessThanOrEqual(80);
+    expect(s.program).toBe("pq.exe");
+  });
+
   it("refus : motif rendu, importabilité fausse", () => {
     const s = summarizeDesktopConnector(youtube, assessDesktopConnector(youtube, ["youtube"]));
     expect(s.importable).toBe(false);
     expect(s.reason).toBe("already_in_claude_code");
+    expect(s.proposedName).toBe("youtube");
+    const bad = { ...youtube, name: "!!!" };
+    expect(summarizeDesktopConnector(bad, assessDesktopConnector(bad, [])).proposedName).toBeNull();
   });
 });
 

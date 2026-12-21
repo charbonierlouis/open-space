@@ -48,6 +48,11 @@ describe("parseDesktopConfig", () => {
     ]);
   });
 
+  it("http/sse avec url non textuelle : transport conservé (refusé à l'évaluation)", () => {
+    const result = parseDesktopConfig({ mcpServers: { a: { type: "http", url: 3 } } });
+    expect(result.ok && result.declarations[0]?.transport).toBe("http");
+  });
+
   it("`mcpServers` absent : liste vide", () => {
     expect(parseDesktopConfig({ theme: "dark" })).toEqual({
       ok: true,
