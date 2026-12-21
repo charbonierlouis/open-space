@@ -12,6 +12,7 @@ import {
   type Dirent,
 } from "node:fs";
 import path from "node:path";
+import { sameFileIdentity } from "./same-file-identity";
 import type { LinkTarget, ListedEntry } from "../../domain/workspace/project-listing";
 import type {
   FileReadResult,
@@ -109,7 +110,7 @@ export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
     try {
       const opened = fstatSync(fd);
       // Le descripteur ouvert doit être le fichier examiné (pas remplacé entre-temps).
-      if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) {
+      if (!opened.isFile() || !sameFileIdentity(opened, before)) {
         return { ok: false, reason: "unreadable" };
       }
       // `O_NOFOLLOW` ne protège que le dernier composant : un dossier parent remplacé par un lien
@@ -184,7 +185,7 @@ function descriptorMatchesPath(
     if (process.platform === "linux") return realpathSync(`/proc/self/fd/${fd}`) === target;
     if (realpathSync(target) !== target) return false;
     const now = statSync(target);
-    return now.ino === opened.ino && now.dev === opened.dev;
+    return sameFileIdentity(now, opened);
   } catch {
     return false;
   }

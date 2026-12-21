@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDiscoveryCore } from "../../application/discovery-core";
 import { FakeDiscoveryEntryIds } from "../../testing/fake-claude-config-reader";
@@ -13,7 +14,7 @@ import { FileClaudeConfigReader } from "./file-claude-config-reader";
 // système de fichiers, cas d'usage réel. Aucun chemin de l'ordinateur ne doit apparaître dans la
 // réponse sérialisée ni dans les journaux.
 
-const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
+const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
 let home: string;
 beforeEach(() => {

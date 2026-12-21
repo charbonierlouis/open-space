@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sameFileIdentity } from "../fs/same-file-identity";
 import { WORKSPACE_SKILLS_PLUGIN_NAME } from "@open-space/shared/domain";
 import type { LaunchSkill } from "../../application/ports/agent-session-launcher";
 import { errorMessage } from "../../domain/errors";
@@ -148,7 +149,7 @@ function readRegularFile(
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.ino !== linkStat.ino || stat.dev !== linkStat.dev) {
+    if (!stat.isFile() || !sameFileIdentity(stat, linkStat)) {
       throw new Error(`fichier substitué : ${file}`);
     }
     const real = fs.realpathSync(file);
