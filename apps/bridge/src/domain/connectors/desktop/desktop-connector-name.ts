@@ -8,6 +8,8 @@ import { MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN } from "@open-space/shared/domain";
 export function desktopConnectorNameOf(name: string): string {
   if (TOOL_ID_PATTERN.test(name) && name.length <= MAX_TOOL_ID_LENGTH) return name;
   return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[\s_]/g, "-")
     .replace(/[^a-z0-9-]/g, "")

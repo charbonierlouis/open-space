@@ -3,7 +3,7 @@ import {
   type DesktopAssessment,
   type DesktopRefusal,
 } from "./assess-desktop-connector";
-import { desktopConnectorNameOf } from "./desktop-connector-name";
+import { TOOL_CONTROL_CHARACTERS } from "@open-space/shared/domain";
 import type { DesktopDeclaration, DesktopTransport } from "./parse-desktop-config";
 
 /** Vue d'un serveur de Claude Desktop sans aucun secret : ni valeur, ni chemin complet, ni argument. */
@@ -22,20 +22,30 @@ export interface DesktopConnectorSummary {
   reason: DesktopRefusal | null;
 }
 
+const MAX_DISPLAY_LENGTH = 80;
+const CONTROL_OR_BIDI = new RegExp(
+  `[${TOOL_CONTROL_CHARACTERS.source.slice(1, -1)}\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]`,
+  "g",
+);
+
+/** Texte venu du fichier, rendu inoffensif à l'affichage : sans contrôle ni bidi, longueur bornée. */
+function neutralized(text: string): string {
+  return text.replace(CONTROL_OR_BIDI, "").slice(0, MAX_DISPLAY_LENGTH);
+}
+
 export function summarizeDesktopConnector(
   declaration: DesktopDeclaration,
   assessment: DesktopAssessment,
 ): DesktopConnectorSummary {
-  const proposed = desktopConnectorNameOf(declaration.name);
   const program =
     declaration.transport === "stdio" &&
     typeof declaration.command === "string" &&
     declaration.command.trim() !== ""
-      ? lastPathSegment(declaration.command.trim())
+      ? neutralized(lastPathSegment(declaration.command.trim()))
       : null;
   return {
-    originalName: declaration.name,
-    proposedName: proposed === "" ? null : proposed,
+    originalName: neutralized(declaration.name),
+    proposedName: assessment.proposedName,
     transport: declaration.transport,
     program,
     address: assessment.importable ? (assessment.url ?? null) : null,

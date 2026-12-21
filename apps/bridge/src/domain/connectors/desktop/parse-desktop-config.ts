@@ -41,8 +41,8 @@ function stringRecord(value: unknown): Record<string, string> {
 
 function transportOf(entry: Record<string, unknown>): DesktopTransport {
   const type = entry.type;
-  if (type === "http" || type === "sse")
-    return typeof entry.url === "string" ? type : "unsupported";
+  // Une url non textuelle garde le transport : l'évaluation la refuse en `invalid_url`.
+  if (type === "http" || type === "sse") return type;
   if (type === "stdio" || (type === undefined && entry.command !== undefined)) return "stdio";
   return "unsupported";
 }

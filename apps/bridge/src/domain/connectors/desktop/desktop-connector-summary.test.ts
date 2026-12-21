@@ -1,3 +1,4 @@
+import { TOOL_CONTROL_CHARACTERS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { assessDesktopConnector } from "./assess-desktop-connector";
 import { desktopConnectorFingerprint } from "./desktop-connector-fingerprint";
@@ -56,7 +57,8 @@ describe("summarizeDesktopConnector", () => {
       command: "C:\\bin\\p\u0007\u2066q.exe",
     };
     const s = summarizeDesktopConnector(d, assessDesktopConnector(d, []));
-    expect(s.originalName).not.toMatch(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/);
+    expect(TOOL_CONTROL_CHARACTERS.test(s.originalName)).toBe(false);
+    expect(s.originalName).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
     expect(s.originalName.length).toBeLessThanOrEqual(80);
     expect(s.program).toBe("pq.exe");
   });
