@@ -25,8 +25,10 @@ export function normalizeMcpServerName(name: string): string {
  */
 export function isReservedMcpServerName(name: string): boolean {
   const normalized = normalizeMcpServerName(name);
+  const lower = normalized.toLowerCase();
   return (
     isInternalMcpServerName(normalized) ||
-    normalized.toLowerCase().startsWith(`${INTERNAL_MCP_SERVER_PREFIX}_`)
+    lower === INTERNAL_MCP_SERVER_PREFIX ||
+    lower.startsWith(`${INTERNAL_MCP_SERVER_PREFIX}_`)
   );
 }

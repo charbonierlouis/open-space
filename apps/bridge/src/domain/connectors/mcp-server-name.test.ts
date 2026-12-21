@@ -25,6 +25,8 @@ describe("isReservedMcpServerName : préfixe réservé aux serveurs internes", (
     expect(isReservedMcpServerName("open_space_browser")).toBe(true);
     expect(isReservedMcpServerName("open space browser")).toBe(true);
     expect(isReservedMcpServerName("open.space")).toBe(true);
+    expect(isReservedMcpServerName("Open Space")).toBe(true);
+    expect(isReservedMcpServerName("OPEN_SPACE_Browser")).toBe(true);
   });
 
   it("accepte les autres noms, même proches", () => {
