@@ -3,6 +3,7 @@ import type { Result } from "../domain/result";
 import type {
   Routine,
   RoutineAssignee,
+  RoutineBlocked,
   RoutineLastResult,
   RoutineSkipReason,
   RoutineStatus,
@@ -23,6 +24,8 @@ export interface RoutineListing extends Routine {
   readonly approximateTime: string | null;
   readonly nextRuns: readonly number[];
   readonly lastResult: RoutineLastResult | null;
+  /** Workflow de l'exécution en cours en pause (#233) ; `null` sinon, ou serveur plus ancien. */
+  readonly blocked: RoutineBlocked | null;
   readonly runsPerWeek: number;
   readonly costly: boolean;
 }

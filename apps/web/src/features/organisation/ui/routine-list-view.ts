@@ -87,6 +87,12 @@ const RESULTS: Record<
     tone: "warning",
     skipped: true,
   },
+  skipped_previous_paused: {
+    text: "Ignorée car l'exécution précédente est bloquée (workflow en pause)",
+    short: "Ignorée · exécution bloquée",
+    tone: "warning",
+    skipped: true,
+  },
   skipped_assignee_unavailable: {
     text: "Ignorée car le destinataire n'est plus disponible",
     short: "Ignorée · destinataire absent",

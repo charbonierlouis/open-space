@@ -4,6 +4,7 @@ import {
   officeFixture,
   taskFixture,
   workflowFixture,
+  workflowRunFixture,
 } from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
@@ -11,6 +12,7 @@ import { createRoutine, routineLastResult, type RoutineDraft } from "../domain/r
 import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
 import { materializeDueRoutines } from "./materialize-routines";
 import { ReconcileRunningTasks } from "./reconcile-running-tasks";
+import { StopWorkflowRun } from "./stop-workflow-run";
 
 const utc = (y: number, m: number, d: number, h = 0, mi = 0) => Date.UTC(y, m - 1, d, h, mi);
 const DAY = 24 * 3_600_000;
@@ -202,6 +204,60 @@ describe("matérialisation des routines dans la répartition (#122)", () => {
     goTo(world, MONDAY_20 + 20_000);
     await dispatch(world);
     expect(routineTasks(world).map((task) => task.routine?.dueAt)).toEqual([MONDAY_6, MONDAY_20]);
+  });
+
+  describe("workflow de l'exécution précédente en pause", () => {
+    const pausedSetup = async () => {
+      const world = await setup();
+      // L'exécution du lundi 6 existe déjà : la routine a avancé à l'échéance suivante.
+      await world.uow.run(async (tx) => {
+        const routine = (await tx.routines.get("routine-1"))!;
+        await tx.routines.save({ ...routine, nextDueAt: MONDAY_13 });
+      });
+      await world.put({
+        tasks: [
+          taskFixture({
+            id: "t-paused",
+            status: "in_progress",
+            agentId: "agent-1",
+            routine: { routineId: "routine-1", dueAt: MONDAY_6, manual: false },
+          }),
+        ],
+        workflowRuns: [
+          workflowRunFixture({
+            id: "run-paused",
+            taskId: "t-paused",
+            status: "paused",
+            pauseMessage: "Agent indisponible",
+          }),
+        ],
+      });
+      return world;
+    };
+
+    it("l'échéance est sautée avec le motif « previous_paused », sans nouvelle tâche", async () => {
+      const world = await pausedSetup();
+      goTo(world, MONDAY_13 + 20_000);
+      await dispatch(world);
+      expect(routineTasks(world)).toHaveLength(1);
+      expect(world.uow.snapshot().routineSkips).toEqual([
+        { routineId: "routine-1", dueAt: MONDAY_13, reason: "previous_paused", missedCount: 1 },
+      ]);
+      expect(world.uow.snapshot().routines[0]?.nextDueAt).toBe(MONDAY_20);
+    });
+
+    it("arrêter le workflow : l'échéance suivante crée une exécution", async () => {
+      const world = await pausedSetup();
+      goTo(world, MONDAY_13 + 20_000);
+      await dispatch(world);
+      const stopped = await new StopWorkflowRun(world.uow, world.ids, world.clock).execute(
+        "t-paused",
+      );
+      expect(stopped.ok).toBe(true);
+      goTo(world, MONDAY_20 + 20_000);
+      await dispatch(world);
+      expect(routineTasks(world).map((task) => task.routine?.dueAt)).toEqual([MONDAY_6, MONDAY_20]);
+    });
   });
 
   it("une routine en pause n'est pas matérialisée ; à la reprise, rien n'est rattrapé", async () => {

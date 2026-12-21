@@ -350,7 +350,13 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
  * pause), le dernier résultat, l'estimation d'exécutions par semaine et l'alerte de coût. Tout vient
  * du domaine : le navigateur peut recalculer les mêmes valeurs pendant le réglage.
  */
-export const routineDto = ({ routine, nextRuns, lastResult, runsPerWeek }: RoutineView) => {
+export const routineDto = ({
+  routine,
+  nextRuns,
+  lastResult,
+  blocked,
+  runsPerWeek,
+}: RoutineView) => {
   return {
     id: routine.id,
     title: routine.title,
@@ -368,6 +374,7 @@ export const routineDto = ({ routine, nextRuns, lastResult, runsPerWeek }: Routi
     approximateTime: approximateTimeLabel(routine.schedule, routine.timeZone),
     nextRuns,
     lastResult,
+    blocked,
     runsPerWeek,
     costly: isCostly(runsPerWeek),
     createdAt: routine.createdAt,

@@ -6,6 +6,7 @@ import {
   officeFixture,
   routineFixture,
   taskFixture,
+  workflowRunFixture,
 } from "../../../../testing/organisation-fixtures";
 import type { IdGenerator } from "../../application/ports";
 import { DEFAULT_WORKFLOWS } from "../../domain/default-workflows";
@@ -157,6 +158,38 @@ describe("POST /api/routines", () => {
 });
 
 describe("GET /api/routines et /api/routines/:id", () => {
+  it("expose « bloquée » quand le workflow de la dernière exécution est en pause", async () => {
+    const w = await world();
+    const { payload } = await createRoutine(w);
+    const before = await json(await handlers.listRoutines(call("GET", "/api/routines"), w.deps));
+    expect(before.routines[0].blocked).toBeNull();
+    await w.uowFor().run(async (tx) => {
+      await tx.tasks.save(
+        taskFixture({
+          id: "task-blocked",
+          status: "in_progress",
+          officeId: OFFICE,
+          agentId: AGENT,
+          routine: { routineId: payload.routine.id, dueAt: NOW, manual: false },
+        }),
+      );
+      await tx.workflowRuns.save(
+        workflowRunFixture({
+          id: "run-blocked",
+          taskId: "task-blocked",
+          status: "paused",
+          pauseMessage: "Agent indisponible",
+        }),
+      );
+    });
+    const list = await json(await handlers.listRoutines(call("GET", "/api/routines"), w.deps));
+    expect(list.routines[0].blocked).toEqual({
+      stepName: "Écrire",
+      pauseMessage: "Agent indisponible",
+      runId: "run-blocked",
+    });
+  });
+
   it("liste les routines de l'entreprise avec leur dernier résultat", async () => {
     const w = await world();
     const { payload } = await createRoutine(w);
