@@ -86,14 +86,15 @@ describe("acceptation #359 : importer youtube depuis Claude Desktop", () => {
 
     flow = applyImportFlow(flow, { type: "desktop_toggle", entryId: "yt" });
     if (flow.phase !== "ready") throw new Error("prêt attendu");
-    flow = applyImportFlow(flow, { type: "importing" });
+    const importing = applyImportFlow(flow, { type: "importing" });
+    if (importing.phase !== "importing") throw new Error("import attendu");
     const announced: (string | null)[] = [];
     const rows = await new ImportDesktopConnectors({
       bridge: bridge as unknown as Pick<ClaudeConnectorsBridge, "importFromDesktop">,
     }).execute({
-      entries: flow.desktop?.state === "ok" ? flow.desktop.entries : [],
+      entries: importing.desktop?.state === "ok" ? importing.desktop.entries : [],
       connectorNames: [],
-      selection: flow.phase === "importing" ? flow.desktopSelection! : { checked: new Set() },
+      selection: importing.desktopSelection!,
       onWaiting: (name) => announced.push(name),
     });
 

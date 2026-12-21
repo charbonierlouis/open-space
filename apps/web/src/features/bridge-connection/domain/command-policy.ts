@@ -1,6 +1,7 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
@@ -19,6 +20,8 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "connector.login": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   "connector.remove": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   "connector.trust": CONNECTOR_TRUST_PROTOCOL_VERSION,
+  "connectors.discover_claude_desktop": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
+  "connector.import": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
 };
 
@@ -66,6 +69,24 @@ export function isClaudeConnectorsAvailable(state: {
   readonly negotiatedProtocolVersion: number | null;
 }): boolean {
   return state.status === "connected" && supportsClaudeConnectors(state.negotiatedProtocolVersion);
+}
+
+/**
+ * L'import des connecteurs de Claude Desktop (#359) — commandes `connectors.discover_claude_desktop` et
+ * `connector.import` — n'est proposé qu'à un bridge qui les connaît (v29) ; sans version négociée, rien.
+ */
+export function supportsClaudeDesktopImport(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION;
+}
+
+/** Les connecteurs de Claude Desktop sont importables si l'ordinateur est relié ET la version négociée l'autorise. */
+export function isClaudeDesktopImportAvailable(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): boolean {
+  return (
+    state.status === "connected" && supportsClaudeDesktopImport(state.negotiatedProtocolVersion)
+  );
 }
 
 /** La discussion avec le CEO n'est possible qu'avec un bridge qui la connaît (v17). */

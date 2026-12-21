@@ -12,7 +12,7 @@ import { useLiveWork } from "./live-work-provider";
  * endroit qui la branche sur le canal du bridge (composition). Relier n'est qu'une demande.
  */
 export function CompanyToolsHost() {
-  const { linked, toolLinks, claudeImport, claudeConnectors } = useLiveWork();
+  const { linked, toolLinks, claudeImport, claudeConnectors, claudeDesktopImport } = useLiveWork();
   const { state, link, check } = toolLinks;
   const linking = useMemo<ToolLinking>(
     () => ({
@@ -27,6 +27,7 @@ export function CompanyToolsHost() {
       linking={linking}
       claudeImport={claudeImport}
       claudeConnectors={claudeConnectors}
+      claudeDesktopImport={claudeDesktopImport}
     />
   );
 }

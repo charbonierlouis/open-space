@@ -5,6 +5,9 @@ import type {
   ClaudeConnectorLoginFailureReason,
   ClaudeConnectorRemoveFailureReason,
   ClaudeConnectorTrustFailureReason,
+  ClaudeDesktopConnectorEntry,
+  ClaudeDesktopImportFailureReason,
+  ClaudeDesktopSourceState,
 } from "@open-space/shared/domain";
 
 /** Liste des connecteurs de Claude Code, telle que le bridge la rapporte (`connectors.listed`). */
@@ -17,10 +20,22 @@ export type ClaudeConnectorsList =
     }
   | { readonly state: "unavailable" };
 
+/** Réponse à la découverte de Claude Desktop : ses serveurs, ou l'état de la source (sans entrée). */
+export type DesktopDiscovery =
+  | {
+      readonly state: "ok";
+      readonly entries: readonly ClaudeDesktopConnectorEntry[];
+      /** Des entrées ont été omises (trop nombreuses ou illisibles). */
+      readonly truncated: boolean;
+    }
+  | { readonly state: Exclude<ClaudeDesktopSourceState, "ok"> };
+
 /** Ce que les connecteurs signalent : la liste, le résultat d'une connexion, ou la perte du lien. */
 export type ConnectorsNotice =
   | { readonly type: "listed"; readonly list: ClaudeConnectorsList }
   | { readonly type: "login_started"; readonly name: string }
+  /** Réponse à `discoverDesktop` (#359, v29). */
+  | { readonly type: "desktop_discovered"; readonly discovery: DesktopDiscovery }
   | {
       readonly type: "login_failed";
       readonly name: string;
@@ -51,6 +66,21 @@ export type ConnectorTrustOutcome =
       readonly reason: ClaudeConnectorTrustFailureReason | ConnectorLinkFailure;
     };
 
+/** Issue de l'import d'une entrée de Claude Desktop (#359) : ajoutée à Claude Code, ou la raison. */
+export type ConnectorImportOutcome =
+  | { readonly ok: true; readonly name: string }
+  | {
+      readonly ok: false;
+      readonly reason: ClaudeDesktopImportFailureReason | ConnectorLinkFailure;
+    };
+
+/** Ce que l'import voit de Claude Desktop : lecture seule bornée (jamais un secret), puis import d'une entrée. */
+export type DesktopListing =
+  | { readonly state: "pending" }
+  /** Le bridge n'a pas répondu à temps. */
+  | { readonly state: "no_answer" }
+  | DesktopDiscovery;
+
 /**
  * Port vers les connecteurs de Claude Code (le bridge, derrière une couche anti-corruption). Les
  * connecteurs ne sont PAS dans la base d'Open Space : le bridge les lit et les écrit dans Claude Code,
@@ -69,5 +99,15 @@ export interface ClaudeConnectorsBridge {
   trust(name: string, trusted: boolean): Promise<ConnectorTrustOutcome>;
   /** Ouvre la connexion d'un connecteur dans un terminal de l'ordinateur ; `false` si rien n'est parti. */
   login(name: string): boolean;
+  /**
+   * Demande la découverte des serveurs MCP de Claude Desktop (#359, v29) ; la réponse arrive par
+   * `subscribe` (`desktop_discovered`). `false` si rien n'est parti.
+   */
+  discoverDesktop(): boolean;
+  /**
+   * Importe une entrée de la dernière découverte dans Claude Code (accord sur l'ordinateur). Ne rejette
+   * jamais : toute panne est une issue.
+   */
+  importFromDesktop(entryId: string): Promise<ConnectorImportOutcome>;
   subscribe(listener: (notice: ConnectorsNotice) => void): () => void;
 }

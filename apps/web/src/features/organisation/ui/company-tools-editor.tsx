@@ -14,7 +14,7 @@ import { EMPTY_PLUGIN_FORM, validatePluginForm, type PluginForm } from "./plugin
 import { CONNECTORS_TEXT } from "./claude-connectors-view";
 import type { ClaudeConnectorsAccess } from "./claude-connectors-access";
 import { ClaudeConnectorsSection } from "./claude-connectors-section";
-import type { ClaudeImportAccess } from "./claude-import-access";
+import type { ClaudeDesktopImportAccess, ClaudeImportAccess } from "./claude-import-access";
 import { ClaudeImportSection } from "./claude-import-section";
 import type { ToolLinkView } from "./tool-link-view";
 import { ToolBadge, ToolSwitch } from "./tool-switch";
@@ -229,6 +229,7 @@ export function CompanyToolsEditor({
   connectorSearch,
   confirmRemoval = false,
   claudeImport,
+  claudeDesktopImport,
 }: {
   tools: readonly ToolRef[];
   /** Liaison des outils à l'ordinateur (réglages) ; absente à la création : aucun statut. */
@@ -246,8 +247,10 @@ export function CompanyToolsEditor({
   connectorSearch?: ConnectorSearchApi;
   /** Réglages : couper l'interrupteur d'un outil demande d'abord confirmation (la liste locale de la création, non). */
   confirmRemoval?: boolean;
-  /** « Importer mes plugins depuis Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
+  /** « Importer depuis Claude » (#148) : absent, aucun bouton ; le bouton n'apparaît que si `available`. */
   claudeImport?: ClaudeImportAccess;
+  /** Connecteurs de Claude Desktop (#359) : réglages seulement ; absent à la création de l'entreprise. */
+  claudeDesktopImport?: ClaudeDesktopImportAccess;
 }) {
   const uid = useId();
   const view = companyToolsView({ tools, links });
@@ -403,6 +406,7 @@ export function CompanyToolsEditor({
             existing={tools}
             target={{ add: onAdd }}
             disabled={pending}
+            desktopAccess={claudeDesktopImport}
           />
         )}
       </section>

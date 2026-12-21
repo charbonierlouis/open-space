@@ -98,7 +98,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
     expect(notice(discovered({ truncated: "non" }))).toBeNull();
   });
 
-  const dropped: [string, Record<string, unknown>][] = [
+  const dropped: [string, unknown][] = [
     ["identifiant hors forme", { ...youtube, entryId: "a b" }],
     ["identifiant trop long", { ...youtube, entryId: "a".repeat(65) }],
     ["nom d'origine vide", { ...youtube, sourceName: "" }],

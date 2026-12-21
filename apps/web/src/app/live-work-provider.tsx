@@ -52,9 +52,13 @@ import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
 import { composeClaudeConnectors } from "@/features/organisation/ui/compose-claude-connectors";
 import type { ClaudeConnectorsAccess } from "@/features/organisation/ui/claude-connectors-access";
 import { composeToolDiscovery } from "@/features/organisation/ui/compose-tool-discovery";
-import type { ClaudeImportAccess } from "@/features/organisation/ui/claude-import-access";
+import type {
+  ClaudeDesktopImportAccess,
+  ClaudeImportAccess,
+} from "@/features/organisation/ui/claude-import-access";
 import {
   isClaudeConnectorsAvailable,
+  isClaudeDesktopImportAvailable,
   supportsConnectorTrust,
   isToolDiscoveryAvailable,
 } from "@/features/bridge-connection/domain/command-policy";
@@ -102,6 +106,8 @@ export interface LiveWork {
   readonly claudeImport: ClaudeImportAccess;
   /** Connecteurs de Claude Code (#290) : liste, ajout, retrait, connexion (accord sur l'ordinateur). */
   readonly claudeConnectors: ClaudeConnectorsAccess;
+  /** Import des connecteurs de Claude Desktop (#359, v29) : fenêtre Outils seulement, jamais la création d'entreprise. */
+  readonly claudeDesktopImport: ClaudeDesktopImportAccess;
   /** Autorisation automatique d'un connecteur (#298) : liste connue, et demande d'accord depuis une demande de permission. */
   readonly connectorTrust: LiveConnectorTrust;
   readonly usage: LiveUsage;
@@ -387,6 +393,16 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     }),
     [state.status, negotiatedVersion, trustSupported, claudeConnectorsBridge],
   );
+  const claudeDesktopImport = useMemo<ClaudeDesktopImportAccess>(
+    () => ({
+      available: isClaudeDesktopImportAvailable({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
+      bridge: claudeConnectorsBridge,
+    }),
+    [state.status, negotiatedVersion, claudeConnectorsBridge],
+  );
   const connectorTrust = useMemo<LiveConnectorTrust>(
     () => ({
       supported: trustSupported,
@@ -409,6 +425,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       toolLinks: { state: toolLinkState, ...toolLinkActions },
       claudeImport,
       claudeConnectors,
+      claudeDesktopImport,
       connectorTrust,
       usage: liveUsage,
       skillLevelsSupported:
@@ -430,6 +447,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       toolLinkActions,
       claudeImport,
       claudeConnectors,
+      claudeDesktopImport,
       connectorTrust,
       liveUsage,
       negotiatedVersion,

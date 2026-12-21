@@ -79,6 +79,8 @@ type Scenario = {
   report: DiscoveryReport;
   existing: unknown[];
   failing: string[];
+  /** Claude Desktop (#359) : absent, aucun accès Desktop (création de l'entreprise ou bridge sous v29). */
+  desktop?: unknown;
 };
 
 /** Page de l'essai : le vrai composant, un faux bridge en mémoire, le même CSS que l'application. */
@@ -98,6 +100,18 @@ const bridge = {
   },
   subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
 };
+const desktopListeners = new Set();
+const emitDesktop = (notice) => { for (const listener of [...desktopListeners]) listener(notice); };
+const desktopBridge = {
+  discoverDesktop() { setTimeout(() => emitDesktop({ type: "desktop_discovered", discovery: scenario.desktop }), 20); return true; },
+  list() { return true; },
+  async importFromDesktop(entryId) {
+    window.__approved = (window.__approved ?? []).concat(entryId);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return { ok: true, name: "youtube" };
+  },
+  subscribe(listener) { desktopListeners.add(listener); return () => desktopListeners.delete(listener); },
+};
 const target = {
   add: async (draft) => scenario.failing.includes(draft.id) ? { message: "Le serveur a refusé cet outil." } : null,
 };
@@ -107,7 +121,7 @@ function App() {
   return (
     <main className="p-6">
       <h1 className="text-xl font-bold">Outils de l'entreprise</h1>
-      <ClaudeImportSection access={{ available, bridge }} existing={scenario.existing} target={target} />
+      <ClaudeImportSection access={{ available, bridge }} existing={scenario.existing} target={target} desktopAccess={scenario.desktop ? { available, bridge: desktopBridge } : undefined} />
     </main>
   );
 }
@@ -256,7 +270,7 @@ describe.skipIf(!available)("boîte « Importer depuis Claude » : axe-core — 
           await trigger.focus();
           await trigger.click();
           const dialog = page.getByRole("dialog", { name: "Importer depuis Claude" });
-          await dialog.getByRole("heading", { name: "Plugins de Claude Code" }).waitFor();
+          await dialog.getByRole("group", { name: "Plugins de Claude Code" }).waitFor();
           // Focus piégé dans la boîte, puis sélection au clavier (Espace).
           expect(
             await page.evaluate(() => document.activeElement?.closest("dialog") !== null),
@@ -294,7 +308,7 @@ describe.skipIf(!available)("boîte « Importer depuis Claude » : axe-core — 
         try {
           await page.getByRole("button", { name: "Importer depuis Claude" }).click();
           const dialog = page.getByRole("dialog", { name: "Importer depuis Claude" });
-          await dialog.getByRole("heading", { name: "Plugins de Claude Code" }).waitFor();
+          await dialog.getByRole("group", { name: "Plugins de Claude Code" }).waitFor();
           await dialog.getByRole("checkbox", { name: /^Style maison/ }).check();
           await dialog.getByRole("checkbox", { name: /^Outils d'équipe/ }).check();
           await shot(page, "selection", width);
@@ -370,7 +384,7 @@ describe.skipIf(!available)("boîte « Importer depuis Claude » : axe-core — 
         try {
           await page.getByRole("button", { name: "Importer depuis Claude" }).click();
           const dialog = page.getByRole("dialog", { name: "Importer depuis Claude" });
-          await dialog.getByRole("heading", { name: "Plugins de Claude Code" }).waitFor();
+          await dialog.getByRole("group", { name: "Plugins de Claude Code" }).waitFor();
           await page.evaluate(() =>
             (window as unknown as { __setAvailable: (v: boolean) => void }).__setAvailable(false),
           );
@@ -378,6 +392,57 @@ describe.skipIf(!available)("boîte « Importer depuis Claude » : axe-core — 
           await dialog.getByRole("button", { name: "Fermer" }).last().click();
           await dialog.waitFor({ state: "detached" });
           expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("groupe Claude Desktop : secrets jamais affichés, accord annoncé, aucune violation", async () => {
+        const entry = (over: Record<string, unknown>) => ({
+          sourceName: "youtube",
+          secretCount: 2,
+          transport: "stdio",
+          program: "youtube-mcp.exe",
+          importable: true,
+          name: "youtube",
+          ...over,
+        });
+        const page = await open(width, height, {
+          desktop: {
+            state: "ok",
+            truncated: false,
+            entries: [
+              entry({ entryId: "yt", sourceName: "YouTube" }),
+              entry({
+                entryId: "dup",
+                sourceName: "Slack",
+                secretCount: 0,
+                importable: false,
+                refusal: "already_in_claude_code",
+                name: "slack",
+              }),
+            ],
+          },
+        });
+        try {
+          await page.getByRole("button", { name: "Importer depuis Claude" }).click();
+          const dialog = page.getByRole("dialog", { name: "Importer depuis Claude" });
+          const group = dialog.getByRole("group", { name: "Connecteurs de Claude Desktop" });
+          await group.waitFor();
+          await group.getByText("2 secrets repris de Claude Desktop, jamais affichés").waitFor();
+          await expect(group.getByRole("checkbox", { name: /^slack/ }).isDisabled()).resolves.toBe(
+            true,
+          );
+          await group.getByRole("checkbox", { name: /^youtube/ }).check();
+          await shot(page, "desktop", width);
+          expect((await violations(page)).violations).toEqual([]);
+          await dialog.getByRole("button", { name: "Importer 1 élément" }).click();
+          await dialog
+            .getByText("Confirmez l'ajout de « youtube » sur votre ordinateur")
+            .first()
+            .waitFor();
+          await dialog.getByText("1 connecteur ajouté").first().waitFor();
+          expect((await violations(page)).violations).toEqual([]);
         } finally {
           await page.close();
         }
