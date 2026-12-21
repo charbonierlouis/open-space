@@ -85,8 +85,8 @@ describe("toClaudeDesktopDiscovered (#358)", () => {
     });
   });
 
-  it("secretCount plafonné à 99, truncated transmis", () => {
-    const event = toClaudeDesktopDiscovered(ok([entry({ secretCount: 500 })], true));
+  it("secretCount (déjà plafonné par le résumé) et truncated transmis", () => {
+    const event = toClaudeDesktopDiscovered(ok([entry({ secretCount: 99 })], true));
     expect(event).toMatchObject({ truncated: true, entries: [{ secretCount: 99 }] });
   });
 

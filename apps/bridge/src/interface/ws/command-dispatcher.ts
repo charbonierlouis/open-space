@@ -117,7 +117,15 @@ export interface ConnectionContext {
  * adressées à l'émetteur seul (commande invalide, demande inconnue) passent par `reply`.
  */
 export class CommandDispatcher {
+  /** Découverte Claude Desktop en cours, par connexion (#358) : une seconde demande partage la lecture. */
+  private readonly desktopDiscoveries = new Map<string, Promise<BridgeEvent>>();
+
   constructor(private readonly deps: CommandDispatcherDeps) {}
+
+  /** La connexion est fermée : sa découverte en cours est oubliée. */
+  release(connectionId: string): void {
+    this.desktopDiscoveries.delete(connectionId);
+  }
 
   dispatch(
     parsed: ParseResult,
@@ -437,10 +445,27 @@ export class CommandDispatcher {
       return;
     }
     if (command.kind === "discoverClaudeDesktop") {
-      void this.deps.discoverClaudeDesktop
-        .execute()
-        .then((discovery) => reply(toClaudeDesktopDiscovered(discovery)))
-        .catch(() => reply({ type: "connectors.claude_desktop_discovered", state: "unreadable" }));
+      // Une découverte à la fois par connexion : une rafale ne relit pas le fichier (ce qui
+      // remplacerait les identifiants des autres onglets) ; chaque demandeur reçoit la même réponse.
+      const { connectionId } = context;
+      let pending = this.desktopDiscoveries.get(connectionId);
+      if (pending === undefined) {
+        const started: Promise<BridgeEvent> = this.deps.discoverClaudeDesktop
+          .execute()
+          .then((discovery): BridgeEvent => toClaudeDesktopDiscovered(discovery))
+          .catch((): BridgeEvent => ({
+            type: "connectors.claude_desktop_discovered",
+            state: "unreadable",
+          }))
+          .finally(() => {
+            if (this.desktopDiscoveries.get(connectionId) === started) {
+              this.desktopDiscoveries.delete(connectionId);
+            }
+          });
+        this.desktopDiscoveries.set(connectionId, started);
+        pending = started;
+      }
+      void pending.then(reply);
       return;
     }
     void this.deps.importDesktopConnector

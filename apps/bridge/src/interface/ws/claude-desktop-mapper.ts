@@ -1,7 +1,6 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
 import {
   CLAUDE_DESKTOP_ENTRY_ID_PATTERN,
-  MAX_CLAUDE_DESKTOP_SECRET_COUNT,
   type ClaudeDesktopConnectorEntry,
 } from "@open-space/shared/domain";
 import type {
@@ -17,11 +16,11 @@ type Discovered = Extract<BridgeEvent, { type: "connectors.claude_desktop_discov
  * `unsupported` devient `other`, `null` devient un champ absent. Rien d'autre ne sort : le résumé n'a
  * déjà ni secret, ni argument, ni chemin complet.
  */
-function toEntry(entry: DesktopDiscoveryEntry): ClaudeDesktopConnectorEntry {
+function toEntry(entry: DesktopDiscoveryEntry): ClaudeDesktopConnectorEntry | undefined {
   const base = {
     entryId: entry.entryId,
     sourceName: entry.originalName,
-    secretCount: Math.min(MAX_CLAUDE_DESKTOP_SECRET_COUNT, entry.secretCount),
+    secretCount: entry.secretCount,
   };
   const name = entry.proposedName === null ? {} : { name: entry.proposedName };
   if (entry.transport === "unsupported") {
@@ -33,10 +32,11 @@ function toEntry(entry: DesktopDiscoveryEntry): ClaudeDesktopConnectorEntry {
       ...name,
     };
   }
-  const verdict =
-    entry.importable || entry.reason === null
-      ? { importable: true as const, name: entry.proposedName ?? "" }
-      : { importable: false as const, refusal: entry.reason, ...name };
+  // Incohérent (importable sans nom, refusée sans motif) : écartée plutôt qu'envoyée.
+  if (entry.importable ? entry.proposedName === null : entry.reason === null) return undefined;
+  const verdict = entry.importable
+    ? { importable: true as const, name: entry.proposedName! }
+    : { importable: false as const, refusal: entry.reason!, ...name };
   if (entry.transport === "stdio") {
     return {
       ...base,
@@ -67,7 +67,7 @@ export function toClaudeDesktopDiscovered(discovery: DesktopDiscovery): Discover
     // Un identifiant hors motif ne devrait jamais exister : l'entrée est écartée plutôt qu'envoyée.
     entries: discovery.entries
       .filter((entry) => CLAUDE_DESKTOP_ENTRY_ID_PATTERN.test(entry.entryId))
-      .map(toEntry),
+      .flatMap((entry) => toEntry(entry) ?? []),
     truncated: discovery.truncated,
   };
 }

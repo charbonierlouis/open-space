@@ -533,6 +533,43 @@ export async function composeBridge(
     revealer: options.revealer ?? new SystemFileRevealer(),
     logger,
   });
+  const dispatcher = new CommandDispatcher({
+    ...core,
+    linkTool: tools.linkTool,
+    checkTools: tools.checkTools,
+    checkModels: new CheckModels(
+      options.modelCatalog ?? new ClaudeModelCatalog(undefined, undefined, claude),
+      clock,
+      logger,
+    ),
+    checkClaudeSignIn,
+    startClaudeLogin,
+    // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
+    stopBrowser: core.stopBrowser,
+    watchBrowser: core.watchBrowser,
+    unwatchBrowser: core.unwatchBrowser,
+    takeOverBrowser: core.takeOverBrowser,
+    resumeBrowser: core.resumeBrowser,
+    listProjects,
+    discoverTools: discovery.discover,
+    listConnectors,
+    addConnector,
+    loginConnector,
+    removeConnector,
+    trustConnector,
+    discoverClaudeDesktop,
+    importDesktopConnector,
+    readDeliverable,
+    revealDeliverable,
+    decideCeo,
+    chatWithCeo,
+    updateBridge: new UpdateBridge({
+      updater: options.updater,
+      launchMode,
+      runningAgents: () => core.activeCount,
+      logger,
+    }),
+  });
   live.server = await createBridgeServer(config, {
     authenticate: new AuthenticateConnection(
       pairingSecrets,
@@ -542,43 +579,7 @@ export async function composeBridge(
       core.usage,
       core.agentActions,
     ),
-    dispatcher: new CommandDispatcher({
-      ...core,
-      linkTool: tools.linkTool,
-      checkTools: tools.checkTools,
-      checkModels: new CheckModels(
-        options.modelCatalog ?? new ClaudeModelCatalog(undefined, undefined, claude),
-        clock,
-        logger,
-      ),
-      checkClaudeSignIn,
-      startClaudeLogin,
-      // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
-      stopBrowser: core.stopBrowser,
-      watchBrowser: core.watchBrowser,
-      unwatchBrowser: core.unwatchBrowser,
-      takeOverBrowser: core.takeOverBrowser,
-      resumeBrowser: core.resumeBrowser,
-      listProjects,
-      discoverTools: discovery.discover,
-      listConnectors,
-      addConnector,
-      loginConnector,
-      removeConnector,
-      trustConnector,
-      discoverClaudeDesktop,
-      importDesktopConnector,
-      readDeliverable,
-      revealDeliverable,
-      decideCeo,
-      chatWithCeo,
-      updateBridge: new UpdateBridge({
-        updater: options.updater,
-        launchMode,
-        runningAgents: () => core.activeCount,
-        logger,
-      }),
-    }),
+    dispatcher,
     launchMode,
     pairingSecrets,
     logger,
@@ -597,6 +598,8 @@ export async function composeBridge(
       chatWithCeo.release(connectionId);
       // Action d'organisation en attente : cette connexion n'est plus attendue (#212).
       core.agentActions.connectionClosed(connectionId);
+      // Découverte Claude Desktop en cours de cette connexion (#358).
+      dispatcher.release(connectionId);
     },
     shutdown: () => {
       rotation.stop();
