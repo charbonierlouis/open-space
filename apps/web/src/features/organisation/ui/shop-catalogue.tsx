@@ -201,7 +201,7 @@ function ShopCardItem({
           <h3 id={`${uid}-${card.id}`} className="text-[17px] font-bold">
             {card.name}
           </h3>
-          <p className="text-[13px] text-[#5B5A66]">{card.jobTitle}</p>
+          <p className="text-[13px] break-words text-[#5B5A66]">{card.role}</p>
         </div>
         <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
         <div className="flex flex-1 flex-col gap-1 max-sm:hidden">

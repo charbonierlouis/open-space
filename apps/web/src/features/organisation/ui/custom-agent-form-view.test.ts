@@ -133,7 +133,7 @@ describe("formulaire « Créer un agent »", () => {
       jobTitle: "Rédactrice SEO",
       capabilities: ["read", "edit", "web"],
     });
-    expect(preview).toMatchObject({ name: "margaux", initial: "M", jobTitle: "Rédactrice SEO" });
+    expect(preview).toMatchObject({ name: "margaux", initial: "M", role: "Rédactrice SEO" });
     expect(preview.capabilities.map((c) => [c.kind, c.asksFirst])).toEqual([
       ["read", false],
       ["edit", true],

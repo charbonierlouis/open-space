@@ -16,8 +16,8 @@ export interface ShopCard {
   readonly initial: string;
   readonly color: string;
   readonly avatarBackground: string;
-  /** Métier en mots simples. */
-  readonly jobTitle: string;
+  /** Rôle de l'agent une fois embauché : le même intitulé que dans « Mon équipe » (#263). */
+  readonly role: string;
   readonly description: string;
   readonly category: RecruitmentProfile["category"];
   /** Profil créé par l'utilisateur : porte le badge « Créé par vous ». */
@@ -165,7 +165,7 @@ export function shopCards(
       initial: profile.draft.name.trim().charAt(0).toLocaleUpperCase("fr") || "?",
       color,
       avatarBackground: avatarBackground(color),
-      jobTitle: profile.jobTitle,
+      role: profile.draft.role,
       description: profile.description,
       category: profile.category,
       createdByUser: profile.createdByUser === true,
