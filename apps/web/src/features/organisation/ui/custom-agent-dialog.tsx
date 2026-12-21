@@ -220,7 +220,7 @@ export function CustomAgentDialog({
                 Créé par vous
               </p>
               <p className="text-[17px] font-bold break-words">{preview.name}</p>
-              <p className="text-[13px] break-words text-[#5B5A66]">{preview.jobTitle}</p>
+              <p className="text-[13px] break-words text-[#5B5A66]">{preview.role}</p>
             </div>
             <CapabilityList sections={preview.permissions} />
             <p className="text-xs text-[#5B5A66]">Aperçu de sa carte dans la boutique</p>

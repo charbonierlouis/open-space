@@ -27,12 +27,18 @@ describe("shopCards", () => {
     expect(cards[0]).toMatchObject({
       id: profile.id,
       name: "Camille",
-      jobTitle: "Développeuse de sites et d'applis",
+      role: "Développeuse front-end",
       description: profile.description,
       category: "development",
       color: profile.draft.appearance.color,
       initial: "C",
     });
+  });
+
+  it("affiche pour chaque profil exactement le rôle qu'aura l'agent embauché (#263)", () => {
+    for (const [index, profile] of RECRUITMENT_CATALOGUE.entries()) {
+      expect(cards[index]!.role).toBe(profile.draft.role);
+    }
   });
 
   it("donne à l'avatar un fond pastel de la couleur du profil", () => {
