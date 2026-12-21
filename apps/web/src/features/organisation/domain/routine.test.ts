@@ -237,13 +237,13 @@ describe("planMaterialization", () => {
   const due = utc(2025, 1, 6, 7);
 
   it("rien à faire avant l'échéance", () => {
-    const plan = planMaterialization(routine, due - 1, true);
+    const plan = planMaterialization(routine, due - 1, "finished");
     expect(plan).toMatchObject({ run: null, skip: null });
     expect(plan.routine).toBe(routine);
   });
 
   it("une échéance à l'heure : une exécution, puis avance à la suivante", () => {
-    const plan = planMaterialization(routine, due + 30_000, true);
+    const plan = planMaterialization(routine, due + 30_000, "finished");
     expect(plan.run).toEqual({ dueAt: due, caughtUp: false });
     expect(plan.skip).toBeNull();
     expect(plan.routine.nextDueAt).toBe(utc(2025, 1, 13, 7));
@@ -251,14 +251,18 @@ describe("planMaterialization", () => {
 
   it("trois échéances manquées (ordinateur éteint) : une seule exécution, la plus récente", () => {
     const now = utc(2025, 1, 21, 12);
-    const plan = planMaterialization(routine, now, true);
+    const plan = planMaterialization(routine, now, "finished");
     expect(plan.run).toEqual({ dueAt: utc(2025, 1, 20, 7), caughtUp: true });
     expect(plan.skip).toBeNull();
     expect(plan.routine.nextDueAt).toBe(utc(2025, 1, 27, 7));
   });
 
   it("politique « ignorer » : aucune exécution, l'échéance sautée est tracée avec le nombre manqué", () => {
-    const plan = planMaterialization(make({ missedPolicy: "skip" }), utc(2025, 1, 21, 12), true);
+    const plan = planMaterialization(
+      make({ missedPolicy: "skip" }),
+      utc(2025, 1, 21, 12),
+      "finished",
+    );
     expect(plan.run).toBeNull();
     expect(plan.skip).toEqual({
       dueAt: utc(2025, 1, 20, 7),
@@ -272,7 +276,7 @@ describe("planMaterialization", () => {
     const plan = planMaterialization(
       make({ missedPolicy: "skip" }),
       due + ON_TIME_TOLERANCE_MS,
-      true,
+      "finished",
     );
     expect(plan.run).toEqual({ dueAt: due, caughtUp: false });
   });
@@ -281,34 +285,41 @@ describe("planMaterialization", () => {
     const plan = planMaterialization(
       make({ missedPolicy: "skip" }),
       due + ON_TIME_TOLERANCE_MS + 1,
-      true,
+      "finished",
     );
     expect(plan.run).toBeNull();
     expect(plan.skip).toMatchObject({ reason: "computer_off", missedCount: 1 });
   });
 
   it("exécution précédente pas finie : rien n'est lancé, l'échéance est sautée et tracée", () => {
-    const plan = planMaterialization(routine, due + 1000, false);
+    const plan = planMaterialization(routine, due + 1000, "running");
     expect(plan.run).toBeNull();
     expect(plan.skip).toEqual({ dueAt: due, reason: "previous_running", missedCount: 1 });
     expect(plan.routine.nextDueAt).toBe(utc(2025, 1, 13, 7));
   });
 
+  it("workflow précédent en pause : pas de nouvelle exécution, motif « previous_paused »", () => {
+    const plan = planMaterialization(routine, due + 1000, "paused");
+    expect(plan.run).toBeNull();
+    expect(plan.skip).toEqual({ dueAt: due, reason: "previous_paused", missedCount: 1 });
+    expect(plan.routine.nextDueAt).toBe(utc(2025, 1, 13, 7));
+  });
+
   it("une exécution unique : elle se termine, plus d'échéance", () => {
     const once = make({ schedule: { kind: "once", at: NOW + HOUR } });
-    const plan = planMaterialization(once, NOW + HOUR + 1000, true);
+    const plan = planMaterialization(once, NOW + HOUR + 1000, "finished");
     expect(plan.run).toEqual({ dueAt: NOW + HOUR, caughtUp: false });
     expect(plan.routine.nextDueAt).toBeNull();
   });
 
   it("une routine en pause n'est jamais matérialisée", () => {
-    const plan = planMaterialization(pauseRoutine(routine, NOW + 1), utc(2025, 2, 1), true);
+    const plan = planMaterialization(pauseRoutine(routine, NOW + 1), utc(2025, 2, 1), "finished");
     expect(plan).toMatchObject({ run: null, skip: null });
   });
 
   it("une très longue absence (toutes les 15 minutes pendant un an) reste une seule exécution", () => {
     const frequent = make({ schedule: { kind: "cron", expression: "*/15 * * * *" } });
-    const plan = planMaterialization(frequent, NOW + 366 * DAY, true);
+    const plan = planMaterialization(frequent, NOW + 366 * DAY, "finished");
     expect(plan.run?.caughtUp).toBe(true);
     expect(plan.routine.nextDueAt).toBeGreaterThan(NOW + 366 * DAY);
     expect(plan.routine.nextDueAt! - (NOW + 366 * DAY)).toBeLessThanOrEqual(15 * 60_000);

@@ -63,7 +63,7 @@ describe("HttpRoutineApi.list : GET /api/routines", () => {
     for (const body of [
       { routines: [{ ...listing, schedule: { kind: "yearly" } }] },
       { routines: [{ ...listing, nextRuns: "bientôt" }] },
-      { routines: [{ ...listing, lastResult: { kind: "mystère", dueAt: 1 } }] },
+      { routines: [{ ...listing, lastResult: "mystère" }] },
       { routines: "non" },
     ]) {
       const { fetchFn } = fakeFetch(() => json(200, body));
@@ -72,6 +72,30 @@ describe("HttpRoutineApi.list : GET /api/routines", () => {
         error: { kind: "unavailable" },
       });
     }
+  });
+
+  it("une valeur inconnue d'un serveur plus récent ne fait pas échouer la liste", async () => {
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        routines: [{ ...listing, lastResult: { kind: "mystère", dueAt: 1 }, blocked: "bizarre" }],
+      }),
+    );
+    const result = await new HttpRoutineApi(fetchFn).list();
+    expect(result).toEqual({
+      ok: true,
+      value: [{ ...listing, lastResult: null, blocked: null }],
+    });
+  });
+
+  it("lit l'état « bloquée » et le nouveau dernier résultat", async () => {
+    const blocked = { stepName: "Relecture", pauseMessage: "Agent indisponible", runId: "run-1" };
+    const paused = {
+      ...listing,
+      blocked,
+      lastResult: { kind: "skipped_previous_paused", dueAt: 7 },
+    };
+    const { fetchFn } = fakeFetch(() => json(200, { routines: [paused] }));
+    expect(await new HttpRoutineApi(fetchFn).list()).toEqual({ ok: true, value: [paused] });
   });
 
   it("un 401 devient « non connecté »", async () => {

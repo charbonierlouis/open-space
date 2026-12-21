@@ -25,6 +25,7 @@ export interface HistoryRow {
 const SKIP_REASONS: Record<RoutineSkipReason, string> = {
   computer_off: "l'ordinateur était éteint",
   previous_running: "l'exécution précédente n'était pas finie",
+  previous_paused: "l'exécution précédente est bloquée (workflow en pause)",
   assignee_unavailable: "le destinataire n'est plus disponible",
 };
 

@@ -301,6 +301,7 @@ export const routineListingFixture = (override: Partial<RoutineListing> = {}): R
   approximateTime: "vers 8:00",
   nextRuns: [],
   lastResult: null,
+  blocked: null,
   runsPerWeek: 1,
   costly: false,
   ...override,
