@@ -37,7 +37,12 @@ export async function routineView(
       : null;
   const blocked: RoutineBlocked | null =
     run?.status === "paused"
-      ? { stepName: currentStep(run).title, pauseMessage: run.pauseMessage, runId: run.id }
+      ? {
+          stepName: currentStep(run).title,
+          pauseMessage: run.pauseMessage,
+          runId: run.id,
+          taskId: run.taskId,
+        }
       : null;
   return {
     routine,

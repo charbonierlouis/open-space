@@ -25,7 +25,7 @@ export interface HistoryRow {
 const SKIP_REASONS: Record<RoutineSkipReason, string> = {
   computer_off: "l'ordinateur était éteint",
   previous_running: "l'exécution précédente n'était pas finie",
-  previous_paused: "l'exécution précédente est bloquée (workflow en pause)",
+  previous_paused: "le workflow attend votre action",
   assignee_unavailable: "le destinataire n'est plus disponible",
 };
 
@@ -62,7 +62,7 @@ export function historyRows(
         taskId: null,
         title: null,
         when: date,
-        outcome: `Ignorée : ${SKIP_REASONS[run.reason]}${missed}`,
+        outcome: `${run.reason === "previous_paused" ? "Sautée" : "Ignorée"} : ${SKIP_REASONS[run.reason]}${missed}`,
         tone: "warning",
       };
     }
