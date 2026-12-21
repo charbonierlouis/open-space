@@ -84,6 +84,7 @@ export const agentDto = (agent: Agent) => ({
   toolApproval: agent.toolApproval,
   model: agent.model,
   officeId: agent.officeId,
+  profileId: agent.profileId,
   appearance: { color: agent.appearance.color },
   toolAccess: toolAccessDto(agent.toolAccess),
   createdAt: agent.createdAt,

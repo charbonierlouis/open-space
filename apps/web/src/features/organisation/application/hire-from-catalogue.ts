@@ -2,12 +2,8 @@ import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import { modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
-import {
-  findRecruitmentProfile,
-  hireDraftOf,
-  type RecruitmentProfile,
-} from "../domain/recruitment-catalogue";
-import { ensureSeatAvailable } from "../domain/staffing";
+import { findRecruitmentProfile, type RecruitmentProfile } from "../domain/recruitment-catalogue";
+import { ensureProfileNotHired, ensureSeatAvailable } from "../domain/staffing";
 import type { OrganisationApi } from "./organisation-api";
 
 /** Échec d'un recrutement, affichable par l'Agence. */
@@ -60,6 +56,11 @@ export class HireFromCatalogue {
     const profile = findRecruitmentProfile(profileId) ?? (await this.findCustomProfile(profileId));
     if (profile === "unavailable") return err({ kind: "unavailable" });
     if (!profile) return err({ kind: "unknown_profile" });
+    // Un profil ne s'embauche qu'une fois par entreprise (#299) : refus sans aller-retour (le serveur reste l'autorité).
+    const present = ensureProfileNotHired(profile.id, agents);
+    if (!present.ok) {
+      return err({ kind: "rejected", code: present.error.code, message: present.error.message });
+    }
     const colleagues = agents.filter((agent) => agent.officeId === office.id);
     const seat = ensureSeatAvailable(office, colleagues.length);
     if (!seat.ok) {
@@ -67,7 +68,7 @@ export class HireFromCatalogue {
     }
     // Nom de base : le serveur (autorité, sous verrou) choisit le suffixe d'après ses propres agents.
     const hired = await this.api.hireAgent({
-      ...hireDraftOf(profile),
+      profileId: profile.id,
       model: modelChoiceToModel(model ?? profile.recommendedModel),
       officeId: office.id,
     });

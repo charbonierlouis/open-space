@@ -48,7 +48,9 @@ describe("POST /api/agents avec un profil (#299)", () => {
     expect(response.status).toBe(201);
     const { agent } = await json(response);
     expect(agent).toMatchObject({ profileId: "reviewer", role: "Code reviewer", officeId });
-    const list = await json(await handlers.listAgents(call("/api/agents"), deps));
+    const list = await json(
+      await handlers.listAgents(call(`/api/agents?officeId=${officeId}`), deps),
+    );
     expect(list.agents).toMatchObject([{ id: agent.id, profileId: "reviewer" }]);
   });
 
@@ -59,7 +61,9 @@ describe("POST /api/agents avec un profil (#299)", () => {
     const second = await handlers.createAgent(call("/api/agents", "POST", body), deps);
     expect(second.status).toBe(409);
     expect((await json(second)).error).toMatchObject({ code: "profile_already_hired" });
-    const list = await json(await handlers.listAgents(call("/api/agents"), deps));
+    const list = await json(
+      await handlers.listAgents(call(`/api/agents?officeId=${officeId}`), deps),
+    );
     expect(list.agents).toHaveLength(1);
   });
 

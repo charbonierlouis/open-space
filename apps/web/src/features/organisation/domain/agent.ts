@@ -40,6 +40,12 @@ export type Agent = Readonly<Omit<SharedAgent, "allowedTools" | "requestableTool
    */
   readonly requestableTools?: readonly string[];
   readonly kind: AgentKind;
+  /**
+   * Profil dont l'agent vient (#299) : identifiant du catalogue intégré ou d'un profil personnalisé.
+   * `null` : fiche libre, agent de départ, CEO, ou agent d'avant #299 sans profil reconnu.
+   * Unique par entreprise (un profil ne s'embauche qu'une fois).
+   */
+  readonly profileId: string | null;
   /** Outils de l'agent (#116) : tous ceux de son bureau (`inherit`) ou une sélection incluse. */
   readonly toolAccess: ToolAccess;
 } & Timestamps;
@@ -56,6 +62,8 @@ export interface AgentHire {
   readonly capabilities: readonly string[];
   readonly model: string;
   readonly appearance: { readonly color: string };
+  /** Profil d'origine (#299), posé par le serveur quand il construit la fiche d'un profil. */
+  readonly profileId?: string | null;
 }
 
 /**
@@ -252,6 +260,7 @@ export function hireAgent(
   return ok({
     id,
     kind: "hired",
+    profileId: hire.profileId ?? null,
     ...(config.value as Config),
     ...toolPolicyFor(capabilities.value),
     officeId: office?.id ?? null,

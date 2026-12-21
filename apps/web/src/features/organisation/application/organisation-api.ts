@@ -1,5 +1,5 @@
 import type { AgentCapability, SkillLevels, DeliverableKind, Id } from "@open-space/shared/domain";
-import type { Agent, AgentChanges, AgentHire } from "../domain/agent";
+import type { Agent, AgentChanges } from "../domain/agent";
 import type { AlwaysAllowed } from "./always-allow-tool";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
@@ -14,8 +14,15 @@ import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
-/** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
-export type HireAgentRequest = AgentHire & { readonly officeId: Id };
+/**
+ * Demande de recrutement (#299) : le profil choisi, le bureau où l'agent prend place et le modèle
+ * (alias, `""` pour celui du compte). Le serveur résout le profil et construit la fiche lui-même.
+ */
+export interface HireAgentRequest {
+  readonly profileId: string;
+  readonly officeId: Id;
+  readonly model: string;
+}
 
 /**
  * Modification d'un agent : sa configuration (champs de la fiche) et, s'il change de bureau, le

@@ -183,7 +183,7 @@ describe("ApplyCompanyTemplate : profils d'origine (#299)", () => {
     });
     const profiles = world.uow.snapshot().agents.map((agent) => agent.profileId);
     expect(profiles).toEqual(
-      expect.arrayContaining(["frontend-lead", "ux-ui-designer", "qa-tester"]),
+      expect.arrayContaining(["frontend-developer", "qa-tester", "backend-developer", "reviewer"]),
     );
     expect(profiles.every((profileId) => profileId !== null)).toBe(true);
   });
@@ -191,7 +191,7 @@ describe("ApplyCompanyTemplate : profils d'origine (#299)", () => {
   it("un profil déjà embauché dans l'entreprise n'est pas dupliqué par le modèle", async () => {
     const world = createOrganisationWorld();
     await world.put({
-      agents: [agentFixture({ id: "deja", officeId: null, profileId: "frontend-lead" })],
+      agents: [agentFixture({ id: "deja", officeId: null, profileId: "frontend-developer" })],
     });
     const result = await new ApplyCompanyTemplate(...world.deps).execute({
       templateId: "fullstack",
@@ -199,7 +199,7 @@ describe("ApplyCompanyTemplate : profils d'origine (#299)", () => {
     });
     expect(result).toEqual({ ok: true, value: { offices: 2, agents: 3 } });
     const agents = world.uow.snapshot().agents;
-    expect(agents.filter((agent) => agent.profileId === "frontend-lead")).toHaveLength(1);
+    expect(agents.filter((agent) => agent.profileId === "frontend-developer")).toHaveLength(1);
     expect(agents).toHaveLength(4);
   });
 });

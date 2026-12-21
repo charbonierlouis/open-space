@@ -581,7 +581,11 @@ export const createAgent = (request: Request, deps: OrganisationHttpDeps) =>
     async (cases) => {
       const body = await validateBody(request, agentCreateSchema);
       if (!body.ok) return body.response;
-      return respond(await cases.hireAgent.execute(body.value), (agent) =>
+      const hire =
+        "profileId" in body.value
+          ? cases.hireProfile.execute(body.value)
+          : cases.hireAgent.execute(body.value);
+      return respond(await hire, (agent) =>
         created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
       );
     },

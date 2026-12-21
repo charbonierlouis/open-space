@@ -40,6 +40,7 @@ describe("hireAgent", () => {
     expect(hired()).toEqual({
       id: "agent-1",
       kind: "hired",
+      profileId: null,
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",

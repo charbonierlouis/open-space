@@ -16,6 +16,20 @@ export function ensureSeatAvailable(
     : OK;
 }
 
+/**
+ * Un profil (catalogue intégré ou personnalisé) n'est embauché qu'une fois par entreprise (#299) :
+ * refus si un agent vient déjà de ce profil, où qu'il soit installé. Un agent sans profil
+ * (`profileId` nul : fiche libre, agent de départ, agent d'avant) n'est jamais refusé.
+ */
+export function ensureProfileNotHired(
+  profileId: string | null,
+  agents: readonly Pick<Agent, "profileId">[],
+): Result<void, OrganisationError> {
+  return profileId !== null && agents.some((agent) => agent.profileId === profileId)
+    ? conflict("profile_already_hired", "Ce profil est déjà embauché dans votre entreprise.")
+    : OK;
+}
+
 /** Postes sans agent d'un bureau (jamais négatif). */
 export function freeSeats(office: { readonly seats: number }, headcount: number): number {
   return Math.max(0, office.seats - headcount);

@@ -146,6 +146,9 @@ export const agents = pgTable(
     model: text("model").notNull(),
     appearance: jsonb("appearance").$type<{ color: string }>().notNull(),
     officeId: uuid("office_id"),
+    // Profil dont l'agent vient (#299) : identifiant du catalogue intégré ou d'un profil personnalisé.
+    // NULL = fiche libre, agent de départ, CEO, ou agent d'avant sans profil reconnu.
+    profileId: text("profile_id"),
     toolAccess: toolAccess(),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
@@ -165,6 +168,10 @@ export const agents = pgTable(
     uniqueIndex("agents_single_ceo")
       .on(table.companyId)
       .where(sql`${table.kind} = 'ceo'`),
+    // Un profil ne s'embauche qu'une fois par entreprise (#299) ; les agents sans profil échappent à la règle.
+    uniqueIndex("agents_company_profile_unique")
+      .on(table.companyId, table.profileId)
+      .where(sql`${table.profileId} IS NOT NULL`),
     index("agents_company_id_idx").on(table.companyId),
     index("agents_office_id_idx").on(table.officeId),
     check(

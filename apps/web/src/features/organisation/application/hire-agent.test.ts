@@ -3,7 +3,7 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { AgentHire } from "../domain/agent";
 import { HireAgent } from "./hire-agent";
-import { ProfileAlreadyHiredError } from "./ports";
+import { ProfileAlreadyHiredError, type OrganisationUnitOfWork } from "./ports";
 
 const draft: AgentHire = {
   name: "Ada",
@@ -159,7 +159,7 @@ describe("HireAgent : un profil n'est embauché qu'une fois par entreprise (#299
     await world.put({ offices: [officeFixture()] });
     const [uow, ids, clock] = world.deps;
     // Comme Postgres : la lecture ne voit pas encore l'autre embauche, l'écriture viole l'index.
-    const racing: typeof uow = {
+    const racing: OrganisationUnitOfWork = {
       run: (work) =>
         uow.run((tx) =>
           work({

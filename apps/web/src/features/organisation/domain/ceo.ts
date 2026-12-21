@@ -65,6 +65,7 @@ export function engageCeo({ id, now }: Creation, office: Pick<Office, "id">): Ag
   return {
     id,
     kind: "ceo",
+    profileId: null,
     name: CEO_NAME,
     role: CEO_ROLE,
     systemPrompt: CEO_SYSTEM_PROMPT,

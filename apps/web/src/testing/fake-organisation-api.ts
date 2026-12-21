@@ -49,7 +49,10 @@ import {
   type CustomProfile,
   type CustomProfileDraft,
 } from "@/features/organisation/domain/custom-profile";
-import type { RecruitmentProfile } from "@/features/organisation/domain/recruitment-catalogue";
+import {
+  hireDraftOf,
+  type RecruitmentProfile,
+} from "@/features/organisation/domain/recruitment-catalogue";
 import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
 import { chooseSlot, freeSlots, type FloorSlot } from "@/features/organisation/domain/floor-slot";
 import {
@@ -64,7 +67,11 @@ import { err, ok, type Result } from "@/features/organisation/domain/result";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
 import type { SkillLevels } from "@open-space/shared/domain";
-import { ensureAgentIdle, ensureSeatAvailable } from "@/features/organisation/domain/staffing";
+import {
+  ensureAgentIdle,
+  ensureProfileNotHired,
+  ensureSeatAvailable,
+} from "@/features/organisation/domain/staffing";
 
 const NOT_FOUND: OrganisationApiFailure = {
   kind: "rejected",
@@ -295,10 +302,24 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!seat.ok) {
       return err({ kind: "rejected", code: seat.error.code, message: seat.error.message });
     }
-    // Comme le serveur : le domaine valide l'embauche et calcule la politique des capacités.
+    // Comme le serveur : résout le profil (intégré ou personnel), refuse un profil déjà embauché,
+    // construit la fiche, puis le domaine valide l'embauche et calcule la politique des capacités.
+    const profile = mergeCatalogue(this.customProfiles).find(
+      (candidate) => candidate.id === request.profileId,
+    );
+    if (!profile) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Profil introuvable.",
+        field: "profileId",
+      });
+    }
+    const present = ensureProfileNotHired(profile.id, this.agents);
+    if (!present.ok) return err(refusal(present.error));
     const hired = domainHireAgent(
       { id: `agent-${this.agents.length + 1}`, now: 1 },
-      request,
+      { ...hireDraftOf(profile), profileId: profile.id, model: request.model },
       office,
     );
     if (!hired.ok) return err(refusal(hired.error));

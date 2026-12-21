@@ -52,10 +52,25 @@ describe(
       await client.query(office(TEST_COMPANY_A, OFFICE_A));
       await client.query(office(TEST_COMPANY_B, OFFICE_B));
       // Inséré dans le désordre : l'ancienneté vient de created_at, pas de l'ordre d'insertion.
-      await client.query(agent(TEST_COMPANY_A, A2, OFFICE_A, "Designer (2)", designerRole, "2026-02-01"));
-      await client.query(agent(TEST_COMPANY_A, A1, OFFICE_A, "Designer", designerRole, "2026-01-01"));
-      await client.query(agent(TEST_COMPANY_A, A3, OFFICE_A, "Sur mesure", "Rôle inconnu du catalogue", "2026-01-01"));
-      await client.query(agent(TEST_COMPANY_B, A4, OFFICE_B, "Designer", designerRole, "2026-03-01"));
+      await client.query(
+        agent(TEST_COMPANY_A, A2, OFFICE_A, "Designer (2)", designerRole, "2026-02-01"),
+      );
+      await client.query(
+        agent(TEST_COMPANY_A, A1, OFFICE_A, "Designer", designerRole, "2026-01-01"),
+      );
+      await client.query(
+        agent(
+          TEST_COMPANY_A,
+          A3,
+          OFFICE_A,
+          "Sur mesure",
+          "Rôle inconnu du catalogue",
+          "2026-01-15",
+        ),
+      );
+      await client.query(
+        agent(TEST_COMPANY_B, A4, OFFICE_B, "Designer", designerRole, "2026-03-01"),
+      );
 
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 
@@ -80,10 +95,12 @@ describe(
       await client.query(office(TEST_COMPANY_B, OFFICE_B));
       const hired = (company: string, id: string, officeId: string, profile: string | null) =>
         client.query(
-          agent(company, id, officeId, "N", "R", "2026-01-01").replace(
-            "office_id, tool_access",
-            "office_id, profile_id, tool_access",
-          ).replace(`'${officeId}', '{"mode"`, `'${officeId}', ${profile === null ? "NULL" : `'${profile}'`}, '{"mode"`),
+          agent(company, id, officeId, "N", "R", "2026-01-01")
+            .replace("office_id, tool_access", "office_id, profile_id, tool_access")
+            .replace(
+              `'${officeId}', '{"mode"`,
+              `'${officeId}', ${profile === null ? "NULL" : `'${profile}'`}, '{"mode"`,
+            ),
         );
       await hired(TEST_COMPANY_A, A1, OFFICE_A, "reviewer");
       await expect(hired(TEST_COMPANY_A, A2, OFFICE_A, "reviewer")).rejects.toThrow(
