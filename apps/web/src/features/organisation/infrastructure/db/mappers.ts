@@ -146,6 +146,7 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   toolApproval: row.toolApproval as Agent["toolApproval"],
   model: row.model,
   officeId: row.officeId,
+  profileId: row.profileId,
   appearance: row.appearance,
   toolAccess: toToolAccess(row.toolAccess),
   createdAt: ms(row.createdAt),

@@ -17,6 +17,7 @@ const officeDto = {
 const agentDto = {
   id: "22222222-2222-4222-8222-222222222222",
   kind: "hired",
+  profileId: null,
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
@@ -438,12 +439,8 @@ describe("HttpOrganisationApi — fermeture d'un bureau (#44)", () => {
 
 describe("HttpOrganisationApi — recrutement", () => {
   const request = {
-    name: "Camille",
-    role: "Développeur front",
-    systemPrompt: "Tu es Camille.",
-    capabilities: ["read", "edit"],
+    profileId: "frontend-developer",
     model: "",
-    appearance: { color: "#3b82f6" },
     officeId: officeDto.id,
   };
 
@@ -455,6 +452,25 @@ describe("HttpOrganisationApi — recrutement", () => {
     expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual(request);
     expect(result).toEqual({ ok: true, value: agentDto });
+  });
+
+  it("lit le profil d'origine de l'agent (#299) ; absent : aucun profil, de mauvaise forme : indisponible", async () => {
+    const withProfile = fakeFetch(() =>
+      json(201, { agent: { ...agentDto, profileId: "reviewer" } }),
+    );
+    expect(await new HttpOrganisationApi(withProfile.fetchFn).hireAgent(request)).toEqual({
+      ok: true,
+      value: { ...agentDto, profileId: "reviewer" },
+    });
+    const { profileId: _omitted, ...legacy } = agentDto;
+    void _omitted;
+    const absent = fakeFetch(() => json(201, { agent: legacy }));
+    expect(await new HttpOrganisationApi(absent.fetchFn).hireAgent(request)).toEqual({
+      ok: true,
+      value: agentDto,
+    });
+    const broken = fakeFetch(() => json(201, { agent: { ...agentDto, profileId: 3 } }));
+    expect(await new HttpOrganisationApi(broken.fetchFn).hireAgent(request)).toEqual(unavailable);
   });
 
   it("renvoie le refus 4xx de l'API : message, champ et code (dont office_full)", async () => {
@@ -1432,19 +1448,11 @@ describe("HttpOrganisationApi : outils à demander d'un agent (#69)", () => {
     }
   });
 
-  it("envoie les capacités à l'embauche (jamais de liste), et garde la liste dans l'affectation réclamée", async () => {
+  it("n'envoie que le profil à l'embauche (jamais de fiche ni de liste), et garde la liste dans l'affectation réclamée", async () => {
     const hire = fakeFetch(() => json(201, { agent: agentDto }));
-    const request = {
-      name: "Camille",
-      role: "Dev",
-      systemPrompt: "",
-      capabilities: ["read", "edit"],
-      model: "",
-      appearance: { color: "#3b82f6" },
-      officeId: officeDto.id,
-    };
+    const request = { profileId: "frontend-developer", model: "", officeId: officeDto.id };
     await new HttpOrganisationApi(hire.fetchFn).hireAgent(request);
-    expect(JSON.parse(String(hire.calls[0]?.init.body)).capabilities).toEqual(["read", "edit"]);
+    expect(JSON.parse(String(hire.calls[0]?.init.body))).toEqual(request);
 
     const withList = {
       ...assignmentDto,

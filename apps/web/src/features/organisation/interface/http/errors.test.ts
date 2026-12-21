@@ -10,6 +10,7 @@ describe("table code d'erreur → statut HTTP", () => {
       unauthenticated: 401,
       not_found: 404,
       office_full: 409,
+      profile_already_hired: 409,
       seats_below_headcount: 409,
       office_not_empty: 409,
       agent_has_open_tasks: 409,

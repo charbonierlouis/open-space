@@ -119,11 +119,22 @@ const agentIdentity = {
  * Jamais de liste d'outils ni de politique à l'embauche (#187) : les permissions viennent des
  * capacités, calculées par le domaine (`toolPolicyFor`). Valeurs connues et doublons : domaine.
  */
-export const agentCreateSchema = z.strictObject({
+const agentCustomCreateSchema = z.strictObject({
   ...agentIdentity,
   capabilities: z.array(z.string()),
   officeId: id.nullable(),
 });
+/**
+ * Embauche d'un profil (#299) : seul l'identifiant du profil, le bureau et, au choix, le modèle
+ * partent du navigateur ; le serveur résout le profil et construit la fiche. Aucun champ de fiche
+ * n'est accepté avec `profileId` (clé inconnue : 400), sinon un client forgerait un agent « de profil ».
+ */
+export const agentProfileHireSchema = z.strictObject({
+  profileId: z.string().min(1).max(200),
+  officeId: id,
+  model: z.string().optional(),
+});
+export const agentCreateSchema = z.union([agentProfileHireSchema, agentCustomCreateSchema]);
 /**
  * Modification : aucun outil (`allowedTools`, `requestableTools` : clé inconnue, 400). `toolApproval`
  * ne vaut que pour un agent non restreint, ou en valeur inchangée : règle du domaine (`updateAgent`).

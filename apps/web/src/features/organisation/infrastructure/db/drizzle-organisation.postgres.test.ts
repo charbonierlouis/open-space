@@ -605,6 +605,22 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       }
     });
 
+    it("deux embauches simultanées du même profil dans deux bureaux : une seule réussit (index unique, #299)", async () => {
+      const { hire, open, deps } = await setup();
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        const first = await open(3, 0);
+        const second = await open(3, 0);
+        const results = await Promise.all([
+          hire.execute({ ...draft, profileId: "reviewer", officeId: first }),
+          hire.execute({ ...draft, profileId: "reviewer", officeId: second }),
+        ]);
+        expect(codes(results)).toEqual(["ok", "profile_already_hired"]);
+        const rows = await deps[0].run((tx) => tx.agents.list());
+        expect(rows.filter((agent) => agent.profileId === "reviewer")).toHaveLength(1);
+      }
+    });
+
     it("MoveAgent contre HireAgent vers le même bureau presque plein : jamais plus de places que d'agents", async () => {
       const { hire, move, open, headcount } = await setup();
       for (let round = 0; round < ROUNDS; round += 1) {

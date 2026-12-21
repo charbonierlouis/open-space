@@ -80,6 +80,7 @@ describe("DTO JSON", () => {
     expect(agentDto(agentFixture())).toEqual({
       id: "agent-1",
       kind: "hired",
+      profileId: null,
       name: "Ada",
       role: "Développeuse",
       systemPrompt: "Tu es Ada.",

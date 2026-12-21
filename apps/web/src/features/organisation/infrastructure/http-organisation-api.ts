@@ -177,9 +177,13 @@ function toAgent(raw: unknown): Agent | null {
   if (!isNumber(createdAt) || !isNumber(updatedAt)) return null;
   const toolAccess = toToolAccess(raw.toolAccess);
   if (!toolAccess) return null;
+  // Absent (serveur d'avant #299) : aucun profil connu.
+  const { profileId = null } = raw;
+  if (profileId !== null && !isString(profileId)) return null;
   return {
     id,
     kind,
+    profileId,
     name,
     role,
     systemPrompt,

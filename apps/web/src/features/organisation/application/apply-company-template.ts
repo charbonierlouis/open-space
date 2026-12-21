@@ -1,6 +1,7 @@
 import { findCompanyTemplate, templateSeats } from "../domain/company-template";
 import { conflict, type OrganisationError } from "../domain/errors";
 import { findRecruitmentProfile, hireDraftOf } from "../domain/recruitment-catalogue";
+import { ensureProfileNotHired } from "../domain/staffing";
 import { err, ok, type Result } from "../domain/result";
 import type { ToolDraft } from "../domain/tool";
 import { AddCompanyTool } from "./add-company-tool";
@@ -94,8 +95,12 @@ export class ApplyCompanyTemplate {
             // Les profils du catalogue sont vérifiés par ses tests : un profil absent serait un bug.
             const profile = findRecruitmentProfile(profileId);
             if (!profile) throw new Error(`Profil inconnu dans le modèle : ${profileId}`);
+            // Un profil déjà embauché (#299) n'est pas dupliqué : le modèle s'applique sans lui.
+            const present = ensureProfileNotHired(profile.id, await tx.agents.list());
+            if (!present.ok) continue;
             const hired = await this.hireAgent.executeIn(tx, {
               ...hireDraftOf(profile),
+              profileId: profile.id,
               officeId: opened.value.id,
             });
             if (!hired.ok) throw new TemplateRefused(hired.error);

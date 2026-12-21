@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm";
 import {
   CeoOfficeExistsError,
+  ProfileAlreadyHiredError,
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
@@ -120,6 +121,7 @@ function lockForCompany(db: Database, resource: string, companyId: Id): Promise<
 
 const SLOT_UNIQUE_CONSTRAINT = "offices_slot_unique";
 const SINGLE_CEO_OFFICE_INDEX = "offices_single_ceo";
+const AGENT_PROFILE_UNIQUE_INDEX = "agents_company_profile_unique";
 
 /**
  * Violation d'une contrainte d'unicité (SQLSTATE 23505) nommée. Drizzle enveloppe l'erreur du
@@ -495,16 +497,26 @@ export class DrizzleAgentRepository implements AgentRepository {
 
   async save(agent: Agent): Promise<void> {
     const row = { ...fromAgent(agent), companyId: this.companyId };
-    const written = await this.db
-      .insert(agents)
-      .values(row)
-      .onConflictDoUpdate({
-        target: agents.id,
-        set: withoutIdentity(row),
-        setWhere: eq(agents.companyId, this.companyId),
-      })
-      .returning({ id: agents.id });
-    assertWritten(written, "agent", agent.id);
+    try {
+      // SAVEPOINT : une violation d'unicité n'avorte que l'insertion, la transaction de l'appelant
+      // reste utilisable (le cas d'usage traduit ProfileAlreadyHiredError en erreur métier).
+      const written = await this.db.transaction((nested) =>
+        nested
+          .insert(agents)
+          .values(row)
+          .onConflictDoUpdate({
+            target: agents.id,
+            set: withoutIdentity(row),
+            setWhere: eq(agents.companyId, this.companyId),
+          })
+          .returning({ id: agents.id }),
+      );
+      assertWritten(written, "agent", agent.id);
+    } catch (error) {
+      if (isUniqueViolation(error, AGENT_PROFILE_UNIQUE_INDEX))
+        throw new ProfileAlreadyHiredError();
+      throw error;
+    }
   }
 
   async delete(id: Id): Promise<void> {

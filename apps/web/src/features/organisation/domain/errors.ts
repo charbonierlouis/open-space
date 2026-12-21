@@ -3,6 +3,7 @@ import { err, type Result } from "./result";
 /** Codes d'erreur métier sans champ associé. */
 export type ConflictCode =
   | "office_full"
+  | "profile_already_hired"
   | "seats_below_headcount"
   | "office_not_empty"
   | "agent_has_open_tasks"

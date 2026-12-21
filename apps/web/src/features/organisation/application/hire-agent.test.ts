@@ -3,6 +3,7 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { AgentHire } from "../domain/agent";
 import { HireAgent } from "./hire-agent";
+import { ProfileAlreadyHiredError, type OrganisationUnitOfWork } from "./ports";
 
 const draft: AgentHire = {
   name: "Ada",
@@ -128,5 +129,73 @@ describe("HireAgent : bureau du CEO (#87)", () => {
     const result = await new HireAgent(...world.deps).execute({ ...draft, officeId: "office-ceo" });
     expect(result).toMatchObject({ ok: false, error: { code: "ceo_office_no_hiring" } });
     expect(world.uow.snapshot()).toMatchObject({ agents: [], activity: [] });
+  });
+});
+
+describe("HireAgent : un profil n'est embauché qu'une fois par entreprise (#299)", () => {
+  const profiled = { ...draft, profileId: "designer" };
+
+  it("refuse un profil déjà présent, même dans un autre bureau, sans créer d'agent", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [
+        officeFixture({ id: "office-1" }),
+        officeFixture({ id: "office-2", slot: { x: 1, y: 0 } }),
+      ],
+    });
+    const hire = new HireAgent(...world.deps);
+    expect(await hire.execute({ ...profiled, officeId: "office-1" })).toMatchObject({
+      ok: true,
+      value: { profileId: "designer" },
+    });
+    const second = await hire.execute({ ...profiled, officeId: "office-2" });
+    expect(second).toMatchObject({ ok: false, error: { code: "profile_already_hired" } });
+    expect(world.uow.snapshot().agents).toHaveLength(1);
+    expect(world.uow.snapshot().activity).toHaveLength(1);
+  });
+
+  it("traduit la violation de l'index unique (course entre deux bureaux) en profile_already_hired", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    const [uow, ids, clock] = world.deps;
+    // Comme Postgres : la lecture ne voit pas encore l'autre embauche, l'écriture viole l'index.
+    const racing: OrganisationUnitOfWork = {
+      run: (work) =>
+        uow.run((tx) =>
+          work({
+            ...tx,
+            agents: {
+              ...tx.agents,
+              list: async () => [],
+              save: async () => {
+                throw new ProfileAlreadyHiredError();
+              },
+            },
+          }),
+        ),
+    };
+    const result = await new HireAgent(racing, ids, clock).execute({
+      ...profiled,
+      officeId: "office-1",
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "profile_already_hired" } });
+  });
+
+  it("réembaucher après un renvoi réussit", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    const hire = new HireAgent(...world.deps);
+    const first = await hire.execute({ ...profiled, officeId: "office-1" });
+    if (!first.ok) throw new Error("embauche attendue");
+    await world.uow.run((tx) => tx.agents.delete(first.value.id));
+    expect(await hire.execute({ ...profiled, officeId: "office-1" })).toMatchObject({ ok: true });
+  });
+
+  it("deux agents sans profil cohabitent (personnalisés)", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()] });
+    const hire = new HireAgent(...world.deps);
+    expect(await hire.execute({ ...draft, officeId: "office-1" })).toMatchObject({ ok: true });
+    expect(await hire.execute({ ...draft, officeId: "office-1" })).toMatchObject({ ok: true });
   });
 });

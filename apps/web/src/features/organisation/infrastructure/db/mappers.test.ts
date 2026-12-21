@@ -176,6 +176,7 @@ describe("tâche : tentative (ligne ⇄ entité)", () => {
 describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
   const explicit = { mode: "explicit", toolIds: ["docs", "browser"] } as const;
   const agentRow = {
+    profileId: null,
     id: "44444444-4444-4444-8444-444444444444",
     kind: "hired",
     name: "Ada",
