@@ -216,3 +216,20 @@ describe("applyToJournals", () => {
     expect(after["a2"]?.entries).toHaveLength(1);
   });
 });
+
+describe("appel d'outil accordé automatiquement (#298)", () => {
+  const mcp = (name: string): SessionEvent => tool({ q: "x" }, name);
+  const onlySlack = (toolName: string) => toolName.startsWith("mcp__slack__");
+
+  it("marque l'entrée quand la règle dit que le connecteur de l'outil est autorisé automatiquement", () => {
+    const board = applyToJournals({}, mcp("mcp__slack__post"), 5, onlySlack);
+    expect(board["a1"]?.entries[0]).toMatchObject({ kind: "other", autoAllowed: true });
+  });
+
+  it("ne marque ni un autre outil, ni un appel sans règle", () => {
+    const other = applyToJournals({}, mcp("mcp__notion__read"), 5, onlySlack);
+    expect(other["a1"]?.entries[0]).not.toHaveProperty("autoAllowed");
+    const noRule = applyToJournals({}, mcp("mcp__slack__post"), 5);
+    expect(noRule["a1"]?.entries[0]).not.toHaveProperty("autoAllowed");
+  });
+});
