@@ -153,6 +153,7 @@ describe("ClaudeSdkConnectorCatalog (#290, D1, D3)", () => {
         source: "user",
         transport: "stdio",
         command: "npx",
+        fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
       {
         name: "api",
@@ -160,12 +161,14 @@ describe("ClaudeSdkConnectorCatalog (#290, D1, D3)", () => {
         source: "user",
         transport: "http",
         url: "https://api.example.com/mcp",
+        fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
       {
         name: "claude.ai Figma",
         status: "connected",
         source: "claudeai",
         transport: "claudeai-proxy",
+        fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
       { name: "sans-config", status: "pending" },
     ]);

@@ -65,6 +65,7 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     maxConcurrentAgents?: number;
     driver?: D;
     connectors?: SessionCoreDeps["connectors"];
+    connectorTrust?: SessionCoreDeps["connectorTrust"];
   } = {},
 ): SessionHarness<D> {
   const launcher = new FakeAgentSessionLauncher();
@@ -87,6 +88,7 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     fs,
     skills,
     ...(options.connectors ? { connectors: options.connectors } : {}),
+    ...(options.connectorTrust ? { connectorTrust: options.connectorTrust } : {}),
     agentActionAudience,
     clock,
     scheduler,
