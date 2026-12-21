@@ -265,6 +265,19 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
       question: importPrompt.question,
       maxVariables: 10,
     });
+    // Test de caractérisation : la page ne reçoit que le texte de la demande (noms de variables,
+    // jamais leurs valeurs) et rien d'autre.
+    const loaded = JSON.stringify(ipc.invoke(CONSENT_CHANNELS.load, sender));
+    expect(loaded).toContain("YOUTUBE_API_KEY");
+    expect(loaded).not.toContain("SUPER-SECRET-VALUE");
+    expect(Object.keys(ipc.invoke(CONSENT_CHANNELS.load, sender) as object).sort()).toEqual([
+      "collects",
+      "lines",
+      "maxVariables",
+      "question",
+      "title",
+      "warnings",
+    ]);
     expect(submit(ipc, sender, {})).toEqual({ ok: true });
     expect(await result).toEqual({ approved: true });
   });

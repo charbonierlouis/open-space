@@ -108,4 +108,18 @@ describe("toClaudeDesktopDiscovered (#358)", () => {
     expect((event as { entries: unknown[] }).entries).toHaveLength(1);
     expect(CLAUDE_DESKTOP_ENTRY_ID_PATTERN.test("entry-1")).toBe(true);
   });
+
+  it("entrée importable sans nom proposé : écartée plutôt qu'envoyée", () => {
+    const event = toClaudeDesktopDiscovered(
+      ok([entry({ proposedName: null, importable: true, reason: null }), entry({ entryId: "e2" })]),
+    );
+    expect(
+      (event as unknown as { entries: { entryId: string }[] }).entries.map((e) => e.entryId),
+    ).toEqual(["e2"]);
+  });
+
+  it("entrée refusée sans motif : écartée", () => {
+    const event = toClaudeDesktopDiscovered(ok([entry({ importable: false, reason: null })]));
+    expect((event as unknown as { entries: unknown[] }).entries).toEqual([]);
+  });
 });
