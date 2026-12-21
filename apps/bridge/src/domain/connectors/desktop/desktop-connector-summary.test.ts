@@ -92,3 +92,19 @@ describe("desktopConnectorFingerprint", () => {
     );
   });
 });
+
+describe("summarizeDesktopConnector : plafond du nombre de secrets", () => {
+  it("secretCount est plafonné à 99", () => {
+    const env = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`V${i}`, "x"]));
+    const d: DesktopDeclaration = {
+      name: "a",
+      transport: "stdio",
+      command: "C:\\bin\\a.exe",
+      args: [],
+      env,
+      url: undefined,
+      headers: {},
+    };
+    expect(summarizeDesktopConnector(d, assessDesktopConnector(d, [])).secretCount).toBe(99);
+  });
+});

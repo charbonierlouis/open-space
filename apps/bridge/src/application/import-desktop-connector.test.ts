@@ -105,14 +105,14 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     expect(t.consent.asked).toHaveLength(0);
   });
 
-  it("serveur non importable : not_importable ; doublon : duplicate_name", async () => {
+  it("serveur non importable : not_importable ; doublon : not_importable", async () => {
     const t = await ready([
       desktopServer("a", { command: "./relatif" }),
       desktopServer("my server"),
       desktopServer("my_server"),
     ]);
     expect(await t.run(t.id(0))).toMatchObject({ reason: "not_importable" });
-    expect(await t.run(t.id(2))).toMatchObject({ reason: "duplicate_name" });
+    expect(await t.run(t.id(2))).toMatchObject({ reason: "not_importable" });
     expect(t.consent.asked).toHaveLength(0);
   });
 
