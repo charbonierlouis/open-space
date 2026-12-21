@@ -4,9 +4,10 @@ import type { AlwaysAllowOffer } from "./always-allow-view";
 
 const offer: AlwaysAllowOffer = {
   kind: "connector",
-  connectorId: "atlassian",
-  scope: "Connecteur Atlassian",
-  announcement: "Connecteur Atlassian réglé sur Automatique",
+  server: "atlassian",
+  scope: "Connecteur atlassian",
+  buttonLabel: "Autoriser pour cette tâche",
+  announcement: "Connecteur atlassian autorisé pour cette tâche",
   hint: "x",
 };
 
@@ -27,14 +28,13 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__getJiraIssue",
       alwaysAllow,
       answer,
-      sessionRaised: true,
       stillPending: () => true,
     });
     expect(alwaysAllow).toHaveBeenCalledWith("a1", "mcp__atlassian__getJiraIssue");
     expect(order).toEqual(["droit", "réponse"]);
     expect(outcome).toEqual({
       status: "done",
-      announcement: "Connecteur Atlassian réglé sur Automatique",
+      announcement: "Connecteur atlassian autorisé pour cette tâche",
     });
   });
 
@@ -46,7 +46,6 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__x",
       alwaysAllow: async () => ({ ok: false, message: "Le serveur n'a pas répondu." }),
       answer,
-      sessionRaised: true,
       stillPending: () => true,
     });
     expect(answer).not.toHaveBeenCalled();
@@ -64,48 +63,11 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__x",
       alwaysAllow: async () => ({ ok: true }),
       answer: () => false,
-      sessionRaised: true,
       stillPending: () => true,
     });
     expect(outcome.status).toBe("not_sent");
-    expect(outcome.announcement).toContain("Connecteur Atlassian réglé sur Automatique");
+    expect(outcome.announcement).toContain("Connecteur atlassian autorisé pour cette tâche");
     expect(outcome.announcement).toMatch(/réponse n'a pas pu être envoyée/);
-  });
-
-  it("bridge < 21 et connecteur : le droit est enregistré, pris en compte après la mise à jour", async () => {
-    const outcome = await alwaysAllowAndAnswer({
-      offer,
-      agentId: "a1",
-      tool: "mcp__atlassian__x",
-      alwaysAllow: async () => ({ ok: true }),
-      answer: () => true,
-      sessionRaised: false,
-      stillPending: () => true,
-    });
-    expect(outcome).toEqual({
-      status: "done",
-      announcement:
-        "Connecteur Atlassian réglé sur Automatique (pris en compte après la mise à jour de l'application)",
-    });
-  });
-
-  it("bridge < 21 et capacité : message inchangé (le droit s'applique à la prochaine tâche)", async () => {
-    const outcome = await alwaysAllowAndAnswer({
-      offer: {
-        kind: "capability",
-        capability: "commands",
-        scope: "Lancer des commandes",
-        announcement: "Lancer des commandes réglé sur Automatique",
-        hint: "x",
-      },
-      agentId: "a1",
-      tool: "Bash",
-      alwaysAllow: async () => ({ ok: true }),
-      answer: () => true,
-      sessionRaised: false,
-      stillPending: () => true,
-    });
-    expect(outcome.announcement).toBe("Lancer des commandes réglé sur Automatique");
   });
 
   it("la demande n'attend plus à la fin de l'enregistrement : aucune réponse, le droit est dit enregistré", async () => {
@@ -116,13 +78,12 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
       tool: "mcp__atlassian__x",
       alwaysAllow: async () => ({ ok: true }),
       answer,
-      sessionRaised: true,
       stillPending: () => false,
     });
     expect(answer).not.toHaveBeenCalled();
     expect(outcome.status).toBe("gone");
     expect(outcome.announcement).toBe(
-      "Connecteur Atlassian réglé sur Automatique, mais la demande n'attendait plus.",
+      "Connecteur atlassian autorisé pour cette tâche, mais la demande n'attendait plus.",
     );
   });
 
@@ -137,7 +98,6 @@ describe("alwaysAllowAndAnswer : enregistrer le droit, puis répondre « autoris
         return { ok: true };
       },
       answer: () => true,
-      sessionRaised: true,
       stillPending: () => pending,
     });
     expect(outcome.status).toBe("gone");
@@ -150,6 +110,7 @@ describe("alwaysAllowAndAnswer : une skill (#209)", () => {
       kind: "skill",
       skill: "jira-ticket-analysis",
       scope: "Skill jira-ticket-analysis",
+      buttonLabel: "Toujours autoriser",
       announcement: "Skill jira-ticket-analysis réglée sur Automatique",
       hint: "x",
     };
@@ -160,7 +121,6 @@ describe("alwaysAllowAndAnswer : une skill (#209)", () => {
       tool: "Skill",
       alwaysAllow,
       answer: () => true,
-      sessionRaised: true,
       stillPending: () => true,
     });
     expect(alwaysAllow).toHaveBeenCalledWith("a1", "Skill", "jira-ticket-analysis");

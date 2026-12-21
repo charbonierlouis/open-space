@@ -26,15 +26,11 @@ describe("page locale d'accord (fichiers embarqués)", () => {
     expect(renderer).not.toMatch(/console\./);
   });
 
-  it("clé déjà rangée : le libellé de la clé dit « garder la clé rangée » (#148)", () => {
-    expect(html).toMatch(/<label id="key-label" for="key">[^<]*aucune clé/);
-    expect(renderer).toContain("request.storedCredential");
-    expect(renderer).toContain("garder la clé rangée");
-    expect(renderer).toContain('$("key-label").textContent');
-  });
-
-  it("clé rangée : le libellé annonce aussi le geste « - » pour la supprimer (#148)", () => {
-    expect(renderer).toContain("- : la supprimer");
+  it("plus de clé rangée ni de client OAuth (#290)", () => {
+    expect(renderer).not.toContain("storedCredential");
+    expect(renderer).not.toContain("garder la clé rangée");
+    expect(html).not.toMatch(/id="oauth-client"/);
+    expect(renderer).not.toContain("oauth_client");
   });
 
   it("les champs de saisie secrets sont masqués", () => {

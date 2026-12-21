@@ -213,6 +213,15 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
       };
     case "ToolStatusChanged":
       return { type: "tool.status", ...toLinkReport(event.report) };
+    case "ConnectorsListed":
+      return event.listing.state === "ok"
+        ? {
+            type: "connectors.listed",
+            state: "ok",
+            connectors: event.listing.connectors,
+            truncated: event.listing.truncated,
+          }
+        : { type: "connectors.listed", state: "unavailable" };
     case "BrowserActionRecorded": {
       // Champ par champ : rien d'autre que le journal (jamais une valeur saisie) n'atteint le protocole.
       const { entry } = event;

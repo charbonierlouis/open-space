@@ -35,7 +35,6 @@ const promptSchema = z.strictObject({
   warnings: z.array(z.string().max(MAX_PROMPT_WARNING)).max(MAX_PROMPT_WARNINGS),
   collects: z.enum(["none", "environment", "access_key"]),
   question: z.string().min(1).max(MAX_PROMPT_QUESTION).optional(),
-  storedCredential: z.boolean().optional(),
 });
 
 const secretMap = z
@@ -65,7 +64,6 @@ const answerSchema = z.union([
   z.strictObject({
     approved: z.literal(true),
     credential: credentialSchema.optional(),
-    clearCredential: z.literal(true).optional(),
   }),
 ]);
 

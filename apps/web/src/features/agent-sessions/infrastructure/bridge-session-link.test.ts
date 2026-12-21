@@ -286,37 +286,7 @@ describe("BridgeSessionLink", () => {
       ]);
     });
 
-    it("AnswerPermission « toujours » : alwaysAllow part avec un bridge v21 ou plus (#207)", () => {
-      for (const version of [21, 22]) {
-        channel.posted.length = 0;
-        new BridgeSessionLink(channel, () => version).send({
-          type: "AnswerPermission",
-          requestId: "r1",
-          allow: true,
-          alwaysAllow: true,
-        });
-        expect(channel.posted).toEqual([
-          { type: "permission.response", requestId: "r1", allow: true, alwaysAllow: true },
-        ]);
-      }
-    });
-
-    it("AnswerPermission « toujours » : un bridge v20 ou de version inconnue reçoit un simple accord", () => {
-      for (const version of [20, 18, null]) {
-        channel.posted.length = 0;
-        new BridgeSessionLink(channel, () => version).send({
-          type: "AnswerPermission",
-          requestId: "r1",
-          allow: true,
-          alwaysAllow: true,
-        });
-        expect(channel.posted).toEqual([
-          { type: "permission.response", requestId: "r1", allow: true },
-        ]);
-      }
-    });
-
-    it("sans version fournie, le drapeau n'est jamais envoyé", () => {
+    it("AnswerPermission « toujours » : alwaysAllow part toujours (le plus ancien bridge accepté est v27, #290)", () => {
       new BridgeSessionLink(channel).send({
         type: "AnswerPermission",
         requestId: "r1",
@@ -324,7 +294,19 @@ describe("BridgeSessionLink", () => {
         alwaysAllow: true,
       });
       expect(channel.posted).toEqual([
-        { type: "permission.response", requestId: "r1", allow: true },
+        { type: "permission.response", requestId: "r1", allow: true, alwaysAllow: true },
+      ]);
+    });
+
+    it("AnswerPermission refusée : jamais de drapeau « toujours »", () => {
+      new BridgeSessionLink(channel).send({
+        type: "AnswerPermission",
+        requestId: "r1",
+        allow: false,
+        alwaysAllow: true,
+      });
+      expect(channel.posted).toEqual([
+        { type: "permission.response", requestId: "r1", allow: false },
       ]);
     });
 

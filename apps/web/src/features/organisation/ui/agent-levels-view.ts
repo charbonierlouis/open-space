@@ -1,6 +1,10 @@
-import { AGENT_CAPABILITIES, type AgentCapability } from "@open-space/shared/domain";
+import {
+  AGENT_CAPABILITIES,
+  type AgentCapability,
+  type SkillLevels,
+} from "@open-space/shared/domain";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
-import type { Agent } from "../domain/agent";
+import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import {
   allowedLevelsFor,
   capabilityLevelsOf,
@@ -12,6 +16,7 @@ import {
 import { CAPABILITY_LABELS } from "./capability-labels";
 import { agentGoneMessage } from "./agent-sheet-view";
 import { NOT_READY_MESSAGE } from "./office-errors-view";
+import { isSkillsDirty, skillLevelsToSave } from "./skill-levels-view";
 
 // Modèle de vue du réglage des droits d'un agent restreint depuis sa fiche (#203). Les niveaux
 // permis viennent du domaine (`allowedLevelsFor`) : aucune règle dupliquée. Pur, sans React.
@@ -130,4 +135,29 @@ export function describeSetPermissionsFailure(failure: AgentChangeFailure, name:
           return failure.message;
       }
   }
+}
+
+/** Ce que « Enregistrer » envoie à l'API : capacités et/ou niveaux des skills (#203, #209). */
+export interface PermissionChange {
+  readonly levels?: CapabilityLevels;
+  readonly skillLevels?: SkillLevels;
+}
+
+/**
+ * Ce qu'il y a à enregistrer, ou `null` si rien n'a changé. Les capacités ne partent que pour un agent
+ * restreint ; les skills partent dès qu'un niveau diffère (retrait compris). Depuis #290, plus aucun
+ * niveau par connecteur : Claude Code porte les connecteurs.
+ */
+export function permissionChange(
+  agent: Agent,
+  draft: CapabilityLevels,
+  skillDraft: SkillLevels = agent.skillLevels ?? {},
+): PermissionChange | null {
+  const levelsChanged = !isUnrestrictedAgent(agent) && isDirty(agent, draft);
+  const skillsChanged = isSkillsDirty(agent.skillLevels, skillDraft);
+  if (!levelsChanged && !skillsChanged) return null;
+  return {
+    ...(levelsChanged && { levels: draft }),
+    ...(skillsChanged && { skillLevels: skillLevelsToSave(skillDraft) }),
+  };
 }

@@ -10,11 +10,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  CONNECTOR_LEVELS_PROTOCOL_VERSION,
-  SKILL_LEVELS_PROTOCOL_VERSION,
-} from "@open-space/shared/domain";
-import type { Id, ToolLinkMethod } from "@open-space/shared/domain";
+import { SKILL_LEVELS_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { mcpServerOfTool, type ClaudeConnector, type Id } from "@open-space/shared/domain";
+import type { ClaudeConnectorsBridge } from "@/features/organisation/application/claude-connectors-bridge";
+import { autoAllowedServers } from "@/features/organisation/domain/connector-trust";
+import { useClaudeConnectorList } from "./use-claude-connector-list";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
@@ -49,11 +49,19 @@ import {
   type DeliverableAccessValue,
 } from "@/features/organisation/ui/deliverable-access-context";
 import { composeToolLink } from "@/features/organisation/ui/compose-tool-link";
-import { composeToolProbe } from "@/features/organisation/ui/compose-tool-probe";
-import type { ToolProbeBridge } from "@/features/organisation/application/tool-probe-bridge";
+import { composeClaudeConnectors } from "@/features/organisation/ui/compose-claude-connectors";
+import type { ClaudeConnectorsAccess } from "@/features/organisation/ui/claude-connectors-access";
 import { composeToolDiscovery } from "@/features/organisation/ui/compose-tool-discovery";
-import type { ClaudeImportAccess } from "@/features/organisation/ui/claude-import-access";
-import { isToolDiscoveryAvailable } from "@/features/bridge-connection/domain/command-policy";
+import type {
+  ClaudeDesktopImportAccess,
+  ClaudeImportAccess,
+} from "@/features/organisation/ui/claude-import-access";
+import {
+  isClaudeConnectorsAvailable,
+  isClaudeDesktopImportAvailable,
+  supportsConnectorTrust,
+  isToolDiscoveryAvailable,
+} from "@/features/bridge-connection/domain/command-policy";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
 import { composeTaskExecution } from "@/features/organisation/ui/compose-task-execution";
@@ -96,22 +104,30 @@ export interface LiveWork {
   readonly ceo: LiveCeo;
   readonly toolLinks: LiveToolLinks;
   readonly claudeImport: ClaudeImportAccess;
-  /** Détection d'un serveur MCP par son adresse (#194), demandée à « Ajouter un autre connecteur ». */
-  readonly toolProbe: ToolProbeBridge;
+  /** Connecteurs de Claude Code (#290) : liste, ajout, retrait, connexion (accord sur l'ordinateur). */
+  readonly claudeConnectors: ClaudeConnectorsAccess;
+  /** Import des connecteurs de Claude Desktop (#359, v29) : fenêtre Outils seulement, jamais la création d'entreprise. */
+  readonly claudeDesktopImport: ClaudeDesktopImportAccess;
+  /** Autorisation automatique d'un connecteur (#298) : liste connue, et demande d'accord depuis une demande de permission. */
+  readonly connectorTrust: LiveConnectorTrust;
   readonly usage: LiveUsage;
   answerPermission: (
     requestId: Id,
     answer: { allow: boolean; message?: string; alwaysAllow?: true },
   ) => boolean;
-  /**
-   * L'assistant relevé pour la session en cours un droit passé en « Toujours autoriser » (#207) :
-   * version négociée du protocole ≥ `CONNECTOR_LEVELS_PROTOCOL_VERSION`.
-   */
-  readonly alwaysAllowRaisesSession: boolean;
   /** Le bridge négocié gère les niveaux par skill (v22+) : « Toujours autoriser » d'une skill est proposé (#209). */
   readonly skillLevelsSupported: boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+}
+
+/** Ce que la demande de permission sait des connecteurs de Claude Code (#298). */
+export interface LiveConnectorTrust {
+  /** La version négociée connaît l'autorisation automatique (v28). */
+  readonly supported: boolean;
+  /** Dernière liste rapportée par le bridge ; `null` si inconnue. */
+  readonly connectors: readonly ClaudeConnector[] | null;
+  trust: ClaudeConnectorsBridge["trust"];
 }
 
 /**
@@ -196,9 +212,25 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   const negotiatedVersion = state.status === "connected" ? state.negotiatedProtocolVersion : null;
   // Lue à chaque lancement : la liste d'outils à demander ne part qu'à un assistant v18 ou plus (#69) ; « Toujours autoriser » (#207) ne part qu'à un assistant v21 ou plus.
   const currentVersion = useLatest(negotiatedVersion);
+  // Connecteurs de Claude Code (#298) : la liste sert à la demande de permission et à la mention « accordé
+  // automatiquement » du fil, relevée à l'arrivée de chaque appel d'outil (référence, sans recréer le magasin).
+  const claudeConnectorsBridge = useMemo(() => composeClaudeConnectors(channel), [channel]);
+  const trustSupported = supportsConnectorTrust(negotiatedVersion);
+  const connectorList = useClaudeConnectorList(
+    claudeConnectorsBridge,
+    state.status === "connected" && trustSupported,
+  );
+  const currentConnectors = useLatest(connectorList);
+  const autoAllowedTool = useCallback(
+    (tool: string) => {
+      const server = mcpServerOfTool(tool);
+      return server !== undefined && autoAllowedServers(currentConnectors()).has(server);
+    },
+    [currentConnectors],
+  );
   const live = useMemo(
-    () => composeLiveSessions(channel, undefined, forbids, currentVersion),
-    [channel, forbids, currentVersion],
+    () => composeLiveSessions(channel, undefined, forbids, autoAllowedTool),
+    [channel, forbids, autoAllowedTool],
   );
   // La liste des agents a changé (organisation chargée, agent embauché) : rejouer le refus sur les
   // demandes déjà en attente. Déclaré après `useLatest`, dont l'effet a déjà mis la liste à jour.
@@ -229,14 +261,10 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   );
 
   const projectCatalogue = useMemo(() => composeProjectCatalogue(channel), [channel]);
-  const toolBridge = useMemo(
-    () => composeToolLink(channel, currentVersion),
-    [channel, currentVersion],
-  );
+  const toolBridge = useMemo(() => composeToolLink(channel), [channel]);
   const toolLinkState = useToolLinks(toolBridge);
   // Outils déjà installés dans Claude (#148) : demandés à l'ouverture de la boîte d'import, jamais à la connexion.
   const discoveryBridge = useMemo(() => composeToolDiscovery(channel), [channel]);
-  const toolProbe = useMemo(() => composeToolProbe(channel), [channel]);
   // Modèles accessibles au compte (#125) : demandés à l'ouverture d'un sélecteur de modèle, jamais à la
   // connexion. `check` ne dépend que du canal : la réponse ne relance pas la demande.
   const modelBridge = useMemo(() => composeModelAvailability(channel), [channel]);
@@ -337,7 +365,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
   // Actions stables (liées au seul bridge) : un nouvel état des liaisons ne les recrée pas.
   const toolLinkActions = useMemo(
     () => ({
-      link: (tool: ToolRef, method?: ToolLinkMethod) => toolBridge.link(tool, method),
+      link: (tool: ToolRef) => toolBridge.link(tool),
       check: (tools: readonly ToolRef[]) => toolBridge.check(tools),
     }),
     [toolBridge],
@@ -354,6 +382,36 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
     [state.status, negotiatedVersion, discoveryBridge],
   );
 
+  const claudeConnectors = useMemo<ClaudeConnectorsAccess>(
+    () => ({
+      available: isClaudeConnectorsAvailable({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
+      trustSupported,
+      bridge: claudeConnectorsBridge,
+    }),
+    [state.status, negotiatedVersion, trustSupported, claudeConnectorsBridge],
+  );
+  const claudeDesktopImport = useMemo<ClaudeDesktopImportAccess>(
+    () => ({
+      available: isClaudeDesktopImportAvailable({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
+      bridge: claudeConnectorsBridge,
+    }),
+    [state.status, negotiatedVersion, claudeConnectorsBridge],
+  );
+  const connectorTrust = useMemo<LiveConnectorTrust>(
+    () => ({
+      supported: trustSupported,
+      connectors: connectorList,
+      trust: (name, trusted) => claudeConnectorsBridge.trust(name, trusted),
+    }),
+    [trustSupported, connectorList, claudeConnectorsBridge],
+  );
+
   const value = useMemo<LiveWork>(
     () => ({
       linked: state.status === "connected",
@@ -366,10 +424,10 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       ceo: { requests: ceoState.requests, ...ceoActions },
       toolLinks: { state: toolLinkState, ...toolLinkActions },
       claudeImport,
-      toolProbe,
+      claudeConnectors,
+      claudeDesktopImport,
+      connectorTrust,
       usage: liveUsage,
-      alwaysAllowRaisesSession:
-        negotiatedVersion !== null && negotiatedVersion >= CONNECTOR_LEVELS_PROTOCOL_VERSION,
       skillLevelsSupported:
         negotiatedVersion !== null && negotiatedVersion >= SKILL_LEVELS_PROTOCOL_VERSION,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
@@ -388,7 +446,9 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       toolLinkState,
       toolLinkActions,
       claudeImport,
-      toolProbe,
+      claudeConnectors,
+      claudeDesktopImport,
+      connectorTrust,
       liveUsage,
       negotiatedVersion,
     ],

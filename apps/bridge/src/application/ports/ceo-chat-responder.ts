@@ -31,7 +31,7 @@ export class CeoChatUsageLimitError extends Error {
 
 /**
  * Fait répondre le CEO : une session Claude sans aucun outil du SDK, avec les seuls outils internes
- * de lecture du contexte et `propose_task` et, en protocole 26, `propose_routine`. Rejette en cas d'erreur d'exécution
+ * de lecture du contexte et `propose_task` et, en protocole 30, `propose_routine`. Rejette en cas d'erreur d'exécution
  * (`CeoChatUsageLimitError` pour la limite d'utilisation) ; `signal` arrête la session.
  */
 export interface CeoChatResponder {

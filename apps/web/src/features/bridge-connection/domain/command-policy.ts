@@ -1,8 +1,10 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
+  CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
+  CONNECTOR_TRUST_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
-  TOOL_PROBE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 /**
@@ -11,10 +13,15 @@ import {
  */
 const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "tools.discover": TOOL_DISCOVERY_PROTOCOL_VERSION,
-  "tools.store_secrets": TOOL_DISCOVERY_PROTOCOL_VERSION,
   "ceo.message": CEO_CHAT_PROTOCOL_VERSION,
   "ceo.chat_cancel": CEO_CHAT_PROTOCOL_VERSION,
-  "tools.probe": TOOL_PROBE_PROTOCOL_VERSION,
+  "connectors.list": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.add": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.login": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.remove": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.trust": CONNECTOR_TRUST_PROTOCOL_VERSION,
+  "connectors.discover_claude_desktop": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
+  "connector.import": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
 };
 
@@ -41,11 +48,45 @@ export function isToolDiscoveryAvailable(state: {
 }
 
 /**
- * La détection d'un serveur MCP par son adresse (#192) n'est possible qu'avec un bridge qui connaît
- * la sonde (v20) ; en dessous, ou sans version négociée, le site ouvre le formulaire « Avancé ».
+ * Les connecteurs de Claude Code (#290) — liste, ajout, connexion, retrait — ne sont proposés qu'à un
+ * bridge qui les connaît (v27, atteinte par toute connexion acceptée) ; sans version négociée, rien.
  */
-export function supportsToolProbe(negotiatedVersion: number | null): boolean {
-  return (negotiatedVersion ?? 0) >= TOOL_PROBE_PROTOCOL_VERSION;
+export function supportsClaudeConnectors(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CLAUDE_CONNECTORS_PROTOCOL_VERSION;
+}
+
+/**
+ * L'autorisation automatique d'un connecteur (#297) — commande `connector.trust` et champ
+ * `autoAllowed` — n'est proposée qu'à un bridge qui la connaît (v28) ; sans version négociée, rien.
+ */
+export function supportsConnectorTrust(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CONNECTOR_TRUST_PROTOCOL_VERSION;
+}
+
+/** Les connecteurs de Claude Code sont gérables si l'ordinateur est relié ET la version négociée les connaît. */
+export function isClaudeConnectorsAvailable(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): boolean {
+  return state.status === "connected" && supportsClaudeConnectors(state.negotiatedProtocolVersion);
+}
+
+/**
+ * L'import des connecteurs de Claude Desktop (#359) — commandes `connectors.discover_claude_desktop` et
+ * `connector.import` — n'est proposé qu'à un bridge qui les connaît (v29) ; sans version négociée, rien.
+ */
+export function supportsClaudeDesktopImport(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION;
+}
+
+/** Les connecteurs de Claude Desktop sont importables si l'ordinateur est relié ET la version négociée l'autorise. */
+export function isClaudeDesktopImportAvailable(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): boolean {
+  return (
+    state.status === "connected" && supportsClaudeDesktopImport(state.negotiatedProtocolVersion)
+  );
 }
 
 /** La discussion avec le CEO n'est possible qu'avec un bridge qui la connaît (v17). */

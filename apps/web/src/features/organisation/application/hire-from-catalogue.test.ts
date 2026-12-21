@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { modelChoiceToModel } from "../domain/model-choice";
-import { RECRUITMENT_CATALOGUE, hireDraftOf } from "../domain/recruitment-catalogue";
+import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { HireFromCatalogue } from "./hire-from-catalogue";
 
 const profile = RECRUITMENT_CATALOGUE[0]!;
@@ -22,9 +22,10 @@ describe("HireFromCatalogue", () => {
       office,
       agents: api.agents,
     });
+    // Le navigateur n'envoie que le profil : le serveur construit la fiche (#299).
     expect(api.hired).toEqual([
       {
-        ...hireDraftOf(profile),
+        profileId: profile.id,
         model: modelChoiceToModel(profile.recommendedModel),
         officeId: "o1",
       },
@@ -36,10 +37,11 @@ describe("HireFromCatalogue", () => {
     });
   });
 
-  it("n'envoie que les capacités du profil, jamais de liste d'outils brute (#187)", async () => {
+  it("n'envoie jamais de fiche ni de liste d'outils brute (#187, #299)", async () => {
     const { api, hire } = setup();
     await hire.execute({ profileId: "reviewer", office, agents: api.agents });
-    expect(api.hired[0]?.capabilities).toEqual(["read", "commands"]);
+    expect(api.hired[0]).not.toHaveProperty("capabilities");
+    expect(api.hired[0]).not.toHaveProperty("systemPrompt");
     expect(api.hired[0]).not.toHaveProperty("allowedTools");
     expect(api.hired[0]).not.toHaveProperty("requestableTools");
     expect(api.hired[0]).not.toHaveProperty("toolApproval");
@@ -47,12 +49,12 @@ describe("HireFromCatalogue", () => {
     expect(api.agents.at(-1)?.requestableTools).toEqual([...CAPABILITY_TOOLS.commands]);
   });
 
-  it("envoie le nom de base : le serveur (autorité) choisit le suffixe", async () => {
+  it("n'envoie que le profil : le serveur (autorité) construit la fiche et choisit le suffixe", async () => {
     const { api, hire } = setup([
       agentFixture({ id: "1", officeId: "o1", name: profile.draft.name }),
     ]);
     const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
-    expect(api.hired[0]?.name).toBe(profile.draft.name);
+    expect(api.hired[0]?.profileId).toBe(profile.id);
     expect(result.ok && result.value.name).toBe(`${profile.draft.name} (2)`);
   });
 
@@ -63,8 +65,32 @@ describe("HireFromCatalogue", () => {
     ]);
     const stale = api.agents.slice(0, 1);
     const result = await hire.execute({ profileId: profile.id, office, agents: stale });
-    expect(api.hired[0]?.name).toBe(profile.draft.name);
+    expect(api.hired[0]?.profileId).toBe(profile.id);
     expect(result.ok && result.value.name).toBe(`${profile.draft.name} (3)`);
+  });
+
+  it("refuse un profil déjà embauché dans l'entreprise sans appeler l'API (#299)", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "x", officeId: "autre-bureau", profileId: profile.id }),
+    ]);
+    const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "profile_already_hired" },
+    });
+    expect(api.hired).toEqual([]);
+  });
+
+  it("refuse un profil déjà embauché dans l'entreprise sans appeler l'API (#299)", async () => {
+    const { api, hire } = setup([
+      agentFixture({ id: "x", officeId: "autre-bureau", profileId: profile.id }),
+    ]);
+    const result = await hire.execute({ profileId: profile.id, office, agents: api.agents });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "profile_already_hired" },
+    });
+    expect(api.hired).toEqual([]);
   });
 
   it("refuse un profil inconnu sans appeler l'API", async () => {
@@ -153,14 +179,12 @@ describe("HireFromCatalogue : profil créé par vous (#13)", () => {
     });
     if (!created.ok) throw new Error("création attendue");
     const result = await hire.execute({ profileId: created.value.id, office, agents: api.agents });
-    expect(api.hired[0]).toMatchObject({
+    expect(api.hired[0]).toEqual({ profileId: created.value.id, model: "haiku", officeId: "o1" });
+    expect(result.ok && result.value).toMatchObject({
       name: "Léa",
       systemPrompt: "Tu relis les textes.",
-      capabilities: ["read", "commands"],
-      model: "haiku",
-      officeId: "o1",
+      profileId: created.value.id,
     });
-    expect(result.ok && result.value.name).toBe("Léa");
     // Seule la lecture est auto-approuvée : calculé comme le serveur, depuis les capacités.
     expect(api.agents.at(-1)).toMatchObject({
       allowedTools: ["Read", "Glob", "Grep", "LS"],

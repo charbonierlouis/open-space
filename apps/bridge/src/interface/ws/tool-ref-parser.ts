@@ -3,9 +3,7 @@ import {
   MAX_TOOL_ID_LENGTH,
   TOOL_ID_PATTERN,
   TOOL_KINDS,
-  TOOL_TRANSPORTS,
   type ToolKind,
-  type ToolTransport,
 } from "@open-space/shared/domain";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 
@@ -20,8 +18,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const isKind = (value: unknown): value is ToolKind =>
   typeof value === "string" && (TOOL_KINDS as readonly string[]).includes(value);
-const isTransport = (value: unknown): value is ToolTransport =>
-  typeof value === "string" && (TOOL_TRANSPORTS as readonly string[]).includes(value);
 
 /** Référence de forme correcte (champs superflus retirés), ou `null`. */
 export function parseToolRef(value: unknown): ToolRef | null {
@@ -36,16 +32,6 @@ export function parseToolRef(value: unknown): ToolRef | null {
       return { kind, id, name };
     case "plugin":
       return typeof value.path === "string" ? { kind, id, name, path: value.path } : null;
-    case "connector": {
-      const { transport } = value;
-      if (!isTransport(transport)) return null;
-      if (transport === "stdio") {
-        return typeof value.command === "string"
-          ? { kind, id, name, transport, command: value.command }
-          : null;
-      }
-      return typeof value.url === "string" ? { kind, id, name, transport, url: value.url } : null;
-    }
   }
 }
 

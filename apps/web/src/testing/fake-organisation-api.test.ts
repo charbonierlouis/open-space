@@ -444,36 +444,34 @@ describe("FakeOrganisationApi.listDeliverables (#124)", () => {
 });
 
 describe("FakeOrganisationApi.hireAgent (fidèle à l'API, #187)", () => {
-  const request = {
-    name: "Ada",
-    role: "Dev",
-    systemPrompt: "",
-    model: "",
-    appearance: { color: "#112233" },
-    officeId: "o1",
-  };
+  const request = { profileId: "frontend-developer", model: "", officeId: "o1" };
   const setup = () => new FakeOrganisationApi({ offices: [officeFixture({ id: "o1", seats: 3 })] });
 
-  it("valide les capacités comme le domaine : vides, inconnues ou en double refusées", async () => {
-    for (const capabilities of [[], ["teleport"], ["read", "read"]]) {
-      const api = setup();
-      expect(await api.hireAgent({ ...request, capabilities })).toMatchObject({
-        ok: false,
-        error: { kind: "rejected", code: "invalid", field: "capabilities" },
-      });
-      expect(api.agents).toEqual([]);
-    }
+  it("résout le profil comme le serveur : un profil inconnu est refusé, aucun agent créé", async () => {
+    const api = setup();
+    expect(await api.hireAgent({ ...request, profileId: "inconnu" })).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "unknown_reference", field: "profileId" },
+    });
+    expect(api.agents).toEqual([]);
   });
 
-  it("valide aussi le reste (nom vide) et crée un agent restreint par ses capacités", async () => {
-    expect(
-      await setup().hireAgent({ ...request, name: " ", capabilities: ["read"] }),
-    ).toMatchObject({ ok: false, error: { code: "invalid", field: "name" } });
+  it("construit la fiche du profil : agent restreint par ses capacités, rattaché à son profil", async () => {
     const api = setup();
-    expect(await api.hireAgent({ ...request, capabilities: ["read", "edit"] })).toMatchObject({
+    expect(await api.hireAgent(request)).toMatchObject({
       ok: true,
-      value: toolPolicyFor(["read", "edit"]),
+      value: { profileId: "frontend-developer", ...toolPolicyFor(["read", "edit", "commands"]) },
     });
+  });
+
+  it("refuse un profil déjà embauché (profile_already_hired), sans créer de second agent", async () => {
+    const api = setup();
+    await api.hireAgent(request);
+    expect(await api.hireAgent(request)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "profile_already_hired" },
+    });
+    expect(api.agents).toHaveLength(1);
   });
 });
 

@@ -101,6 +101,18 @@ export class CeoOfficeExistsError extends Error {
   }
 }
 
+/**
+ * Levée par `AgentRepository.save` quand l'entreprise aurait deux agents du même profil (index
+ * unique partiel `agents_company_profile_unique`, #299). Filet des embauches simultanées dans deux
+ * bureaux (deux verrous de bureau différents) : `HireAgent` la traduit en `profile_already_hired`.
+ */
+export class ProfileAlreadyHiredError extends Error {
+  constructor() {
+    super("Ce profil est déjà embauché dans votre entreprise.");
+    this.name = "ProfileAlreadyHiredError";
+  }
+}
+
 export interface OfficeRepository {
   get(id: Id): Promise<Office | null>;
   /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction (SELECT … FOR UPDATE). */
@@ -130,6 +142,7 @@ export interface AgentRepository {
   /** `officeId: null` = agents sans bureau ; absent = tous. */
   list(filter?: { officeId?: Id | null }): Promise<Agent[]>;
   countByOffice(officeId: Id): Promise<number>;
+  /** Lève `ProfileAlreadyHiredError` si un autre agent de l'entreprise vient déjà du même profil. */
   save(agent: Agent): Promise<void>;
   /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
   delete(id: Id): Promise<void>;

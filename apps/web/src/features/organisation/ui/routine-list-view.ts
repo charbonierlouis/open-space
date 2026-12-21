@@ -3,6 +3,7 @@ import type { RoutineListing } from "../application/routine-api";
 import type { RoutineLastResultKind } from "../domain/routine";
 import type { TaskRoutineLink } from "../domain/task";
 import { dayLabel, displaySummary, runLabel, shortRunLabel } from "./routine-format";
+import { blockedView, BLOCKED_BADGE, type BlockedView } from "./routine-blocked-view";
 import { costOf } from "./routine-form-view";
 
 // Modèle de vue de la liste des routines (#122) : tout ce que la carte d'une routine affiche, en
@@ -51,6 +52,8 @@ export interface RoutineCardView {
   readonly officeName: string;
   readonly active: boolean;
   readonly nextRun: string;
+  /** « lundi 14 décembre à 8:00 » : la prochaine échéance si la routine est active, sinon `null`. */
+  readonly upcoming: string | null;
   readonly lastResult: { readonly tone: ResultTone } | null;
   readonly lastResultText: string;
   /** Sous-titre du tableau : « Studio Web », ou « Studio Web · workflow Dév → Relecture ». */
@@ -65,6 +68,8 @@ export interface RoutineCardView {
   /** Fuseau, fin et politique en cas d'ordinateur éteint. */
   readonly details: readonly string[];
   readonly labels: { readonly switch: string; readonly edit: string; readonly history: string };
+  /** Le workflow de l'exécution en cours est en pause : motif et actions ; `null` sinon. */
+  readonly blocked: BlockedView | null;
 }
 
 const RESULTS: Record<
@@ -84,6 +89,12 @@ const RESULTS: Record<
   skipped_previous_running: {
     text: "Ignorée car l'exécution précédente n'était pas finie",
     short: "Ignorée · exécution en cours",
+    tone: "warning",
+    skipped: true,
+  },
+  skipped_previous_paused: {
+    text: "Sautée car le workflow attend votre action",
+    short: "Sautée · workflow en pause",
     tone: "warning",
     skipped: true,
   },
@@ -175,6 +186,7 @@ export function routineCards(
       const result = routine.lastResult;
       const known = result ? RESULTS[result.kind] : null;
       const when = result ? ` (${runLabel(result.dueAt, routine.timeZone, now)})` : "";
+      const blocked = blockedView(routine.blocked, routine.title);
       return {
         id: routine.id,
         title: routine.title,
@@ -184,12 +196,18 @@ export function routineCards(
         officeName: names.offices[routine.officeId] ?? "",
         active: routine.status === "active",
         nextRun: nextRunLabel(routine, now),
-        lastResult: known ? { tone: known.tone } : null,
-        lastResultText: known
-          ? known.skipped
-            ? `${known.text}${when}`
-            : `Dernière exécution : ${known.text}${when}`
-          : "Aucune exécution pour l'instant.",
+        upcoming:
+          routine.status === "active" && routine.nextRuns[0] !== undefined
+            ? runLabel(routine.nextRuns[0], routine.timeZone, now)
+            : null,
+        lastResult: blocked ? { tone: "warning" } : known ? { tone: known.tone } : null,
+        lastResultText: blocked
+          ? `Bloquée : étape « ${blocked.stepName} » en échec`
+          : known
+            ? known.skipped
+              ? `${known.text}${when}`
+              : `Dernière exécution : ${known.text}${when}`
+            : "Aucune exécution pour l'instant.",
         cost: costOf(routine.runsPerWeek, routine.schedule),
         details: detailsOf(routine, now),
         officeLine: officeLine(routine, names),
@@ -200,12 +218,17 @@ export function routineCards(
             : routine.nextRuns[0] === undefined
               ? "Terminée"
               : shortRunLabel(routine.nextRuns[0], routine.timeZone),
-        lastShort: known ? { text: known.short, tone: known.tone } : null,
+        lastShort: blocked
+          ? { text: BLOCKED_BADGE, tone: "warning" }
+          : known
+            ? { text: known.short, tone: known.tone }
+            : null,
         labels: {
           switch: `Routine « ${routine.title} » active`,
           edit: `Modifier « ${routine.title} »`,
           history: `Historique de « ${routine.title} »`,
         },
+        blocked,
       };
     });
 }

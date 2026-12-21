@@ -9,7 +9,7 @@ import {
   inertDeliverableDeps,
   inertDiscoveryDeps,
   inertModelDeps,
-  inertProbeDeps,
+  inertConnectorDeps,
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
@@ -30,7 +30,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
-    ...inertProbeDeps,
+    ...inertConnectorDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },
@@ -103,9 +103,9 @@ describe("CommandDispatcher — discussion avec le CEO (#126)", () => {
 
   it("transmet la version négociée au cas d'usage (l'outil de routine en dépend)", () => {
     const { send, versions } = setup();
-    send(message, 25);
-    send(message, 26);
-    expect(versions).toEqual([25, 26]);
+    send(message, 29);
+    send(message, 30);
+    expect(versions).toEqual([29, 30]);
   });
 
   it("ceo.message hors bornes : ceo.chat_failed invalid_request", () => {

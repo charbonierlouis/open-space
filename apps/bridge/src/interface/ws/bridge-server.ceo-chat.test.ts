@@ -183,13 +183,4 @@ describe("ceo.message via WebSocket (#126)", () => {
     expect(a.messages.at(-1)).toMatchObject({ reason: "invalid_request", requestId: "m1" });
     expect(sdk.calls).toHaveLength(0);
   });
-
-  it("connexion négociée en v16 : error, aucune session", async () => {
-    const sdk = controlledSdk();
-    const { port } = await start(sdk.queryFn);
-    const a = await authed(port, 16);
-    a.ws.send(message());
-    await vi.waitFor(() => expect(a.messages.at(-1)).toMatchObject({ type: "error" }));
-    expect(sdk.calls).toHaveLength(0);
-  });
 });

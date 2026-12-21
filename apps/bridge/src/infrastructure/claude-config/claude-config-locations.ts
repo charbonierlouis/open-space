@@ -1,12 +1,10 @@
 import path from "node:path";
 
-/** Emplacements des fichiers de configuration de Claude sur cet ordinateur. */
+/** Emplacements des fichiers de configuration de Claude lus par le bridge (#148, réduit par #290). */
 export interface ClaudeConfigLocations {
-  /** `~/.claude.json`, ou `$CLAUDE_CONFIG_DIR/.claude.json`. */
-  claudeJson: string;
   /** Registre des plugins installés de Claude Code. */
   installedPlugins: string;
-  /** `claude_desktop_config.json` ; absent si le système n'a pas d'emplacement connu. */
+  /** Configuration de Claude Desktop ; absente (`undefined`) si la plateforme n'en a pas. */
   desktopConfig: string | undefined;
 }
 
@@ -16,43 +14,42 @@ export interface LocateInput {
   platform: NodeJS.Platform;
 }
 
-const DESKTOP_FILE = "claude_desktop_config.json";
+/**
+ * Configuration de Claude Desktop : `%APPDATA%\Claude` sous Windows (absente sans `APPDATA`),
+ * `~/Library/Application Support/Claude` sous macOS, absente ailleurs.
+ *
+ * Installation MSIX (Microsoft Store) : Windows peut virtualiser ce fichier sous
+ * `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\`. Non cherché ici : l'emplacement
+ * n'a pas pu être confirmé sur une vraie installation et le résoudre exige de parcourir le disque
+ * (cette fonction n'y touche pas). À reprendre si le cas est confirmé.
+ */
+function desktopConfigPath(
+  home: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const file = "claude_desktop_config.json";
+  if (platform === "win32") {
+    const appData = env.APPDATA?.trim();
+    return appData ? path.join(appData, "Claude", file) : undefined;
+  }
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "Claude", file);
+  }
+  return undefined;
+}
 
 /**
- * Emplacements des configurations de Claude, sans toucher au disque. `CLAUDE_CONFIG_DIR`, s'il est
- * défini, remplace `~/.claude` : `.claude.json` et `plugins/` y sont alors cherchés. Claude Desktop :
- * macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`
- * (lu au mieux : il n'existe pas d'application officielle, la source y est le plus souvent absente) ;
- * ailleurs, aucun emplacement.
+ * Emplacement du registre des plugins de Claude Code, sans toucher au disque. `CLAUDE_CONFIG_DIR`, s'il
+ * est défini, remplace `~/.claude` : `plugins/` y est alors cherché. Les connecteurs MCP ne se lisent
+ * plus dans les fichiers (`~/.claude.json`, Claude Desktop) : ils viennent de Claude Code lui-même.
  */
 export function locateClaudeConfig({ home, env, platform }: LocateInput): ClaudeConfigLocations {
   const configured = env.CLAUDE_CONFIG_DIR?.trim();
-  const claudeJson = configured
-    ? path.join(path.resolve(configured), ".claude.json")
-    : path.join(home, ".claude.json");
   const installedPlugins = path.join(
     configured ? path.resolve(configured) : path.join(home, ".claude"),
     "plugins",
     "installed_plugins.json",
   );
-  return { claudeJson, installedPlugins, desktopConfig: desktopConfigOf(home, env, platform) };
-}
-
-function desktopConfigOf(
-  home: string,
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform,
-): string | undefined {
-  switch (platform) {
-    case "darwin":
-      return path.join(home, "Library", "Application Support", "Claude", DESKTOP_FILE);
-    case "win32": {
-      const appData = env.APPDATA?.trim();
-      return appData ? path.win32.join(appData, "Claude", DESKTOP_FILE) : undefined;
-    }
-    case "linux":
-      return path.join(home, ".config", "Claude", DESKTOP_FILE);
-    default:
-      return undefined;
-  }
+  return { installedPlugins, desktopConfig: desktopConfigPath(home, env, platform) };
 }

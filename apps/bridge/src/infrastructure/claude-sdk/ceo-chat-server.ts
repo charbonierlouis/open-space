@@ -23,12 +23,12 @@ const optionalString = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
 /**
- * Les outils internes du CEO, en processus (quatre, plus `propose_routine` dès le protocole 26). Les trois premiers ne lisent QUE le contexte
+ * Les outils internes du CEO, en processus (quatre, plus `propose_routine` dès le protocole 30). Les trois premiers ne lisent QUE le contexte
  * transmis par le navigateur (rien d'autre : ni fichier, ni réseau, ni serveur). `propose_task` et `propose_routine`
  * rendent une proposition au cas d'usage, qui la valide : elle ne crée rien. Les schémas ne sont qu'une
  * aide pour le modèle ; les arguments restent non fiables et sont relus défensivement.
  */
-/** `routineProposals` : `propose_routine` n'est déclaré que si le site annonce le protocole 26 (#226). */
+/** `routineProposals` : `propose_routine` n'est déclaré que si le site annonce le protocole 30 (#226). */
 export interface CeoChatToolsOptions {
   routineProposals?: boolean;
 }
@@ -147,7 +147,7 @@ function proposeRoutineTool(hooks: CeoChatHooks) {
   );
 }
 
-/** Serveur MCP en processus du CEO : les quatre outils ci-dessus, plus `propose_routine` dès le protocole 26. */
+/** Serveur MCP en processus du CEO : les quatre outils ci-dessus, plus `propose_routine` dès le protocole 30. */
 export function createCeoChatServer(
   context: CeoChatContext,
   hooks: CeoChatHooks,

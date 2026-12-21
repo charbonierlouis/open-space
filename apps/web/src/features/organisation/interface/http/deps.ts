@@ -26,6 +26,7 @@ import { GetEffectiveTools } from "../../application/get-effective-tools";
 import { GetOffice } from "../../application/get-office";
 import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
+import { HireProfile } from "../../application/hire-profile";
 import { ListActivity } from "../../application/list-activity";
 import { ListDeliverables } from "../../application/list-deliverables";
 import { ListAgents } from "../../application/list-agents";
@@ -136,6 +137,7 @@ export interface OrganisationUseCases {
   readonly updateOffice: UpdateOffice;
   readonly closeOffice: CloseOffice;
   readonly hireAgent: HireAgent;
+  readonly hireProfile: HireProfile;
   readonly listAgents: ListAgents;
   readonly getAgent: GetAgent;
   readonly updateAgent: UpdateAgent;
@@ -248,6 +250,7 @@ function createUseCases(
     updateOffice: new UpdateOffice(uow, ids, clock),
     closeOffice: new CloseOffice(uow, ids, clock),
     hireAgent: new HireAgent(uow, ids, clock),
+    hireProfile: new HireProfile(uow, ids, clock),
     listAgents: new ListAgents(uow),
     getAgent: new GetAgent(uow),
     updateAgent: new UpdateAgent(uow, ids, clock),

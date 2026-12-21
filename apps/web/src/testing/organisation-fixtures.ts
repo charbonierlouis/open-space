@@ -36,6 +36,7 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
 export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   id: "agent-1",
   kind: "hired",
+  profileId: null,
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
@@ -50,13 +51,12 @@ export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   ...override,
 });
 
-/** Connecteur http valide (sans secret) : un outil de l'entreprise. */
+/** Plugin local valide : un outil de l'entreprise (depuis #290, un outil est un plugin ou le navigateur). */
 export const toolFixture = (override: Partial<ToolRef> = {}): ToolRef => ({
   id: "docs",
-  kind: "connector",
+  kind: "plugin",
   name: "Documentation",
-  transport: "http",
-  url: "https://docs.example.com/mcp",
+  path: "plugins/docs",
   ...override,
 });
 
@@ -302,6 +302,7 @@ export const routineListingFixture = (override: Partial<RoutineListing> = {}): R
   approximateTime: "vers 8:00",
   nextRuns: [],
   lastResult: null,
+  blocked: null,
   runsPerWeek: 1,
   costly: false,
   ...override,

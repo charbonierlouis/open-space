@@ -8,12 +8,7 @@ import type { ProjectCatalogue } from "../application/project-catalogue";
 import type { CompanyTemplateView } from "../application/company-template-api";
 import type { ToolRef } from "../domain/tool";
 import type { ClaudeImportAccess } from "./claude-import-access";
-import { LinkFeaturedAfterCreation } from "../application/link-featured-after-creation";
-import type { ToolLinkBridge } from "../application/tool-link-bridge";
-import { addTool } from "../domain/tool";
-import { err, ok } from "../domain/result";
 import { CompanyToolsEditor } from "./company-tools-editor";
-import { composeConnectFeatured } from "./compose-connect-featured";
 import { composeCompanyTemplates } from "./compose-company-template";
 import { useCompany } from "./company-provider";
 import { useOrganisation } from "./organisation-provider";
@@ -71,13 +66,11 @@ function TemplateWindow({
   catalogue,
   linked,
   claudeImport,
-  link,
   onClose,
 }: {
   catalogue: ProjectCatalogue | null;
   linked: boolean;
   claudeImport?: ClaudeImportAccess;
-  link?: ToolLinkBridge["link"];
   onClose: () => void;
 }) {
   const { reload } = useOrganisation();
@@ -127,8 +120,6 @@ function TemplateWindow({
       setError(result.error.kind === "rejected" ? result.error.message : TEMPLATE_TEXT.failure);
       return;
     }
-    // Entreprise créée : les connecteurs proposés partent vers leur connexion si l'ordinateur est relié.
-    if (link) new LinkFeaturedAfterCreation({ link }).execute(tools, linked);
     reload();
     onClose();
   };
@@ -211,22 +202,6 @@ function TemplateWindow({
           <p className="text-sm text-[#3F3E4A]">{TEMPLATE_TEXT.toolsIntro}</p>
           <CompanyToolsEditor
             tools={tools}
-            onConnect={composeConnectFeatured(
-              {
-                add: async (draft) => {
-                  const added = addTool(tools, draft);
-                  if (!added.ok) {
-                    const { code, message } = added.error;
-                    return err({ kind: "rejected", code, message });
-                  }
-                  setTools((current) => [...current, added.value]);
-                  return ok(added.value);
-                },
-              },
-              { link: () => false },
-              false,
-            )}
-            linkAfterCreation={linked}
             claudeImport={claudeImport}
             onAdd={async (_draft, tool) => {
               setTools((current) => [...current, tool]);
@@ -353,12 +328,9 @@ export function CompanyTemplateDialog({
   catalogue,
   linked,
   claudeImport,
-  link,
 }: {
   catalogue: ProjectCatalogue | null;
   linked: boolean;
-  /** Demande de liaison d'un outil (bridge), pour connecter les connecteurs proposés après la création. */
-  link?: ToolLinkBridge["link"];
   /** « Importer depuis mon Claude » (#148) à l'étape « 3 · Outils », fourni par la composition. */
   claudeImport?: ClaudeImportAccess;
 }) {
@@ -378,7 +350,6 @@ export function CompanyTemplateDialog({
       catalogue={catalogue}
       linked={linked}
       claudeImport={claudeImport}
-      link={link}
       onClose={() => setDismissed(true)}
     />
   );

@@ -1,5 +1,6 @@
 import { MAX_TOOL_NAME_LENGTH } from "@open-space/shared/domain";
-import { createTool, slugifyToolName } from "./tool";
+import { createClaudeConnectorDraft, type ConnectorDraftInput } from "./claude-connector-draft";
+import { slugifyToolName } from "./tool";
 
 // Registre officiel MCP (#195) : une entrée décrit des serveurs distants (`remotes`) et/ou des
 // paquets locaux (`packages`). C'est une donnée NON fiable : une entrée n'est proposée que si elle
@@ -128,7 +129,7 @@ const TRANSPORTS: Readonly<Record<string, "http" | "sse">> = {
 };
 
 /**
- * Un serveur distant connectable : https, accepté par `createTool` (donc sans identifiant ni secret),
+ * Un serveur distant connectable : https, accepté par `createClaudeConnectorDraft` (donc sans identifiant ni secret),
  * sans gabarit `{variable}`. Les en-têtes facultatifs sont ignorés ; UN seul en-tête obligatoire,
  * secret, donne une clé d'accès ; tout autre besoin (en-tête obligatoire non secret, plusieurs
  * en-têtes) est hors de portée du MVP : écarté. `streamable-http` passe avant `sse`.
@@ -138,15 +139,16 @@ function candidateOf(remote: RegistryRemote): Candidate | null {
   if (transport === undefined) return null;
   const url = remote.url.trim();
   if (/[{}]/.test(url) || !url.toLowerCase().startsWith("https://")) return null;
-  const tool = createTool({ kind: "connector", name: "x", transport, url });
-  if (!tool.ok || tool.value.url === undefined) return null;
-  if (isLocalOrPrivateHost(new URL(tool.value.url).hostname)) return null;
+  const draft = createClaudeConnectorDraft({ name: "x", transport, url });
+  if (!draft.ok || draft.value.transport === "stdio") return null;
+  const accepted = draft.value.url;
+  if (isLocalOrPrivateHost(new URL(accepted).hostname)) return null;
   const required = remote.headers.filter((header) => header.isRequired);
   const order = transport === "http" ? 0 : 1;
-  if (required.length === 0) return { rank: order, url: tool.value.url, transport };
+  if (required.length === 0) return { rank: order, url: accepted, transport };
   const [header] = required;
   if (required.length === 1 && header?.isSecret && HEADER_NAME.test(header.name)) {
-    return { rank: 2 + order, url: tool.value.url, transport, headerName: header.name };
+    return { rank: 2 + order, url: accepted, transport, headerName: header.name };
   }
   return null;
 }
@@ -220,4 +222,18 @@ export function suggestionsFromRegistry(entries: readonly RegistryEntry[]): Conn
       return true;
     })
     .slice(0, MAX_REGISTRY_SUGGESTIONS);
+}
+
+/**
+ * Saisie du formulaire « Ajouter un connecteur » (#290) pour une suggestion : le nom du serveur (slug du
+ * nom affiché), le transport et l'adresse. Une clé d'accès garde l'adresse (la clé se saisit sur
+ * l'ordinateur, dans l'accord local). `null` pour une installation locale : rien à préremplir.
+ */
+export function connectorPrefillOf(suggestion: ConnectorSuggestion): ConnectorDraftInput | null {
+  if (suggestion.kind === "local_install") return null;
+  return {
+    name: slugifyToolName(suggestion.name),
+    transport: suggestion.transport,
+    url: suggestion.url,
+  };
 }

@@ -17,10 +17,12 @@ describe("negotiateProtocol : plage négociée", () => {
   });
 
   it("app dans la plage du bridge : la plus haute version commune", () => {
-    expect(negotiateProtocol({ protocolVersion: 12, maxProtocolVersion: 13 })).toEqual({
-      ok: true,
-      version: 13,
-    });
+    expect(
+      negotiateProtocol({
+        protocolVersion: MIN_PROTOCOL_VERSION,
+        maxProtocolVersion: PROTOCOL_VERSION,
+      }),
+    ).toEqual({ ok: true, version: PROTOCOL_VERSION });
   });
 
   it("app plus récente que le bridge : le bridge plafonne la négociation", () => {
@@ -30,8 +32,11 @@ describe("negotiateProtocol : plage négociée", () => {
     });
   });
 
-  it("max absent (site v12) : plage réduite au minimum annoncé", () => {
-    expect(negotiateProtocol({ protocolVersion: 12 })).toEqual({ ok: true, version: 12 });
+  it("max absent : plage réduite au minimum annoncé", () => {
+    expect(negotiateProtocol({ protocolVersion: MIN_PROTOCOL_VERSION })).toEqual({
+      ok: true,
+      version: MIN_PROTOCOL_VERSION,
+    });
   });
 
   it("hors plage, app trop récente : le bridge est trop ancien", () => {
@@ -99,13 +104,17 @@ describe("decideHandshake : ordre des refus", () => {
       kind: "accepted",
       protocolVersion: PROTOCOL_VERSION,
     });
-    expect(decideHandshake(hello({ protocolVersion: 12, maxProtocolVersion: 13 }))).toEqual({
+    expect(
+      decideHandshake(
+        hello({
+          protocolVersion: MIN_PROTOCOL_VERSION,
+          maxProtocolVersion: PROTOCOL_VERSION,
+        }),
+      ),
+    ).toEqual({ kind: "accepted", protocolVersion: PROTOCOL_VERSION });
+    expect(decideHandshake(hello({ protocolVersion: MIN_PROTOCOL_VERSION }))).toEqual({
       kind: "accepted",
-      protocolVersion: 13,
-    });
-    expect(decideHandshake(hello({ protocolVersion: 12 }))).toEqual({
-      kind: "accepted",
-      protocolVersion: 12,
+      protocolVersion: MIN_PROTOCOL_VERSION,
     });
   });
 
@@ -200,10 +209,12 @@ describe("decideHandshake : app.pair", () => {
 
   it("accepte un code valide avec la version négociée", () => {
     expect(pair()).toEqual({ kind: "accepted", protocolVersion: PROTOCOL_VERSION });
-    expect(pair({ protocolVersion: 12, maxProtocolVersion: 13 })).toEqual({
-      kind: "accepted",
-      protocolVersion: 13,
-    });
+    expect(
+      pair({
+        protocolVersion: MIN_PROTOCOL_VERSION,
+        maxProtocolVersion: PROTOCOL_VERSION,
+      }),
+    ).toEqual({ kind: "accepted", protocolVersion: PROTOCOL_VERSION });
   });
 
   it("une plage disjointe : désaccord sans maintenance ni essai consommé, même avec max", () => {

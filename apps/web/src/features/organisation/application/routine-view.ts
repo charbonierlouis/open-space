@@ -2,9 +2,12 @@ import { estimateRunsPerWeek } from "../domain/routine-summary";
 import {
   nextOccurrences,
   routineLastResult,
+  isRoutineRunFinished,
   type Routine,
+  type RoutineBlocked,
   type RoutineLastResult,
 } from "../domain/routine";
+import { currentStep } from "../domain/workflow-run";
 import type { OrganisationTransaction } from "./ports";
 
 /** Combien d'exécutions à venir la liste affiche (aperçu du réglage). */
@@ -16,6 +19,8 @@ export interface RoutineView {
   /** Les prochaines exécutions (ms) ; vide quand la routine est en pause ou terminée. */
   readonly nextRuns: readonly number[];
   readonly lastResult: RoutineLastResult | null;
+  /** Le workflow de l'exécution en cours est en pause ; `null` sinon. */
+  readonly blocked: RoutineBlocked | null;
   /** Exécutions par semaine en moyenne, mesurées sur les 28 jours qui suivent `now`. */
   readonly runsPerWeek: number;
 }
@@ -26,10 +31,24 @@ export async function routineView(
   now: number,
 ): Promise<RoutineView> {
   const [lastTask] = await tx.tasks.listByRoutine(routine.id, 1);
+  const run =
+    lastTask && !isRoutineRunFinished(lastTask)
+      ? await tx.workflowRuns.getActiveByTask(lastTask.id)
+      : null;
+  const blocked: RoutineBlocked | null =
+    run?.status === "paused"
+      ? {
+          stepName: currentStep(run).title,
+          pauseMessage: run.pauseMessage,
+          runId: run.id,
+          taskId: run.taskId,
+        }
+      : null;
   return {
     routine,
     nextRuns: routine.status === "active" ? nextOccurrences(routine, now, PREVIEW_RUNS) : [],
     lastResult: routineLastResult(lastTask ?? null, await tx.routines.latestSkip(routine.id)),
+    blocked,
     runsPerWeek: estimateRunsPerWeek(routine.schedule, routine.timeZone, now),
   };
 }

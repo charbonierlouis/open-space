@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createClaudeConnectorDraft } from "./claude-connector-draft";
 import {
   MAX_REGISTRY_DESCRIPTION_LENGTH,
+  connectorPrefillOf,
   MAX_REGISTRY_SUGGESTIONS,
   suggestionFromRegistryEntry,
   suggestionsFromRegistry,
   type RegistryEntry,
 } from "./connector-registry";
-import { createTool } from "./tool";
 
 // Le registre officiel MCP est une donnée NON fiable (#195) : une entrée n'est proposée que si
 // elle respecte les règles des outils (https, aucun secret, nom valide) ; le reste est écarté.
@@ -52,16 +53,50 @@ describe("entrée du registre vers suggestion", () => {
     expect(suggestion).toMatchObject({ name: "Notion" });
   });
 
-  it("l'adresse proposée est toujours acceptée par createTool", () => {
-    const suggestion = suggestionFromRegistryEntry(notion);
+  it("l'adresse proposée est toujours acceptée par le brouillon de connecteur", () => {
+    const suggestion = suggestionFromRegistryEntry({ ...notion, title: "Notion" });
     if (suggestion?.kind !== "connectable") throw new Error("connectable attendu");
-    const tool = createTool({
-      kind: "connector",
-      name: suggestion.name,
-      transport: suggestion.transport,
-      url: suggestion.url,
+    const prefill = connectorPrefillOf(suggestion);
+    expect(prefill).not.toBeNull();
+    expect(createClaudeConnectorDraft(prefill!).ok).toBe(true);
+  });
+
+  it("connectorPrefillOf : nom de serveur (slug), transport et adresse du formulaire d'ajout (#290)", () => {
+    const suggestion = suggestionFromRegistryEntry({ ...notion, title: "Notion Pro" });
+    expect(connectorPrefillOf(suggestion!)).toEqual({
+      name: "notion-pro",
+      transport: "http",
+      url: "https://mcp.notion.com/mcp",
     });
-    expect(tool.ok).toBe(true);
+  });
+
+  it("connectorPrefillOf : une clé d'accès garde l'adresse (la clé se saisit sur l'ordinateur)", () => {
+    const suggestion = suggestionFromRegistryEntry(
+      entry({
+        title: "Acme",
+        remotes: [
+          {
+            type: "streamable-http",
+            url: "https://acme.test/mcp",
+            headers: [{ name: "X-Api-Key", isRequired: true, isSecret: true }],
+          },
+        ],
+      }),
+    );
+    expect(suggestion).toMatchObject({ kind: "key_required" });
+    expect(connectorPrefillOf(suggestion!)).toEqual({
+      name: "acme",
+      transport: "http",
+      url: "https://acme.test/mcp",
+    });
+  });
+
+  it("connectorPrefillOf : une installation locale n'est pas préremplie (rien à ajouter en un clic)", () => {
+    const suggestion = suggestionFromRegistryEntry(
+      entry({ packages: [{ registryType: "npm", identifier: "@acme/serveur" }] }),
+    );
+    expect(suggestion).toMatchObject({ kind: "local_install" });
+    expect(connectorPrefillOf(suggestion!)).toBeNull();
   });
 
   it("un en-tête facultatif n'empêche pas la connexion en un clic", () => {

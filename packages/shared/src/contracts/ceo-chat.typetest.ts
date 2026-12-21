@@ -2,7 +2,7 @@
  * Tests de types de la discussion avec le CEO (#126, protocole v17) : `ceo.message` →
  * `ceo.delta`* / `ceo.proposal`? → `ceo.done` | `ceo.chat_failed`, annulation `ceo.chat_cancel`,
  * contexte transmis par le navigateur (bridge sans état), proposition de tâche ou de routine
- * (#223, protocole v26) et bornes du shared kernel. Vérifiés par le compilateur (`pnpm --filter @open-space/shared test`, qui lance
+ * (#223, protocole v30) et bornes du shared kernel. Vérifiés par le compilateur (`pnpm --filter @open-space/shared test`, qui lance
  * `tsc --noEmit`). Un `@ts-expect-error` inutile est lui-même une erreur : chaque forme interdite
  * doit bien être refusée. Ce fichier n'est exporté par aucun point d'entrée.
  */
@@ -55,7 +55,6 @@ import type {
   CEO_CHAT_PROTOCOL_VERSION,
   CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "../domain";
@@ -91,7 +90,7 @@ type CeoDone = Extract<BridgeEvent, { type: "ceo.done" }>;
 type CeoChatFailed = Extract<BridgeEvent, { type: "ceo.chat_failed" }>;
 
 export type CeoChatContractTypeTests = [
-  // Protocole v17 ou plus : ajout pur, négocié ; la plage reste ouverte aux pairs v12 à v16.
+  // Protocole v17 ou plus : ajout pur, négocié (minimum relevé à v27 par #290).
   Expect<
     Equal<
       Exclude<
@@ -101,14 +100,13 @@ export type CeoChatContractTypeTests = [
       typeof PROTOCOL_VERSION
     >
   >,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
   Expect<Equal<typeof CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof CONTRACT_CEO_CHAT_PROTOCOL_VERSION, 17>>,
   Expect<Equal<typeof TOOL_DISCOVERY_PROTOCOL_VERSION, 16>>,
-  // Proposition de routine (#223) : v26, réexportée par le contrat. Contrat figé par #224 ;
+  // Proposition de routine (#223) : v30 (réservée v26 par #224, renumérotée sur main), réexportée ;
   // `PROTOCOL_VERSION` l'atteint avec la sous-issue « navigateur » (#227).
-  Expect<Equal<typeof CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 26>>,
-  Expect<Equal<typeof CONTRACT_CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 26>>,
+  Expect<Equal<typeof CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 30>>,
+  Expect<Equal<typeof CONTRACT_CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION, 30>>,
   Expect<Equal<typeof CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,
   // Deux commandes (envoi, annulation) et quatre événements ; la décision #88 est inchangée.
   Expect<

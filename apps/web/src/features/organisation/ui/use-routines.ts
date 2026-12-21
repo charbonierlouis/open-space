@@ -8,6 +8,7 @@ import { err, ok, type Result } from "../domain/result";
 import type { TaskView } from "../domain/task";
 import { composeWorkflows } from "./compose-workflows";
 import { composeRoutines } from "./compose-routines";
+import { composeWorkflowRuns } from "./compose-workflow-runs";
 import { useOrganisation } from "./organisation-provider";
 import type { RoutineFormContext, RoutineFormValues } from "./routine-form-view";
 import { removeRoutine, upsertRoutine, type RoutineNames } from "./routine-list-view";
@@ -39,6 +40,7 @@ export const browserTimeZone = (): string => {
 export function useRoutines() {
   const [api] = useState(composeRoutines);
   const [workflowApi] = useState(composeWorkflows);
+  const [runApi] = useState(composeWorkflowRuns);
   const { offices, agentsByOffice } = useOrganisation();
   const [state, setState] = useState<RoutinesState>({ status: "loading" });
   const [workflows, setWorkflows] = useState<readonly { id: string; name: string }[]>([]);
@@ -149,6 +151,17 @@ export function useRoutines() {
     [api],
   );
 
+  /** « Relancer l'étape » / « Arrêter le workflow » d'une routine bloquée ; la liste est relue ensuite. */
+  const actOnBlocked = useCallback(
+    async (taskId: Id, action: "retry" | "stop"): Promise<Result<void, string>> => {
+      const done = await (action === "retry" ? runApi.retry(taskId) : runApi.stop(taskId));
+      if (!done.ok) return err(routineFailureMessage(done.error));
+      setAttempt((count) => count + 1);
+      return ok(undefined);
+    },
+    [runApi],
+  );
+
   const history = useCallback(
     (id: Id, limit: number): Promise<Result<RoutineRun[], CompanyApiFailure>> =>
       api.history(id, limit),
@@ -171,6 +184,7 @@ export function useRoutines() {
     setActive,
     remove,
     runNow,
+    actOnBlocked,
     history,
     retry,
   };

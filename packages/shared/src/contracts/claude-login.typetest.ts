@@ -19,7 +19,6 @@ import {
 import type {
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
-  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain";
 import {
@@ -41,9 +40,19 @@ type ClaudeLoginStarted = Extract<BridgeEvent, { type: "claude.login_started" }>
 type ClaudeLoginFailed = Extract<BridgeEvent, { type: "claude.login_failed" }>;
 
 export type ClaudeLoginContractTypeTests = [
-  // Protocole v26 (#223) : la connexion Claude reste un ajout de la v25 ; la plage reste ouverte aux pairs v12 à v25.
-  Expect<Equal<typeof PROTOCOL_VERSION, 26>>,
-  Expect<Equal<typeof MIN_PROTOCOL_VERSION, 12>>,
+  // Protocole v25 ou plus : ajout pur, négocié.
+  // Minimum relevé à v27 par #290 ; la version courante est épinglée par le contrat du dernier
+  // changement (`claude-connectors.typetest.ts`).
+  Expect<
+    Equal<
+      Exclude<
+        typeof PROTOCOL_VERSION,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
+      >,
+      typeof PROTOCOL_VERSION
+    >
+  >,
+  Expect<Equal<Exclude<typeof PROTOCOL_VERSION, 21 | 22 | 23 | 24>, typeof PROTOCOL_VERSION>>,
   Expect<Equal<typeof CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_LOGIN_PROTOCOL_VERSION, 25>>,
   // Une commande de plus dans l'espace `claude.` ; deux réponses `claude.login_*`, rien d'autre.

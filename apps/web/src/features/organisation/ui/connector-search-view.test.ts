@@ -74,12 +74,12 @@ describe("états de la recherche", () => {
       description: "Pages et bases Notion.",
       notice: UNVERIFIED_NOTICE,
       kindLabel: "Connexion directe",
-      action: { kind: "connect", label: "Connecter Notion" },
+      action: { kind: "prefill", label: "Préremplir Notion" },
     });
     expect(UNVERIFIED_NOTICE).toBe("non vérifié par Open Space");
     expect(view.items[1]).toMatchObject({
       kindLabel: "Demande une clé d'accès",
-      action: { kind: "key", label: "Connecter Api Cle" },
+      action: { kind: "prefill", label: "Préremplir Api Cle" },
     });
   });
 
@@ -105,15 +105,17 @@ describe("états de la recherche", () => {
     expect(connectorSearchView(state).statusText).toBe("1 résultat.");
   });
 
-  it("installation locale : aucun bouton, renvoi vers « Avancé »", () => {
+  it("installation locale : aucun bouton, la commande se saisit dans « Ajouter un connecteur »", () => {
     const state = connectorSearchReducer(searching("local"), {
       type: "answered",
       query: "local",
       outcome: { status: "ok", suggestions: [LOCAL] },
     });
     const [item] = connectorSearchView(state).items;
-    expect(item).toMatchObject({ kindLabel: "Installation locale (Avancé)", action: null });
-    expect(item!.hint).toMatch(/Avancé/);
+    expect(item).toMatchObject({ kindLabel: "Installation locale", action: null });
+    expect(item!.hint).toBe(
+      "Saisissez la commande dans « Ajouter un connecteur » (programme local) : elle s'exécute sur votre ordinateur.",
+    );
   });
 
   it("aucun résultat", () => {

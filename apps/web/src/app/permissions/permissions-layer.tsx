@@ -5,13 +5,13 @@ import type { Agent } from "@/features/organisation/domain/agent";
 import { AgentDot } from "@/features/organisation/ui/agent-dot";
 import { toAvatar } from "@/features/organisation/ui/office-cards-view";
 import { CAPABILITY_LABELS } from "@/features/organisation/ui/capability-labels";
-import { useCompanyTools } from "@/features/organisation/ui/use-company-tools";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import type { Requester } from "@/features/agent-sessions/ui/permission-view";
 import { alwaysAllowOffer } from "@/features/agent-sessions/ui/always-allow-view";
 import { PermissionsLayer as AgentPermissionsLayer } from "@/features/agent-sessions/ui/permissions-layer";
 import { useLiveWork } from "../live-work-provider";
 import { alwaysAllowAdapter, grantAgentOf } from "./always-allow-composition";
+import { connectorTrustOffer, trustAdapter } from "./connector-trust-composition";
 
 const UNKNOWN = { initial: "?", color: "#5B5A66", background: "#F4F4F5" };
 
@@ -26,12 +26,9 @@ export function PermissionsLayer({
   blocked: boolean;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
-  const { permissions, answerPermission, alwaysAllowRaisesSession, skillLevelsSupported } =
-    useLiveWork();
+  const { permissions, answerPermission, skillLevelsSupported, connectorTrust } = useLiveWork();
   const organisation = useOrganisation();
   const { offices, agentsByOffice } = organisation;
-  // Les outils de l'entreprise (#207) nomment le connecteur d'une demande et écartent plugin et navigateur.
-  const { state: companyTools } = useCompanyTools();
 
   const find = (agentId: string) => {
     for (const office of offices) {
@@ -75,7 +72,6 @@ export function PermissionsLayer({
       requesterOf={requesterOf}
       renderAvatar={renderAvatar}
       fallbackFocusRef={tasksRef}
-      sessionRaised={alwaysAllowRaisesSession}
       alwaysAllowOffer={(request) =>
         alwaysAllowOffer({
           tool: request.tool,
@@ -84,11 +80,18 @@ export function PermissionsLayer({
             const found = find(request.agentId);
             return found ? grantAgentOf(found.agent) : null;
           })(),
-          companyTools: companyTools.status === "ready" ? companyTools.tools : null,
           capabilityLabels: CAPABILITY_LABELS,
           skillLevelsSupported,
         })
       }
+      connectorTrustOffer={(request) =>
+        connectorTrustOffer({
+          tool: request.tool,
+          connectors: connectorTrust.connectors,
+          supported: connectorTrust.supported,
+        })
+      }
+      trustConnector={trustAdapter(connectorTrust.trust)}
       alwaysAllow={(agentId, tool, skill) =>
         alwaysAllowAdapter(organisation, find(agentId)?.agent.name ?? "L'agent")(
           agentId,

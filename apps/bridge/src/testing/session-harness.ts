@@ -4,7 +4,11 @@ import {
   MAX_BROWSER_FRAMES_PER_SECOND,
   MAX_REPLAYED_FINISHES,
 } from "@open-space/shared/contracts";
-import { createSessionCore, type SessionCore } from "../application/session-core";
+import {
+  createSessionCore,
+  type SessionCore,
+  type SessionCoreDeps,
+} from "../application/session-core";
 import type { BrowserDriver } from "../application/ports/browser-driver";
 import type { AssignTaskCommand } from "../application/assign-task";
 import { FakeAgentSessionLauncher, type FakeLaunch } from "./fake-agent-session-launcher";
@@ -57,7 +61,12 @@ export interface SessionHarness<D extends BrowserDriver = FakeBrowserDriver> {
 }
 
 export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
-  options: { maxConcurrentAgents?: number; driver?: D } = {},
+  options: {
+    maxConcurrentAgents?: number;
+    driver?: D;
+    connectors?: SessionCoreDeps["connectors"];
+    connectorTrust?: SessionCoreDeps["connectorTrust"];
+  } = {},
 ): SessionHarness<D> {
   const launcher = new FakeAgentSessionLauncher();
   const publisher = new RecordingEventPublisher();
@@ -78,6 +87,8 @@ export function createHarness<D extends BrowserDriver = FakeBrowserDriver>(
     launcher,
     fs,
     skills,
+    ...(options.connectors ? { connectors: options.connectors } : {}),
+    ...(options.connectorTrust ? { connectorTrust: options.connectorTrust } : {}),
     agentActionAudience,
     clock,
     scheduler,

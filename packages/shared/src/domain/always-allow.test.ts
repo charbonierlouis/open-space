@@ -51,16 +51,32 @@ describe("outils de fonctionnement exécutés sans demande (#207)", () => {
   });
 });
 
-describe("alwaysAllowTargetOf (#207, #209)", () => {
-  it("outil de connecteur : le connecteur de son serveur MCP", () => {
+describe("alwaysAllowTargetOf (#207, #209, #290)", () => {
+  it("outil d'un serveur MCP non interne : ce serveur, pour la session seulement (#290)", () => {
     expect(alwaysAllowTargetOf("mcp__atlassian__getJiraIssue", {})).toEqual({
       kind: "connector",
-      connectorId: "atlassian",
+      server: "atlassian",
     });
     expect(alwaysAllowTargetOf("mcp__my-server__search", { query: "x" })).toEqual({
       kind: "connector",
-      connectorId: "my-server",
+      server: "my-server",
     });
+    // Connecteur claude.ai : nom de serveur normalisé par Claude Code, majuscules comprises.
+    expect(alwaysAllowTargetOf("mcp__claude_ai_Figma__get_design_context", {})).toEqual({
+      kind: "connector",
+      server: "claude_ai_Figma",
+    });
+  });
+
+  it("outil d'un serveur interne d'Open Space : jamais relevé (#290)", () => {
+    for (const tool of [
+      "mcp__open_space_browser__navigate",
+      "mcp__open_space_organisation__create_task",
+      "mcp__open_space_deliverables__declare_deliverable",
+      "mcp__open_space__report_verdict",
+    ]) {
+      expect(alwaysAllowTargetOf(tool, {})).toBeUndefined();
+    }
   });
 
   it("outil d'une capacité hors web : la capacité", () => {
@@ -84,7 +100,7 @@ describe("alwaysAllowTargetOf (#207, #209)", () => {
       "",
       "mcp__open_space_browser__navigate",
       "mcp__atlassian__",
-      "mcp__Atlassian__getJiraIssue",
+      "mcp__claude.ai Figma__x",
       "constructor",
       "__proto__",
     ]) {

@@ -272,18 +272,18 @@ describe("outils internes du CEO", () => {
   });
 });
 
-describe("propose_routine (#226) : réservé au protocole 26", () => {
+describe("propose_routine (#226) : réservé au protocole 30", () => {
   const names = (routineProposals?: boolean) =>
     createCeoChatTools(chatContext(), hooks(), { routineProposals }).map((t) => t.name);
 
-  it("n'est pas déclaré face à un site en version 25 (ni dans le serveur, ni dans la consigne)", () => {
+  it("n'est pas déclaré face à un site en version 29 (ni dans le serveur, ni dans la consigne)", () => {
     expect(names()).not.toContain("propose_routine");
     expect(names(false)).not.toContain("propose_routine");
     expect(build().systemPrompt).toBe(CEO_CHAT_SYSTEM_PROMPT);
     expect(CEO_CHAT_SYSTEM_PROMPT).not.toContain("propose_routine");
   });
 
-  it("est déclaré, avec sa consigne « heure locale de l'utilisateur », dès le protocole 26", () => {
+  it("est déclaré, avec sa consigne « heure locale de l'utilisateur », dès le protocole 30", () => {
     expect(names(true)).toContain("propose_routine");
     const options = buildCeoChatOptions({
       model: "",

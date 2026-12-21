@@ -10,8 +10,8 @@ describe("supportsCeoChat", () => {
 });
 
 describe("supportsCeoRoutineProposal", () => {
-  it("n'existe qu'à partir de la v26", () => {
-    expect(supportsCeoRoutineProposal(25)).toBe(false);
-    expect(supportsCeoRoutineProposal(26)).toBe(true);
+  it("n'existe qu'à partir de la v30", () => {
+    expect(supportsCeoRoutineProposal(29)).toBe(false);
+    expect(supportsCeoRoutineProposal(30)).toBe(true);
   });
 });

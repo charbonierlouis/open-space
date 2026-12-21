@@ -10,14 +10,7 @@ const AGENT = {
   toolApproval: "ask_always",
   model: "",
 };
-const STDIO = {
-  kind: "connector",
-  id: "github",
-  name: "GitHub",
-  transport: "stdio",
-  command: "npx -y @acme/mcp@1.0.0",
-};
-const HTTP = {
+const CONNECTOR = {
   kind: "connector",
   id: "slack",
   name: "Slack",
@@ -49,21 +42,20 @@ describe("task.assign.tools", () => {
 
   it("références bien formées : transmises, champs superflus retirés (jamais de secret conservé)", () => {
     const result = parseAppCommand(
-      assign({
-        tools: [{ ...STDIO, env: { TOKEN: "secret" }, headers: { A: "b" } }, HTTP, PLUGIN, BROWSER],
-      }),
+      assign({ tools: [{ ...PLUGIN, env: { TOKEN: "secret" }, headers: { A: "b" } }, BROWSER] }),
     );
     expect(result.ok && result.command.kind === "assign" && result.command.command.tools).toEqual([
-      STDIO,
-      HTTP,
       PLUGIN,
       BROWSER,
     ]);
   });
 
-  it("valeur sémantiquement douteuse mais de forme correcte : transmise (le cas d'usage dira invalid)", () => {
-    const result = parseAppCommand(assign({ tools: [{ ...STDIO, command: "a;b" }] }));
-    expect(result.ok).toBe(true);
+  it("un connecteur n'est plus un outil à relier (#290) : liste refusée", () => {
+    expect(parseAppCommand(assign({ tools: [CONNECTOR] }))).toEqual({
+      ok: false,
+      error: expect.stringContaining("tools"),
+      taskId: "t1",
+    });
   });
 
   it.each([
@@ -72,9 +64,6 @@ describe("task.assign.tools", () => {
     ["kind inconnu", [{ ...PLUGIN, kind: "autre" }]],
     ["id manquant", [{ ...PLUGIN, id: undefined }]],
     ["name non chaîne", [{ ...PLUGIN, name: 3 }]],
-    ["transport inconnu", [{ ...STDIO, transport: "ws" }]],
-    ["command manquante", [{ ...STDIO, command: undefined }]],
-    ["url manquante", [{ ...HTTP, url: 1 }]],
     ["path manquant", [{ ...PLUGIN, path: undefined }]],
     ["identifiants en double", [PLUGIN, PLUGIN]],
     [
@@ -91,33 +80,21 @@ describe("task.assign.tools", () => {
 });
 
 describe("tool.link", () => {
-  it("traduit la demande de liaison", () => {
-    expect(parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP }))).toEqual({
+  it("traduit la demande de liaison d'un plugin", () => {
+    expect(parseAppCommand(JSON.stringify({ type: "tool.link", tool: PLUGIN }))).toEqual({
       ok: true,
-      command: { kind: "linkTool", tool: HTTP },
+      command: { kind: "linkTool", tool: PLUGIN },
     });
   });
 
-  it.each(["auto", "access_key"] as const)("transmet la méthode de liaison %s (#191)", (method) => {
-    expect(parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP, method }))).toEqual({
-      ok: true,
-      command: { kind: "linkTool", tool: HTTP, method },
-    });
+  it("ignore une méthode de liaison (#290) : la commande n'en porte pas", () => {
+    const result = parseAppCommand(
+      JSON.stringify({ type: "tool.link", tool: PLUGIN, method: "access_key" }),
+    );
+    expect(result).toEqual({ ok: true, command: { kind: "linkTool", tool: PLUGIN } });
   });
 
-  it("sans méthode, la commande n'en porte pas (équivaut à auto)", () => {
-    const result = parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP }));
-    expect(result).toEqual({ ok: true, command: { kind: "linkTool", tool: HTTP } });
-    expect(result.ok && "method" in result.command).toBe(false);
-  });
-
-  it.each(["oauth", "", 1, null, {}, ["auto"]])("refuse une méthode invalide : %j", (method) => {
-    const result = parseAppCommand(JSON.stringify({ type: "tool.link", tool: HTTP, method }));
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.error).toMatch(/method/);
-  });
-
-  it.each([undefined, "x", { ...HTTP, url: undefined }, { kind: "autre" }])(
+  it.each([undefined, "x", { ...PLUGIN, path: undefined }, { kind: "autre" }, CONNECTOR])(
     "refuse un outil mal formé : %j",
     (tool) => {
       const result = parseAppCommand(JSON.stringify({ type: "tool.link", tool }));
@@ -128,9 +105,11 @@ describe("tool.link", () => {
 
 describe("tools.check", () => {
   it("traduit la demande d'état", () => {
-    expect(parseAppCommand(JSON.stringify({ type: "tools.check", tools: [STDIO, HTTP] }))).toEqual({
+    expect(
+      parseAppCommand(JSON.stringify({ type: "tools.check", tools: [PLUGIN, BROWSER] })),
+    ).toEqual({
       ok: true,
-      command: { kind: "checkTools", tools: [STDIO, HTTP] },
+      command: { kind: "checkTools", tools: [PLUGIN, BROWSER] },
     });
   });
 

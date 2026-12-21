@@ -12,9 +12,6 @@ import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session
 import { verdictToolHandler } from "./verdict-server";
 import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 
-/** Outil de déclaration d'un livrable (#124), toujours auto-approuvé. */
-const DECLARE = "mcp__open_space_deliverables__declare_deliverable";
-
 const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
   agentId: "a1",
   systemPrompt: "Sois bref",
@@ -110,8 +107,8 @@ describe("ClaudeAgentSessionLauncher — options du SDK", () => {
     expect(q.calls[0]!.prompt).toBe("go");
     expect(options.cwd).toBe("/ws/projet");
     expect(options.permissionMode).toBe("default");
-    expect(options.settingSources).toEqual([]);
-    expect(options.allowedTools).toEqual(["Read", DECLARE]);
+    expect(options.settingSources).toEqual(["user"]);
+    expect(options.allowedTools).toBeUndefined();
     expect(options.hooks?.PreToolUse).toHaveLength(1);
     expect(typeof options.canUseTool).toBe("function");
     expect(options.abortController).toBeInstanceOf(AbortController);
@@ -142,12 +139,12 @@ describe("ClaudeAgentSessionLauncher — options du SDK", () => {
     }
   });
 
-  it("allowedTools = outils auto-approuvés (lecture seule en auto_read_only)", () => {
+  it("aucun allowedTools : les auto-approbations (lecture seule en auto_read_only…) viennent de la garde", () => {
     const { options } = launch(
       fakeQuery([]),
       spec({ allowedTools: ["Edit"], toolApproval: "auto_read_only" }),
     );
-    expect(options.allowedTools).toEqual(["Edit", "Read", "Glob", "Grep", "LS", DECLARE]);
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it("l'abort du signal interrompt la requête du SDK (y compris un signal déjà annulé)", () => {
@@ -307,7 +304,6 @@ describe("ClaudeAgentSessionLauncher — outil de verdict", () => {
     const { options } = launch(fakeQuery([]));
     // Seul le serveur des livrables (#124) est chargé : ni verdict ni navigateur.
     expect(Object.keys(options.mcpServers ?? {})).toEqual(["open_space_deliverables"]);
-    expect(options.allowedTools).not.toContain(VERDICT_TOOL_NAME);
     expect(JSON.stringify(options.systemPrompt)).not.toContain("submit_verdict");
   });
 
@@ -322,9 +318,9 @@ describe("ClaudeAgentSessionLauncher — outil de verdict", () => {
 
   it("étape de contrôle : outil auto-approuvé en plus des outils de l'agent, sans rien élargir d'autre", () => {
     const options = check(spec({ allowedTools: ["Read"] }));
-    expect(options.allowedTools).toEqual(["Read", DECLARE, VERDICT_TOOL_NAME]);
+    expect(options.allowedTools).toBeUndefined();
     expect(options.permissionMode).toBe("default");
-    expect(options.settingSources).toEqual([]);
+    expect(options.settingSources).toEqual(["user"]);
   });
 
   it("étape de contrôle : la consigne est ajoutée au prompt système, après celui de l'agent", () => {

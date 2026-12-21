@@ -68,6 +68,9 @@ async function optionsOf(req: LaunchRequest, cb = callbacks()): Promise<Options>
   return calls[0]!.options!;
 }
 
+/** Outils de fonctionnement présentés à tout agent (#290 : tous les connecteurs pour tous). */
+const OPERATING = ["ToolSearch", "TodoWrite", "ListMcpResourcesTool", "ReadMcpResourceTool"];
+
 describe("option `tools` du SDK : outils intégrés présentés au modèle (#69)", () => {
   it("liste absente : rien n'est passé (outils par défaut, comme avant la v18)", async () => {
     expect(await optionsOf(request())).not.toHaveProperty("tools");
@@ -75,12 +78,12 @@ describe("option `tools` du SDK : outils intégrés présentés au modèle (#69)
 
   it("liste vide : seuls les outils auto-approuvés et ceux de fonctionnement", async () => {
     const options = await optionsOf(request({ requestableTools: [] }));
-    expect(options.tools).toEqual(["Read", "ToolSearch", "TodoWrite"]);
+    expect(options.tools).toEqual(["Read", ...OPERATING]);
   });
 
   it("ajoute les outils que l'agent peut demander", async () => {
     const options = await optionsOf(request({ requestableTools: ["Bash"] }));
-    expect(options.tools).toEqual(["Read", "Bash", "ToolSearch", "TodoWrite"]);
+    expect(options.tools).toEqual(["Read", "Bash", ...OPERATING]);
   });
 
   it("en auto_read_only, la lecture seule est présentée", async () => {
@@ -91,21 +94,21 @@ describe("option `tools` du SDK : outils intégrés présentés au modèle (#69)
     expect(options.tools).not.toContain("Bash");
   });
 
-  it("un connecteur chargé ajoute les ressources MCP, un plugin ajoute Skill", async () => {
-    const connector = await optionsOf(request({ requestableTools: [] }, { tools: [STDIO] }));
-    expect(connector.tools).toEqual(
+  it("tout agent a les ressources MCP des connecteurs Claude Code (#290) ; un plugin ajoute Skill", async () => {
+    const none = await optionsOf(request({ requestableTools: [] }));
+    expect(none.tools).toEqual(
       expect.arrayContaining(["ListMcpResourcesTool", "ReadMcpResourceTool"]),
     );
-    expect(connector.tools).not.toContain("Skill");
+    expect(none.tools).not.toContain("Skill");
     const plugin = await optionsOf(request({ requestableTools: [] }, { tools: [PLUGIN] }));
     expect(plugin.tools).toContain("Skill");
-    expect(plugin.tools).not.toContain("ListMcpResourcesTool");
+    expect(plugin.tools).toContain("ListMcpResourcesTool");
   });
 
-  it("ne retire aucun outil MCP : serveurs et allowedTools restent inchangés", async () => {
+  it("ne retire aucun outil MCP : serveurs inchangés, aucun allowedTools", async () => {
     const options = await optionsOf(request({ requestableTools: [] }, { tools: [STDIO] }));
     expect(Object.keys(options.mcpServers ?? {})).toContain("github");
-    expect(options.allowedTools).toContain("mcp__open_space_deliverables__declare_deliverable");
+    expect(options.allowedTools).toBeUndefined();
   });
 });
 

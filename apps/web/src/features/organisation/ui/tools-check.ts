@@ -8,15 +8,7 @@ import { toolsToCheck } from "./tool-link-state";
 export function toolsCheckKey(tools: readonly ToolRef[]): string {
   return JSON.stringify(
     toolsToCheck(tools)
-      .map((tool) => [
-        tool.id,
-        tool.kind,
-        tool.name,
-        tool.transport,
-        tool.url,
-        tool.command,
-        tool.path,
-      ])
+      .map((tool) => [tool.id, tool.kind, tool.name, tool.path])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
 }

@@ -350,7 +350,7 @@ describe("BridgeCeoChatLink", () => {
     };
 
     it("v26 : kind est transmis", () => {
-      expect(sentHistory(26)[0]?.proposal).toEqual({
+      expect(sentHistory(30)[0]?.proposal).toEqual({
         title: "Rapport",
         agentId: "camille",
         outcome: "pending",
@@ -359,7 +359,7 @@ describe("BridgeCeoChatLink", () => {
     });
 
     it("bridge v25 ou version inconnue : kind est retiré (un bridge v25 refuserait la clé), le reste est intact", () => {
-      for (const version of [25, 17, null]) {
+      for (const version of [29, 17, null]) {
         const history = sentHistory(version);
         expect(history[0]).toEqual({
           author: "ceo",

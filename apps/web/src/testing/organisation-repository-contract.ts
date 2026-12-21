@@ -394,22 +394,13 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
 
       it("aller-retour de chaque type d'outil, sans champ en trop", async () => {
         const uow = await create();
-        const stdio: ToolRef = {
-          id: "gh",
-          kind: "connector",
-          name: "GitHub",
-          transport: "stdio",
-          command: "npx -y @modelcontextprotocol/server-github",
-        };
-        const sse: ToolRef = { ...toolFixture({ id: "live" }), transport: "sse" };
+        const second: ToolRef = toolFixture({ id: "live", path: "plugins/live" });
         const plugin: ToolRef = { id: "plug", kind: "plugin", name: "Plugin", path: "plugins/x" };
         const browser: ToolRef = { id: "browser", kind: "browser", name: "Navigateur" };
         await uow.run(async ({ tools }) => {
-          for (const tool of [stdio, sse, plugin, browser]) await tools.save(tool);
+          for (const tool of [second, plugin, browser]) await tools.save(tool);
           const stored = await tools.list();
-          expect(stored).toEqual(
-            [browser, stdio, plugin, sse].sort((x, y) => (x.id < y.id ? -1 : 1)),
-          );
+          expect(stored).toEqual([browser, second, plugin].sort((x, y) => (x.id < y.id ? -1 : 1)));
           // Aucune clé hors de la liste fermée, aucune valeur nulle déguisée en champ.
           for (const tool of stored) {
             expect(

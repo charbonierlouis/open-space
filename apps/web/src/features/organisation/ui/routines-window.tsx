@@ -8,6 +8,18 @@ import { useOrganisation } from "./organisation-provider";
 import { RoutineEditorDialog } from "./routine-editor-dialog";
 import { RoutineHistoryDialog } from "./routine-history-dialog";
 import {
+  KEEP_LABEL,
+  RETRY_LABEL,
+  RETRYING_ANNOUNCEMENT,
+  RETRYING_LABEL,
+  retryFailure,
+  retrySuccess,
+  STOP_LABEL,
+  stopConfirmation,
+  stopFailure,
+  stopSuccess,
+} from "./routine-blocked-view";
+import {
   COMPUTER_NOTICE,
   EMPTY_ROUTINES,
   ROUTINES_BACK_LABEL,
@@ -33,6 +45,7 @@ type Dialog =
   | { kind: "editor"; editing: RoutineListing | null }
   | { kind: "history"; routine: RoutineListing }
   | { kind: "delete"; routine: RoutineListing }
+  | { kind: "stop"; routine: RoutineListing; card: RoutineCardView }
   | null;
 
 /**
@@ -59,6 +72,7 @@ export function RoutinesWindow({
     setActive,
     remove,
     runNow,
+    actOnBlocked,
     history,
     retry,
   } = useRoutines();
@@ -66,6 +80,10 @@ export function RoutinesWindow({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** La routine dont « Relancer » est en cours, et le dernier échec d'une action sur une routine bloquée. */
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [blockedError, setBlockedError] = useState<{ id: string; message: string } | null>(null);
+  const [stopError, setStopError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
@@ -86,6 +104,7 @@ export function RoutinesWindow({
     opener.current = trigger;
     setNotice(null);
     setDeleteError(null);
+    setStopError(null);
     setDialog(next);
   };
   const close = () => {
@@ -124,6 +143,28 @@ export function RoutinesWindow({
     setInfo(`« ${routine.title} » est supprimée. Ses tâches restent dans le tableau.`);
   };
 
+  const retryBlocked = async (card: RoutineCardView) => {
+    if (!card.blocked) return;
+    setRetrying(card.id);
+    setBlockedError(null);
+    setInfo(null);
+    const done = await actOnBlocked(card.blocked.taskId, "retry");
+    setRetrying(null);
+    if (!done.ok) return setBlockedError({ id: card.id, message: retryFailure(done.error) });
+    setInfo(retrySuccess(card.blocked.stepName));
+  };
+
+  const confirmStop = async (routine: RoutineListing, card: RoutineCardView) => {
+    if (!card.blocked) return;
+    setBusy(true);
+    setStopError(null);
+    const done = await actOnBlocked(card.blocked.taskId, "stop");
+    setBusy(false);
+    if (!done.ok) return setStopError(stopFailure(done.error));
+    close();
+    setInfo(stopSuccess(routine.title));
+  };
+
   const lastChip = (card: RoutineCardView) =>
     card.lastShort ? (
       <span
@@ -149,6 +190,68 @@ export function RoutinesWindow({
       <span className="min-w-0 break-words">{card.assigneeChip.name}</span>
     </span>
   );
+
+  /** Le bandeau « Bloquée » : étape en échec, motif, conséquence, et les deux actions (Relancer d'abord). */
+  const blockedPanel = (card: RoutineCardView) => {
+    const { blocked } = card;
+    if (!blocked) return null;
+    const isRetrying = retrying === card.id;
+    const error = blockedError?.id === card.id ? blockedError.message : null;
+    return (
+      <div
+        aria-busy={isRetrying}
+        className="flex flex-col gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] px-3 py-2 text-sm text-[#78350F]"
+      >
+        <p className="font-bold">
+          {blocked.badge} <span className="font-normal">{blocked.stepLine}</span>
+        </p>
+        {blocked.reasonLine && <p className="break-words">{blocked.reasonLine}</p>}
+        {blocked.fullReason && (
+          <details>
+            <summary className={`min-h-11 cursor-pointer py-2 font-bold underline ${FOCUS_RING}`}>
+              Voir tout
+            </summary>
+            <p className="break-words whitespace-pre-wrap">{blocked.fullReason}</p>
+          </details>
+        )}
+        <p>{blocked.hint}</p>
+        {isRetrying && (
+          <p role="status" className="font-bold">
+            <span aria-hidden="true">{RETRYING_LABEL}</span>
+            <span className="sr-only">{RETRYING_ANNOUNCEMENT}</span>
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="rounded-lg bg-red-50 px-2 py-1 font-medium text-red-800">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2 max-sm:flex-col">
+          <button
+            type="button"
+            disabled={busy || isRetrying}
+            aria-label={blocked.labels.retry}
+            onClick={() => void retryBlocked(card)}
+            className={`min-h-11 rounded-xl bg-[#4F46E5] px-3 text-sm font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+          >
+            {isRetrying ? RETRYING_LABEL : error ? "Réessayer" : RETRY_LABEL}
+          </button>
+          <button
+            type="button"
+            disabled={busy || isRetrying}
+            aria-label={blocked.labels.stop}
+            onClick={(event) => {
+              const routine = find(card.id);
+              if (routine) open({ kind: "stop", routine, card }, event.currentTarget);
+            }}
+            className={`${outlined} border-[#991B1B] text-[#991B1B]`}
+          >
+            {STOP_LABEL}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const rowActions = (card: RoutineCardView) => (
     <div className="flex flex-wrap gap-2">
@@ -213,6 +316,7 @@ export function RoutinesWindow({
       <p className="text-sm text-[#34333D]">{card.assignee}</p>
       <p className="text-sm">{card.nextRun}</p>
       <p className="text-sm">{lastChip(card)}</p>
+      {blockedPanel(card)}
       <p className="text-xs text-[#4B4A55]">{card.cost.text}</p>
       {card.cost.alert && (
         <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
@@ -239,6 +343,7 @@ export function RoutinesWindow({
           {!card.active && <span className="sr-only"> (en pause)</span>}
         </span>
         <span className="block text-xs text-[#5B5A66]">{card.officeLine}</span>
+        {card.blocked && <div className="mt-2 font-normal">{blockedPanel(card)}</div>}
         {card.cost.alert && (
           <span className="mt-1 block rounded-lg bg-[#FEF3C7] px-2 py-1 text-xs font-medium text-[#78350F]">
             {card.cost.alert}
@@ -386,6 +491,17 @@ export function RoutinesWindow({
           pending={busy}
           error={deleteError}
           onConfirm={() => void confirmDelete(shown.routine)}
+          onClose={close}
+        />
+      )}
+      {shown?.kind === "stop" && (
+        <TaskConfirmDialog
+          {...stopConfirmation(shown.routine.title, shown.card.upcoming)}
+          keepLabel={KEEP_LABEL}
+          confirmLabel={STOP_LABEL}
+          pending={busy}
+          error={stopError}
+          onConfirm={() => void confirmStop(shown.routine, shown.card)}
           onClose={close}
         />
       )}

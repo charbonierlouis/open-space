@@ -416,7 +416,6 @@ describe("toTaskAssignment", () => {
         name: "Ada",
         systemPrompt: "Tu es Ada.",
         allowedTools: ["Read"],
-        connectorLevels: {},
         skillLevels: {},
         toolApproval: "ask_always",
         model: "m",
@@ -453,16 +452,13 @@ describe("toTaskAssignment", () => {
     });
   });
 
-  it("transmet les niveaux par connecteur de l'agent, copiés (#207)", () => {
-    const agent = agentFixture({ connectorLevels: { atlassian: "auto", docs: "never" } });
+  it("ne transmet plus de niveaux par connecteur : tout agent a accès à tous les connecteurs (#290)", () => {
+    const agent = {
+      ...agentFixture(),
+      connectorLevels: { atlassian: "auto" },
+    } as ReturnType<typeof agentFixture>;
     const assignment = toTaskAssignment(todo("t1"), agent, officeFixture(), "a", []);
-    expect(assignment.agent.connectorLevels).toEqual({ atlassian: "auto", docs: "never" });
-    expect(assignment.agent.connectorLevels).not.toBe(agent.connectorLevels);
-  });
-
-  it("un agent sans réglage par connecteur envoie des niveaux vides (#207) : le bridge n'applique pas l'ancienne règle", () => {
-    const assignment = toTaskAssignment(todo("t1"), agentFixture(), officeFixture(), "a", []);
-    expect(assignment.agent.connectorLevels).toEqual({});
+    expect(assignment.agent).not.toHaveProperty("connectorLevels");
   });
 
   it("transmet les niveaux par skill de l'agent, copiés (#209)", () => {

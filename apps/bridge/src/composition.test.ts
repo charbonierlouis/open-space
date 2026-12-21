@@ -7,7 +7,6 @@ import type { PairingCodeDisplay } from "./application/ports/pairing-code-displa
 import type { IssuedPairingCode } from "./domain/connection/pairing-desk";
 import { composeBridge } from "./composition";
 import {
-  FakeCredentialStore,
   FakeHasher,
   FakeLocalConsent,
   FakeProgramResolver,
@@ -54,7 +53,6 @@ const fakeTools = () => ({
   hasher: new FakeHasher(),
   resolver: new FakeProgramResolver(),
   registry: new FakeToolApprovalRegistry(),
-  credentials: new FakeCredentialStore(),
   consent: new FakeLocalConsent(),
 });
 

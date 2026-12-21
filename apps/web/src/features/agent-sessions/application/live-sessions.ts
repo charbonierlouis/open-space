@@ -9,7 +9,7 @@ import {
   type PendingPermissions,
 } from "../domain/pending-permissions";
 import type { PermissionRequest } from "../domain/session-events";
-import type { Clock, SessionLink, ToolForbiddenCheck } from "./ports";
+import type { Clock, SessionLink, ToolAutoAllowedCheck, ToolForbiddenCheck } from "./ports";
 
 /** État observable du travail en direct (immuable : un nouvel objet à chaque changement). */
 export interface LiveSessionsState {
@@ -52,6 +52,8 @@ export class LiveSessions {
     private readonly clock: Clock,
     /** Outil interdit à l'agent (#69) ? Sans règle, toute demande est montrée. */
     private readonly forbids: ToolForbiddenCheck = () => false,
+    /** Appel d'outil accordé automatiquement (#298) ? Relevé à l'arrivée de l'appel, pour la mention du fil. */
+    private readonly autoAllowed: ToolAutoAllowedCheck = () => false,
   ) {}
 
   /** Se met à l'écoute du lien ; renvoie l'arrêt. */
@@ -65,7 +67,7 @@ export class LiveSessions {
       }
       const now = this.clock.now();
       const activities = applyToBoard(this.activities, event, now);
-      const journals = applyToJournals(this.journals, event, now);
+      const journals = applyToJournals(this.journals, event, now, this.autoAllowed);
       const browsers = applyToBrowsers(this.browsers, event);
       const pending = applyToPending(this.pending, event);
       if (

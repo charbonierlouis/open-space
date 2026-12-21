@@ -109,16 +109,13 @@ const PROMPT = {
 const SECRET = "SUPER-SECRET-VALUE-123";
 
 describe("accord local : messages de l'hôte (#156)", () => {
-  it("accepte l'indication « clé déjà rangée » de la demande (#148)", () => {
+  it("refuse l'indication « clé déjà rangée » (#290 : plus de coffre)", () => {
     const message = {
       type: "consent-request",
       requestId: 1,
       prompt: { ...PROMPT, storedCredential: true },
     };
-    expect(parseHostMessage(message)).toMatchObject({
-      type: "consent-request",
-      prompt: { storedCredential: true },
-    });
+    expect(parseHostMessage(message)).toBeNull();
   });
 
   it.each([
@@ -198,7 +195,6 @@ describe("accord local : réponses de la coque (#156)", () => {
   it.each([
     [response({ approved: false })],
     [response({ approved: true })],
-    [response({ approved: true, clearCredential: true })],
     [
       response({
         approved: true,
@@ -351,5 +347,25 @@ describe("agents au travail (#81)", () => {
   it("refuse une question sans requestId valide", () => {
     expect(parseShellToHostMessage({ type: "query-running-agents" })).toBeNull();
     expect(parseShellToHostMessage({ type: "query-running-agents", requestId: -1 })).toBeNull();
+  });
+});
+
+describe("accord local : plus de client OAuth ni d'effacement de clé (#290)", () => {
+  const response = (decision: unknown) => ({ type: "consent-response", requestId: 3, decision });
+
+  it("refuse une demande qui collecte un client OAuth", () => {
+    const request = {
+      type: "consent-request",
+      requestId: 1,
+      prompt: { ...PROMPT, collects: "oauth_client" },
+    };
+    expect(parseHostMessage(request)).toBeNull();
+  });
+
+  it.each([
+    [{ approved: true, oauthClient: { clientId: "mon-client" } }],
+    [{ approved: true, clearCredential: true }],
+  ])("refuse la réponse %j", (decision) => {
+    expect(parseShellToHostMessage(response(decision))).toBeNull();
   });
 });

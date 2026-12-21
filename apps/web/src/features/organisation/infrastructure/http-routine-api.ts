@@ -12,6 +12,7 @@ import {
   MISSED_POLICIES,
   ROUTINE_SKIP_REASONS,
   type RoutineAssignee,
+  type RoutineBlocked,
   type RoutineLastResult,
   type RoutineLastResultKind,
 } from "../domain/routine";
@@ -31,6 +32,7 @@ const LAST_RESULT_KINDS: readonly RoutineLastResultKind[] = [
   "failed",
   "skipped_computer_off",
   "skipped_previous_running",
+  "skipped_previous_paused",
   "skipped_assignee_unavailable",
 ];
 
@@ -80,8 +82,23 @@ function toAssignee(raw: unknown): RoutineAssignee | null {
 function toLastResult(raw: unknown): RoutineLastResult | null | undefined {
   if (raw === null) return null;
   if (!isObject(raw) || !isNumber(raw.dueAt)) return undefined;
+  // Un résultat d'un genre inconnu (serveur plus récent) ne fait pas échouer la liste : on l'ignore.
   const kind = LAST_RESULT_KINDS.find((candidate) => candidate === raw.kind);
-  return kind ? { kind, dueAt: raw.dueAt } : undefined;
+  return kind ? { kind, dueAt: raw.dueAt } : null;
+}
+
+/** Routine bloquée ; `null` si absente ou de forme inconnue (serveur plus ancien ou plus récent). */
+function toBlocked(raw: unknown): RoutineBlocked | null {
+  if (!isObject(raw) || !isString(raw.stepName) || !isString(raw.runId) || !isString(raw.taskId)) {
+    return null;
+  }
+  if (raw.pauseMessage !== null && !isString(raw.pauseMessage)) return null;
+  return {
+    stepName: raw.stepName,
+    pauseMessage: raw.pauseMessage,
+    runId: raw.runId,
+    taskId: raw.taskId,
+  };
 }
 
 function toListing(raw: unknown): RoutineListing | null {
@@ -119,6 +136,7 @@ function toListing(raw: unknown): RoutineListing | null {
     approximateTime: raw.approximateTime,
     nextRuns: raw.nextRuns,
     lastResult,
+    blocked: toBlocked(raw.blocked),
     runsPerWeek: raw.runsPerWeek,
     costly: raw.costly,
   };
@@ -130,8 +148,10 @@ function toRun(raw: unknown): RoutineRun | null {
     const task = toTask(raw.task);
     return task ? { kind: "task", dueAt: raw.dueAt, task } : null;
   }
-  const reason = ROUTINE_SKIP_REASONS.find((candidate) => candidate === raw.reason);
-  if (raw.kind === "skipped" && reason && isNumber(raw.missedCount)) {
+  // Un motif inconnu (serveur plus récent) s'affiche comme « précédente pas finie », sans casser l'historique.
+  const reason =
+    ROUTINE_SKIP_REASONS.find((candidate) => candidate === raw.reason) ?? "previous_running";
+  if (raw.kind === "skipped" && isNumber(raw.missedCount)) {
     return { kind: "skipped", dueAt: raw.dueAt, reason, missedCount: raw.missedCount };
   }
   return null;

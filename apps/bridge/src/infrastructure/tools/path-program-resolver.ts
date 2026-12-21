@@ -22,6 +22,10 @@ export class PathProgramResolver implements ProgramResolver {
     }
     return null;
   }
+
+  isExecutableFile(absolutePath: string): boolean {
+    return path.isAbsolute(absolutePath) && isExecutableFile(absolutePath);
+  }
 }
 
 function isExecutableFile(file: string): boolean {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ControllableOrganisationApi } from "../../../testing/controllable-organisation-api";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import { modelChoiceToModel } from "../domain/model-choice";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { AlwaysAllowFromBrowser } from "./always-allow-from-browser";
 import { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
@@ -458,12 +459,16 @@ describe("OrganisationSession — recrutement", () => {
     expect(api.listOfficesCalls).toBe(loads);
   });
 
-  it("recruter deux fois le même profil donne deux noms distincts", async () => {
-    const { session } = setup(roomy);
+  it("un profil ne s'embauche qu'une fois : le second recrutement est refusé (#299)", async () => {
+    const { api, session } = setup(roomy);
     await session.load();
     await session.hireAgent(profile.id, "b");
-    await session.hireAgent(profile.id, "b");
-    expect(hired(session, "b")).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
+    expect(await session.hireAgent(profile.id, "b")).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "profile_already_hired" },
+    });
+    expect(hired(session, "b")).toEqual([profile.draft.name]);
+    expect(api.hired).toHaveLength(1);
   });
 
   it("refuse hors état « prêt », sans appel ni relecture", async () => {
@@ -538,6 +543,21 @@ describe("OrganisationSession — recrutement", () => {
     const result = await session.hireAgent(profile.id, "a");
     expect(result).toMatchObject({ ok: false, error: { kind: "rejected", code: "office_full" } });
     expect(hired(session, "a")).toEqual(["Ada", "B", "C"]);
+  });
+
+  it("profile_already_hired renvoyé par l'API (autre onglet) : refus affiché et liste relue", async () => {
+    const { api, session } = setup(roomy);
+    await session.load();
+    // Le profil a été embauché depuis un autre onglet : seul le serveur le sait.
+    api.agents.push(agentFixture({ id: "2", officeId: "a", name: "B", profileId: profile.id }));
+    api.hireFailure = {
+      kind: "rejected",
+      code: "profile_already_hired",
+      message: "Ce profil est déjà embauché dans votre entreprise.",
+    };
+    const result = await session.hireAgent(profile.id, "a");
+    expect(result).toMatchObject({ ok: false, error: { code: "profile_already_hired" } });
+    expect(hired(session, "a")).toEqual(["Ada", "B"]);
   });
 
   it("renvoie un refus 4xx sans toucher à l'état", async () => {
@@ -702,11 +722,11 @@ describe("OrganisationSession — recrutement et courses", () => {
     const first = session.hireAgent(profile.id, "a");
     const second = session.hireAgent(profile.id, "a");
     await vi.waitFor(() => expect(api.hireCount).toBe(1));
-    expect(api.hireRequests[0]?.name).toBe(profile.draft.name);
+    expect(api.hireRequests[0]?.profileId).toBe(profile.id);
     api.settleHire(0, hiredAgent("n1"));
     await first;
     await vi.waitFor(() => expect(api.hireCount).toBe(2));
-    expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
+    expect(api.hireRequests[1]?.profileId).toBe(profile.id);
     api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
     await second;
     expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
@@ -765,7 +785,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       });
       await vi.waitFor(() => expect(api.hireCount).toBe(2));
       // Rien n'a été recruté : le second reprend le nom de base.
-      expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
+      expect(api.hireRequests[1]?.profileId).toBe(profile.id);
       api.settleHire(1, hiredAgent("n2"));
       expect(await second).toMatchObject({ ok: true });
       expect(names(session)).toEqual([profile.draft.name]);
@@ -784,7 +804,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       api.settleLoad(1, [A], [hiredAgent("n1")]);
       expect(await first).toEqual({ ok: false, error: { kind: "unavailable" } });
       await vi.waitFor(() => expect(api.hireCount).toBe(2));
-      expect(api.hireRequests[1]?.name).toBe(profile.draft.name);
+      expect(api.hireRequests[1]?.profileId).toBe(profile.id);
       api.settleHire(1, hiredAgent("n2", `${profile.draft.name} (2)`));
       expect(await second).toMatchObject({ ok: true });
       expect(names(session)).toEqual([profile.draft.name, `${profile.draft.name} (2)`]);
@@ -821,9 +841,9 @@ describe("OrganisationSession — recrutement et courses", () => {
       for (const [index, name] of expected.entries()) {
         await vi.waitFor(() => expect(api.hireCount).toBe(index + 1));
         // Les suivants attendent : un seul appel en cours à la fois.
-        // Chaque requête porte le nom de base : le serveur choisit le suffixe.
-        expect(api.hireRequests.map((request) => request.name)).toEqual(
-          Array.from({ length: index + 1 }, () => base),
+        // Chaque requête ne porte que le profil : le serveur construit la fiche et choisit le suffixe.
+        expect(api.hireRequests.map((request) => request.profileId)).toEqual(
+          Array.from({ length: index + 1 }, () => profile.id),
         );
         api.settleHire(index, hiredAgent(`n${index + 1}`, name));
         expect(await results[index]).toMatchObject({ ok: true, value: { name } });
@@ -1808,13 +1828,17 @@ describe("OrganisationSession — modèle Claude d'un agent (#125)", () => {
 
   it("l'embauche transmet le modèle choisi, sinon le modèle conseillé du profil", async () => {
     const { api, session } = await ready();
-    const profile = RECRUITMENT_CATALOGUE[0]!;
-    await session.hireAgent(profile.id, "a", "haiku");
+    const [first, second, third] = RECRUITMENT_CATALOGUE as readonly [
+      (typeof RECRUITMENT_CATALOGUE)[number],
+      (typeof RECRUITMENT_CATALOGUE)[number],
+      (typeof RECRUITMENT_CATALOGUE)[number],
+    ];
+    await session.hireAgent(first.id, "a", "haiku");
     expect(api.hired.at(-1)?.model).toBe("haiku");
-    await session.hireAgent(profile.id, "a", "default");
+    await session.hireAgent(second.id, "a", "default");
     expect(api.hired.at(-1)?.model).toBe("");
-    await session.hireAgent(profile.id, "a");
-    expect(api.hired.at(-1)?.model).toBe(profile.recommendedModel);
+    await session.hireAgent(third.id, "a");
+    expect(api.hired.at(-1)?.model).toBe(modelChoiceToModel(third.recommendedModel));
   });
 });
 
@@ -1977,26 +2001,16 @@ describe("OrganisationSession : droits par connecteur et « Toujours autoriser �
   const find = (session: OrganisationSession, id: string) =>
     session.getState().agentsByOffice["a"]?.find((agent) => agent.id === id);
 
-  it("règle les connecteurs d'un agent non restreint, sans relecture", async () => {
-    const { api, session } = setup(world);
-    await session.load();
-    const reads = api.listOfficesCalls;
-    const result = await session.setAgentPermissions("old", undefined, { docs: "never" });
-    expect(result.ok).toBe(true);
-    expect(find(session, "old")?.connectorLevels).toEqual({ docs: "never" });
-    expect(api.listOfficesCalls).toBe(reads);
-  });
-
-  it("« Toujours autoriser » un connecteur : l'agent de l'état porte Automatique", async () => {
+  it("« Toujours autoriser » un connecteur : droit pour la tâche, l'agent de l'état est inchangé (#290)", async () => {
     const { api, session } = setup(world);
     await session.load();
     const reads = api.listOfficesCalls;
     const result = await session.alwaysAllow("old", "mcp__atlassian__getJiraIssue");
     expect(result).toMatchObject({
       ok: true,
-      value: { grant: { kind: "connector", connectorId: "atlassian" } },
+      value: { grant: { kind: "connector", server: "atlassian" } },
     });
-    expect(find(session, "old")?.connectorLevels).toEqual({ atlassian: "auto" });
+    expect(find(session, "old")).not.toHaveProperty("connectorLevels");
     expect(api.listOfficesCalls).toBe(reads);
   });
 

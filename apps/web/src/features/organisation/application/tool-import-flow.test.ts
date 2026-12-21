@@ -8,176 +8,190 @@ import {
   type ImportFlowState,
 } from "./tool-import-flow";
 
+const tool = { id: "a", kind: "plugin", name: "A", path: "plugins/a" } as const;
+
 const report: DiscoveryReport = {
-  sources: [{ source: "claude_desktop", state: "ok" }],
+  sources: [{ source: "claude_code_plugins", state: "ok" }],
   entries: [
-    {
-      entryId: "e1",
-      origins: [{ source: "claude_desktop" }],
-      secretCount: 1,
-      storableSecretCount: 1,
-      importable: true,
-      tool: {
-        id: "a",
-        kind: "connector",
-        name: "A",
-        transport: "http",
-        url: "https://a.example.com",
-      },
-    },
+    { entryId: "e1", origins: [{ source: "claude_code_plugins" }], importable: true, tool },
   ],
   truncated: false,
 };
 
-const outcome: ImportOutcome = {
-  added: [
-    {
-      entryId: "e1",
-      tool: {
-        id: "a",
-        kind: "connector",
-        name: "A",
-        transport: "http",
-        url: "https://a.example.com",
-      },
-    },
-  ],
-  failed: [],
-  secrets: { requested: 1, requestId: "r1", sent: true },
-};
+const outcome: ImportOutcome = { added: [{ entryId: "e1", tool }], failed: [] };
 
 const ready = (): ImportFlowState =>
   applyImportFlow(startImportFlow(), { type: "discovered", report });
 
-describe("flux de la boîte « Importer depuis mon Claude » (#148)", () => {
-  it("démarre en attente de la liste, rien de coché", () => {
+describe("flux de la boîte d'import des plugins (#148, #290)", () => {
+  it("part de « fermée » ; demander la liste passe en chargement", () => {
     expect(INITIAL_IMPORT_FLOW).toEqual({ phase: "idle" });
     expect(startImportFlow()).toEqual({ phase: "loading" });
   });
 
-  it("la liste reçue ouvre la sélection, vide", () => {
-    const state = ready();
-    expect(state).toMatchObject({ phase: "ready", report });
-    expect(state.phase === "ready" && state.selection.checked.size).toBe(0);
+  it("la liste reçue pendant le chargement : prête, sélection vide", () => {
+    expect(ready()).toMatchObject({ phase: "ready", report });
+    expect(ready()).toMatchObject({ selection: { checked: new Set() } });
   });
 
-  it("une liste qui arrive hors attente est ignorée", () => {
+  it("une liste inattendue (fermée) est ignorée", () => {
     expect(applyImportFlow(INITIAL_IMPORT_FLOW, { type: "discovered", report })).toBe(
       INITIAL_IMPORT_FLOW,
     );
   });
 
-  it("une nouvelle liste pendant la sélection la remplace et la vide", () => {
-    let state = ready();
-    state = applyImportFlow(state, { type: "toggle", entryId: "e1" });
-    state = applyImportFlow(state, { type: "discovered", report });
-    expect(state.phase === "ready" && state.selection.checked.size).toBe(0);
+  it("cocher puis décocher une entrée", () => {
+    const checked = applyImportFlow(ready(), { type: "toggle", entryId: "e1" });
+    expect(checked.phase === "ready" && checked.selection.checked.has("e1")).toBe(true);
+    const unchecked = applyImportFlow(checked, { type: "toggle", entryId: "e1" });
+    expect(unchecked.phase === "ready" && unchecked.selection.checked.size).toBe(0);
   });
 
-  it("cocher une entrée, puis garder ses secrets", () => {
-    let state = ready();
-    state = applyImportFlow(state, { type: "toggle", entryId: "e1" });
-    state = applyImportFlow(state, { type: "keep_secrets", entryId: "e1" });
-    expect(state.phase === "ready" && [...state.selection.checked]).toEqual(["e1"]);
-    expect(state.phase === "ready" && [...state.selection.keepSecrets]).toEqual(["e1"]);
+  it("import : en cours (cases figées), puis terminé avec son résultat", () => {
+    const importing = applyImportFlow(ready(), { type: "importing" });
+    expect(importing.phase).toBe("importing");
+    expect(applyImportFlow(importing, { type: "toggle", entryId: "e1" })).toBe(importing);
+    expect(applyImportFlow(importing, { type: "imported", outcome })).toEqual({
+      phase: "done",
+      outcome,
+    });
   });
 
-  it("cocher hors de la sélection ne change rien", () => {
-    const state = startImportFlow();
-    expect(applyImportFlow(state, { type: "toggle", entryId: "e1" })).toBe(state);
-  });
-
-  it("l'import en cours garde la sélection et ignore les cases", () => {
-    let state = applyImportFlow(ready(), { type: "toggle", entryId: "e1" });
-    state = applyImportFlow(state, { type: "importing" });
-    expect(state.phase).toBe("importing");
-    expect(applyImportFlow(state, { type: "toggle", entryId: "e1" })).toBe(state);
-  });
-
-  it("l'issue de l'import est gardée, sans réponse du coffre", () => {
-    let state = applyImportFlow(ready(), { type: "importing" });
-    state = applyImportFlow(state, { type: "imported", outcome });
-    expect(state).toEqual({ phase: "done", outcome, reply: null });
-  });
-
-  it("la réponse du coffre complète l'issue", () => {
-    let state: ImportFlowState = { phase: "done", outcome, reply: null };
-    const reply = {
-      requestId: "r1",
-      results: [{ entryId: "e1", toolId: "a", outcome: "stored" as const }],
-    };
-    state = applyImportFlow(state, { type: "secrets_stored", reply });
-    expect(state).toEqual({ phase: "done", outcome, reply });
-  });
-
-  it("la réponse d'une autre demande est ignorée", () => {
-    const state: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(
-      applyImportFlow(state, {
-        type: "secrets_stored",
-        reply: { requestId: "autre", results: [] },
-      }),
-    ).toBe(state);
-  });
-
-  it("rien n'est parti ou délai dépassé : indisponible", () => {
+  it("indisponible : pendant le chargement ou la liste ; l'import en cours n'est pas touché", () => {
     expect(applyImportFlow(startImportFlow(), { type: "unavailable" })).toEqual({
       phase: "unavailable",
     });
+    expect(applyImportFlow(ready(), { type: "unavailable" })).toEqual({ phase: "unavailable" });
+    const importing = applyImportFlow(ready(), { type: "importing" });
+    expect(applyImportFlow(importing, { type: "unavailable" })).toBe(importing);
   });
 
-  it("la perte du lien invalide la liste", () => {
+  it("lien perdu : la liste n'est plus fiable ; un résultat déjà obtenu reste", () => {
     expect(applyImportFlow(ready(), { type: "unlinked" })).toEqual({ phase: "unavailable" });
+    const done = applyImportFlow(applyImportFlow(ready(), { type: "importing" }), {
+      type: "imported",
+      outcome,
+    });
+    expect(applyImportFlow(done, { type: "unlinked" })).toBe(done);
+  });
+});
+
+describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
+  const entry = {
+    entryId: "yt",
+    sourceName: "YouTube",
+    secretCount: 2,
+    transport: "stdio",
+    program: "youtube-mcp",
+    importable: true,
+    name: "youtube",
+  } as const;
+  const found = { state: "ok", entries: [entry], truncated: false } as const;
+  const withDesktop = () => startImportFlow({ desktop: true });
+
+  it("sans Claude Desktop (bridge sous v29) : le flux est inchangé", () => {
+    expect(startImportFlow()).toEqual({ phase: "loading" });
+    expect(ready()).not.toHaveProperty("desktop");
   });
 
-  it("perte du lien pendant l'attente du coffre : réponse perdue", () => {
-    const done: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(applyImportFlow(done, { type: "unlinked" })).toEqual({
+  it("avec Claude Desktop : la recherche est en attente de sa réponse", () => {
+    expect(withDesktop()).toEqual({ phase: "loading", desktop: { state: "pending" } });
+  });
+
+  it("la découverte arrive avant ou après les plugins : même état prêt", () => {
+    const first = applyImportFlow(withDesktop(), {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
+    expect(first).toMatchObject({ phase: "loading", desktop: found });
+    const afterPlugins = applyImportFlow(first, { type: "discovered", report });
+    expect(afterPlugins).toMatchObject({ phase: "ready", report, desktop: found });
+
+    const plugins = applyImportFlow(withDesktop(), { type: "discovered", report });
+    expect(plugins).toMatchObject({ phase: "ready", desktop: { state: "pending" } });
+    expect(
+      applyImportFlow(plugins, { type: "claude_desktop_discovered", discovery: found }),
+    ).toMatchObject({
+      phase: "ready",
+      desktop: found,
+    });
+  });
+
+  it("une découverte reçue sans demande (fermée) ou sans Claude Desktop est ignorée", () => {
+    expect(
+      applyImportFlow(INITIAL_IMPORT_FLOW, { type: "claude_desktop_discovered", discovery: found }),
+    ).toBe(INITIAL_IMPORT_FLOW);
+    const plain = ready();
+    expect(applyImportFlow(plain, { type: "claude_desktop_discovered", discovery: found })).toBe(
+      plain,
+    );
+  });
+
+  it("une nouvelle découverte repart d'une sélection vide", () => {
+    const base = applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
+    const checked = applyImportFlow(base, { type: "claude_desktop_toggle", entryId: "yt" });
+    expect(checked.phase === "ready" && checked.claudeDesktopSelection?.checked.has("yt")).toBe(
+      true,
+    );
+    const again = applyImportFlow(checked, { type: "claude_desktop_discovered", discovery: found });
+    expect(again.phase === "ready" && again.claudeDesktopSelection?.checked.size).toBe(0);
+  });
+
+  it("sans réponse de Claude Desktop : « no_answer » seulement s'il attendait encore", () => {
+    const waiting = applyImportFlow(withDesktop(), { type: "discovered", report });
+    expect(applyImportFlow(waiting, { type: "claude_desktop_timeout" })).toMatchObject({
+      desktop: { state: "no_answer" },
+    });
+    const answered = applyImportFlow(waiting, {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
+    expect(applyImportFlow(answered, { type: "claude_desktop_timeout" })).toBe(answered);
+  });
+
+  it("les noms des connecteurs de Claude Code sont mémorisés", () => {
+    const state = applyImportFlow(withDesktop(), { type: "connectors_listed", names: ["slack"] });
+    expect(state).toMatchObject({ connectorNames: ["slack"] });
+    const next = applyImportFlow(applyImportFlow(state, { type: "discovered", report }), {
+      type: "connectors_listed",
+      names: ["slack", "youtube"],
+    });
+    expect(next).toMatchObject({ phase: "ready", connectorNames: ["slack", "youtube"] });
+  });
+
+  it("l'entrée est figée pendant l'import ; l'attente de l'accord est suivie par nom", () => {
+    const base = applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
+    const importing = applyImportFlow(base, { type: "importing" });
+    expect(applyImportFlow(importing, { type: "claude_desktop_toggle", entryId: "yt" })).toBe(
+      importing,
+    );
+    const waiting = applyImportFlow(importing, { type: "claude_desktop_waiting", name: "youtube" });
+    expect(waiting).toMatchObject({ phase: "importing", waiting: "youtube" });
+    const cleared = applyImportFlow(waiting, { type: "claude_desktop_waiting", name: null });
+    expect(cleared).not.toHaveProperty("waiting");
+  });
+
+  it("un résultat de connecteurs est gardé avec celui des plugins", () => {
+    const rows = [
+      { entryId: "yt", name: "youtube", outcome: { ok: true, name: "youtube" } },
+    ] as const;
+    const importing = applyImportFlow(
+      applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
+        type: "claude_desktop_discovered",
+        discovery: found,
+      }),
+      { type: "importing" },
+    );
+    expect(applyImportFlow(importing, { type: "imported", outcome, desktop: rows })).toEqual({
       phase: "done",
       outcome,
-      reply: null,
-      secretsIssue: "lost",
+      desktop: rows,
     });
-  });
-
-  it("délai dépassé pendant l'attente du coffre : réponse perdue", () => {
-    const done: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(applyImportFlow(done, { type: "secrets_timeout" })).toMatchObject({
-      secretsIssue: "lost",
-    });
-  });
-
-  it("une erreur portant le requestId de la demande : rangement refusé", () => {
-    const done: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(applyImportFlow(done, { type: "secrets_error", requestId: "r1" })).toMatchObject({
-      secretsIssue: "refused",
-    });
-  });
-
-  it("une erreur d'une autre demande est ignorée", () => {
-    const done: ImportFlowState = { phase: "done", outcome, reply: null };
-    expect(applyImportFlow(done, { type: "secrets_error", requestId: "autre" })).toBe(done);
-  });
-
-  it("rien n'est perdu si la réponse est déjà arrivée ou si aucun rangement n'était demandé", () => {
-    const reply = {
-      requestId: "r1",
-      results: [{ entryId: "e1", toolId: "a", outcome: "stored" as const }],
-    };
-    const answered: ImportFlowState = { phase: "done", outcome, reply };
-    expect(applyImportFlow(answered, { type: "unlinked" })).toBe(answered);
-    expect(applyImportFlow(answered, { type: "secrets_timeout" })).toBe(answered);
-    const none: ImportFlowState = {
-      phase: "done",
-      outcome: { ...outcome, secrets: { requested: 0, requestId: null, sent: true } },
-      reply: null,
-    };
-    expect(applyImportFlow(none, { type: "unlinked" })).toBe(none);
-    expect(applyImportFlow(none, { type: "secrets_timeout" })).toBe(none);
-  });
-
-  it("l'import en cours interrompu par la perte du lien garde son issue à venir", () => {
-    const importing = applyImportFlow(ready(), { type: "importing" });
-    expect(applyImportFlow(importing, { type: "unlinked" })).toBe(importing);
   });
 });

@@ -7,8 +7,6 @@ import type { ToolInspector } from "./tool-inspector";
 /** Vue minimale des demandes de liaison en attente (implémentée par `LinkTool`). */
 export interface AwaitingLinks {
   isAwaiting(toolId: string, fingerprint: string): boolean;
-  /** La page de connexion du service est ouverte (OAuth, #191). */
-  isConnecting(toolId: string, fingerprint: string): boolean;
 }
 
 /**
@@ -37,9 +35,6 @@ export class CheckTools {
           this.links.isAwaiting(inspection.tool.id, "")
           ? { toolId: inspection.tool.id, status: "awaiting_local_approval" }
           : inspection.report;
-      }
-      if (this.links.isConnecting(inspection.tool.id, inspection.fingerprint)) {
-        return { toolId: inspection.tool.id, status: "connecting" };
       }
       if (inspection.report.status === "linked") {
         const failure = this.health.get(inspection.key);

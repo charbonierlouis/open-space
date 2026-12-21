@@ -17,6 +17,7 @@ const officeDto = {
 const agentDto = {
   id: "22222222-2222-4222-8222-222222222222",
   kind: "hired",
+  profileId: null,
   name: "Ada",
   role: "Développeuse",
   systemPrompt: "Tu es Ada.",
@@ -438,12 +439,8 @@ describe("HttpOrganisationApi — fermeture d'un bureau (#44)", () => {
 
 describe("HttpOrganisationApi — recrutement", () => {
   const request = {
-    name: "Camille",
-    role: "Développeur front",
-    systemPrompt: "Tu es Camille.",
-    capabilities: ["read", "edit"],
+    profileId: "frontend-developer",
     model: "",
-    appearance: { color: "#3b82f6" },
     officeId: officeDto.id,
   };
 
@@ -455,6 +452,25 @@ describe("HttpOrganisationApi — recrutement", () => {
     expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual(request);
     expect(result).toEqual({ ok: true, value: agentDto });
+  });
+
+  it("lit le profil d'origine de l'agent (#299) ; absent : aucun profil, de mauvaise forme : indisponible", async () => {
+    const withProfile = fakeFetch(() =>
+      json(201, { agent: { ...agentDto, profileId: "reviewer" } }),
+    );
+    expect(await new HttpOrganisationApi(withProfile.fetchFn).hireAgent(request)).toEqual({
+      ok: true,
+      value: { ...agentDto, profileId: "reviewer" },
+    });
+    const { profileId: _omitted, ...legacy } = agentDto;
+    void _omitted;
+    const absent = fakeFetch(() => json(201, { agent: legacy }));
+    expect(await new HttpOrganisationApi(absent.fetchFn).hireAgent(request)).toEqual({
+      ok: true,
+      value: agentDto,
+    });
+    const broken = fakeFetch(() => json(201, { agent: { ...agentDto, profileId: 3 } }));
+    expect(await new HttpOrganisationApi(broken.fetchFn).hireAgent(request)).toEqual(unavailable);
   });
 
   it("renvoie le refus 4xx de l'API : message, champ et code (dont office_full)", async () => {
@@ -769,13 +785,7 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
   });
 
   describe("outils effectifs (#116)", () => {
-    const docs = {
-      id: "docs",
-      kind: "connector",
-      name: "Documentation",
-      transport: "http",
-      url: "https://docs.example.com/mcp",
-    };
+    const docs = { id: "docs", kind: "plugin", name: "Documentation", path: "plugins/docs" };
     const claim = (tools: unknown) => {
       const { fetchFn } = fakeFetch(() =>
         json(200, { assignments: [{ ...assignmentDto, tools }] }),
@@ -786,7 +796,6 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
     it("conserve les outils de chaque type d'outil", async () => {
       const tools = [
         docs,
-        { id: "gh", kind: "connector", name: "GitHub", transport: "stdio", command: "npx server" },
         { id: "p", kind: "plugin", name: "P", path: "plugins/p" },
         { id: "browser", kind: "browser", name: "Navigateur" },
       ];
@@ -815,8 +824,7 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
       ["identifiant manquant", [{ ...docs, id: 1 }]],
       ["type inconnu", [{ ...docs, kind: "skill" }]],
       ["nom manquant", [{ ...docs, name: undefined }]],
-      ["transport inconnu", [{ ...docs, transport: "ws" }]],
-      ["url non textuelle", [{ ...docs, url: 4 }]],
+      ["chemin non textuel", [{ ...docs, path: 4 }]],
     ])("est « indisponible » si les outils sont mal formés : %s", async (_label, tools) => {
       expect(await claim(tools)).toEqual(unavailable);
     });
@@ -1440,19 +1448,11 @@ describe("HttpOrganisationApi : outils à demander d'un agent (#69)", () => {
     }
   });
 
-  it("envoie les capacités à l'embauche (jamais de liste), et garde la liste dans l'affectation réclamée", async () => {
+  it("n'envoie que le profil à l'embauche (jamais de fiche ni de liste), et garde la liste dans l'affectation réclamée", async () => {
     const hire = fakeFetch(() => json(201, { agent: agentDto }));
-    const request = {
-      name: "Camille",
-      role: "Dev",
-      systemPrompt: "",
-      capabilities: ["read", "edit"],
-      model: "",
-      appearance: { color: "#3b82f6" },
-      officeId: officeDto.id,
-    };
+    const request = { profileId: "frontend-developer", model: "", officeId: officeDto.id };
     await new HttpOrganisationApi(hire.fetchFn).hireAgent(request);
-    expect(JSON.parse(String(hire.calls[0]?.init.body)).capabilities).toEqual(["read", "edit"]);
+    expect(JSON.parse(String(hire.calls[0]?.init.body))).toEqual(request);
 
     const withList = {
       ...assignmentDto,
@@ -1707,57 +1707,34 @@ describe("HttpOrganisationApi : droits d'un agent restreint", () => {
   });
 });
 
-describe("HttpOrganisationApi : droits par connecteur et « Toujours autoriser » (#207)", () => {
-  it("relit les niveaux par connecteur d'une affectation, refuse une valeur inconnue", async () => {
-    const withLevels = {
-      ...assignmentDto,
-      agent: { ...assignmentDto.agent, connectorLevels: { atlassian: "auto", docs: "never" } },
-    };
-    const claim = fakeFetch(() => json(200, { assignments: [withLevels] }));
-    expect(await new HttpOrganisationApi(claim.fetchFn).claimTasks(1)).toEqual({
-      ok: true,
-      value: [withLevels],
-    });
-    const bad = fakeFetch(() =>
-      json(200, {
-        assignments: [
-          { ...assignmentDto, agent: { ...assignmentDto.agent, connectorLevels: { docs: "oui" } } },
-        ],
-      }),
-    );
-    expect(await new HttpOrganisationApi(bad.fetchFn).claimTasks(1)).toEqual(unavailable);
-  });
-
+describe("HttpOrganisationApi : « Toujours autoriser » et connecteurs retirés (#207, #290)", () => {
   const AGENT = "55555555-5555-4555-8555-555555555555";
 
-  it("PUT permissions avec seulement les niveaux de connecteurs (sans `levels`)", async () => {
-    const { fetchFn, calls } = fakeFetch(() =>
-      json(200, { agent: { ...agentDto, connectorLevels: { atlassian: "auto" } } }),
-    );
-    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, undefined, {
-      atlassian: "auto",
-    });
-    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
-      connectorLevels: { atlassian: "auto" },
-    });
-    expect(result.ok && result.value.connectorLevels).toEqual({ atlassian: "auto" });
+  it("une affectation ne porte plus de niveaux de connecteur : un champ hérité est ignoré", async () => {
+    const legacy = {
+      ...assignmentDto,
+      agent: { ...assignmentDto.agent, connectorLevels: { atlassian: "auto" } },
+    };
+    const claim = fakeFetch(() => json(200, { assignments: [legacy] }));
+    const result = await new HttpOrganisationApi(claim.fetchFn).claimTasks(1);
+    expect(result).toEqual({ ok: true, value: [assignmentDto] });
   });
 
-  it("PUT permissions avec capacités et connecteurs ensemble", async () => {
+  it("PUT permissions n'envoie jamais de niveaux de connecteur", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(200, { agent: agentDto }));
     const levels = { read: "auto", edit: "ask", web: "never", commands: "ask" } as const;
-    await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, levels, { docs: "never" });
+    await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, levels, { deploy: "auto" });
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
       levels,
-      connectorLevels: { docs: "never" },
+      skillLevels: { deploy: "auto" },
     });
   });
 
   it("POST always-allow avec l'outil, renvoie l'agent et le droit accordé", async () => {
     const { fetchFn, calls } = fakeFetch(() =>
       json(200, {
-        agent: { ...agentDto, connectorLevels: { atlassian: "auto" } },
-        grant: { kind: "connector", connectorId: "atlassian", level: "auto" },
+        agent: agentDto,
+        grant: { kind: "connector", server: "atlassian", level: "auto" },
       }),
     );
     const result = await new HttpOrganisationApi(fetchFn).alwaysAllow(
@@ -1771,7 +1748,7 @@ describe("HttpOrganisationApi : droits par connecteur et « Toujours autoriser �
     });
     expect(result).toMatchObject({
       ok: true,
-      value: { grant: { kind: "connector", connectorId: "atlassian", level: "auto" } },
+      value: { grant: { kind: "connector", server: "atlassian", level: "auto" } },
     });
   });
 
@@ -1893,29 +1870,6 @@ describe("HttpOrganisationApi : livrables (#124)", () => {
   });
 });
 
-describe("HttpOrganisationApi : niveaux par connecteur d'un agent (#207)", () => {
-  const read = async (dto: object) => {
-    const { fetchFn } = fakeFetch(() => json(200, { agents: [dto] }));
-    return new HttpOrganisationApi(fetchFn).listAgents();
-  };
-
-  it("lit les niveaux ; absents, ils restent absents", async () => {
-    const withLevels = await read({ ...agentDto, connectorLevels: { jira: "auto", docs: "ask" } });
-    expect(withLevels.ok && withLevels.value[0]?.connectorLevels).toEqual({
-      jira: "auto",
-      docs: "ask",
-    });
-    const without = await read(agentDto);
-    expect(without.ok && without.value[0]).not.toHaveProperty("connectorLevels");
-  });
-
-  it("est « indisponible » si les niveaux sont mal formés", async () => {
-    for (const connectorLevels of [[], "auto", null, { jira: "toujours" }, { jira: 1 }]) {
-      expect(await read({ ...agentDto, connectorLevels })).toEqual(unavailable);
-    }
-  });
-});
-
 describe("HttpOrganisationApi : niveaux par skill (#209)", () => {
   const AGENT = "55555555-5555-4555-8555-555555555555";
   const read = async (dto: object) => {
@@ -1963,12 +1917,9 @@ describe("HttpOrganisationApi : niveaux par skill (#209)", () => {
     const { fetchFn, calls } = fakeFetch(() =>
       json(200, { agent: { ...agentDto, skillLevels: { deploy: "auto" } } }),
     );
-    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(
-      AGENT,
-      undefined,
-      undefined,
-      { deploy: "auto" },
-    );
+    const result = await new HttpOrganisationApi(fetchFn).setAgentPermissions(AGENT, undefined, {
+      deploy: "auto",
+    });
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ skillLevels: { deploy: "auto" } });
     expect(result.ok && result.value.skillLevels).toEqual({ deploy: "auto" });
   });

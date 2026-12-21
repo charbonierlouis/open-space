@@ -41,18 +41,45 @@ export const inertUpdateDeps: Pick<CommandDispatcherDeps, "updateBridge"> = {
   updateBridge: { execute: () => Promise.resolve() },
 };
 
-/** Découverte des outils installés dans Claude (#148) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
-export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools" | "storeToolSecrets"> =
-  {
-    discoverTools: {
-      execute: () => Promise.resolve({ sources: [], entries: [], truncated: false }),
-    },
-    storeToolSecrets: { execute: () => Promise.resolve([]) },
-  };
+/** Découverte des plugins installés dans Claude (#148) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools"> = {
+  discoverTools: {
+    execute: () => Promise.resolve({ sources: [], entries: [], truncated: false }),
+  },
+};
 
-/** Sonde d'adresse MCP (#192) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
-export const inertProbeDeps: Pick<CommandDispatcherDeps, "probeTool"> = {
-  probeTool: { execute: () => Promise.resolve({ outcome: "unreachable" }) },
+/** Connecteurs Claude Code (#290) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertConnectorDeps: Pick<
+  CommandDispatcherDeps,
+  | "listConnectors"
+  | "addConnector"
+  | "loginConnector"
+  | "removeConnector"
+  | "trustConnector"
+  | "discoverClaudeDesktop"
+  | "importDesktopConnector"
+> = {
+  listConnectors: { execute: () => Promise.resolve({ state: "unavailable" }) },
+  addConnector: {
+    execute: ({ requestId }) =>
+      Promise.resolve({ type: "connector.add_failed", requestId, reason: "failed" }),
+  },
+  loginConnector: {
+    execute: (name) => Promise.resolve({ type: "connector.login_failed", name, reason: "failed" }),
+  },
+  removeConnector: {
+    execute: ({ requestId }) =>
+      Promise.resolve({ type: "connector.remove_failed", requestId, reason: "failed" }),
+  },
+  trustConnector: {
+    execute: ({ name }) =>
+      Promise.resolve({ type: "connector.trust_failed", name, reason: "failed" }),
+  },
+  discoverClaudeDesktop: { execute: () => Promise.resolve({ state: "absent" }) },
+  importDesktopConnector: {
+    execute: ({ requestId }) =>
+      Promise.resolve({ type: "connector.import_failed", requestId, reason: "failed" }),
+  },
 };
 
 /** Réponses aux actions d'organisation (#212) sans effet, pour les tests du dispatcher qui n'en parlent pas. */

@@ -4,6 +4,18 @@ import {
   REACT_COMPONENT_PROTOCOL_VERSION,
   TOOL_DISCOVERY_SOURCES,
 } from "@open-space/shared/domain";
+import type { AddConnector } from "../../application/add-connector";
+import type { ListConnectors } from "../../application/list-connectors";
+import type { LoginConnector } from "../../application/login-connector";
+import type { RemoveConnector } from "../../application/remove-connector";
+import type { DiscoverDesktopConnectors } from "../../application/discover-desktop-connectors";
+import type { ImportDesktopConnector } from "../../application/import-desktop-connector";
+import type { TrustConnector } from "../../application/trust-connector";
+import {
+  supportsClaudeConnectors,
+  supportsClaudeDesktopImport,
+  supportsConnectorTrust,
+} from "../../domain/connectors/protocol-support";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import {
   MAX_BROWSER_WATCHES_PER_CONNECTION,
@@ -15,14 +27,11 @@ import type { AssignTask } from "../../application/assign-task";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
-import type { ProbeMcpServer } from "../../application/probe-mcp-server";
-import type { StoreDiscoveredSecrets } from "../../application/store-discovered-secrets";
 import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import { supportsClaudeLogin } from "../../domain/sessions/claude-login-support";
 import type { StartClaudeLogin } from "../../application/start-claude-login";
-import { supportsToolProbe } from "../../domain/tools/probe/protocol-support";
 import type { CheckModels } from "../../application/check-models";
 import type { CheckTools } from "../../application/check-tools";
 import type { DeliverableRequest, ReadDeliverable } from "../../application/read-deliverable";
@@ -39,8 +48,8 @@ import type { UpdateBridge } from "../../application/update-bridge";
 import type { CeoChatEvent } from "../../domain/ceo/chat/events";
 import type { BrowserAction, ParseResult, ParsedCommand } from "./command-parser";
 import { toCeoChatBridgeEvent } from "./ceo-chat-mapper";
-import { toToolsDiscovered, toToolsSecretsStored } from "./discovery-mapper";
-import { toToolsProbed } from "./probe-mapper";
+import { toClaudeDesktopDiscovered } from "./claude-desktop-mapper";
+import { toToolsDiscovered } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
@@ -58,9 +67,15 @@ export interface CommandDispatcherDeps {
   checkTools: Pick<CheckTools, "execute">;
   /** Connecteurs et plugins déjà installés dans Claude (#148). */
   discoverTools: Pick<DiscoverInstalledTools, "execute">;
-  storeToolSecrets: Pick<StoreDiscoveredSecrets, "execute">;
-  /** Sonde d'une adresse de serveur MCP (#192). */
-  probeTool: Pick<ProbeMcpServer, "execute">;
+  /** Connecteurs Claude Code (#290) : liste, ajout, connexion, retrait. Réponses à l'émetteur seul. */
+  listConnectors: Pick<ListConnectors, "execute">;
+  addConnector: Pick<AddConnector, "execute">;
+  loginConnector: Pick<LoginConnector, "execute">;
+  removeConnector: Pick<RemoveConnector, "execute">;
+  trustConnector: Pick<TrustConnector, "execute">;
+  /** Import des connecteurs de Claude Desktop (#358, v29) : réponses à l'émetteur seul. */
+  discoverClaudeDesktop: Pick<DiscoverDesktopConnectors, "execute">;
+  importDesktopConnector: Pick<ImportDesktopConnector, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
@@ -102,7 +117,15 @@ export interface ConnectionContext {
  * adressées à l'émetteur seul (commande invalide, demande inconnue) passent par `reply`.
  */
 export class CommandDispatcher {
+  /** Découverte Claude Desktop en cours, par connexion (#358) : une seconde demande partage la lecture. */
+  private readonly desktopDiscoveries = new Map<string, Promise<BridgeEvent>>();
+
   constructor(private readonly deps: CommandDispatcherDeps) {}
+
+  /** La connexion est fermée : sa découverte en cours est oubliée. */
+  release(connectionId: string): void {
+    this.desktopDiscoveries.delete(connectionId);
+  }
 
   dispatch(
     parsed: ParseResult,
@@ -166,7 +189,6 @@ export class CommandDispatcher {
       case "linkTool":
         // Une DEMANDE : l'accord se donne dans le terminal du bridge, jamais ici.
         this.deps.linkTool.execute(command.tool, context.origin, {
-          ...(command.method === undefined ? {} : { method: command.method }),
           ...(context.protocolVersion === undefined
             ? {}
             : { protocolVersion: context.protocolVersion }),
@@ -196,45 +218,17 @@ export class CommandDispatcher {
             ),
           );
         return;
-      case "storeToolSecrets": {
-        if (!supportsToolDiscovery(context.protocolVersion ?? PROTOCOL_VERSION)) {
-          reply({
-            type: "error",
-            message: "type de commande inconnu",
-            requestId: command.requestId,
-          });
-          return;
-        }
-        // Asynchrone (relecture des sources) ; aucune valeur ne transite, issue par couple.
-        const { requestId, entries } = command;
-        void this.deps.storeToolSecrets
-          .execute(context.connectionId, entries)
-          .then((results) => reply(toToolsSecretsStored(requestId, results)))
-          .catch(() =>
-            reply(
-              toToolsSecretsStored(
-                requestId,
-                entries.map((entry) => ({ ...entry, outcome: "failed" as const })),
-              ),
-            ),
-          );
+      case "listConnectors":
+      case "addConnector":
+      case "loginConnector":
+      case "removeConnector":
+      case "trustConnector":
+        this.dispatchConnectors(command, reply, context);
         return;
-      }
-      case "probeTool": {
-        const { requestId } = command;
-        if (!supportsToolProbe(context.protocolVersion ?? PROTOCOL_VERSION)) {
-          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
-          reply({ type: "error", message: "type de commande inconnu", requestId });
-          return;
-        }
-        // Asynchrone (requêtes réseau) ; ne rejette jamais : tout échec donne `unreachable`. Réponse à
-        // l'émetteur seul, sans corps, en-tête ni adresse.
-        void this.deps.probeTool
-          .execute(context.connectionId, command.url)
-          .then((result) => reply(toToolsProbed(requestId, result)))
-          .catch(() => reply(toToolsProbed(requestId, { outcome: "unreachable" })));
+      case "discoverClaudeDesktop":
+      case "importDesktopConnector":
+        this.dispatchClaudeDesktop(command, reply, context);
         return;
-      }
       case "checkModels":
         // Asynchrone (interroge la CLI) ; ne rejette jamais : tout échec donne `unknown`. Réponse à
         // l'émetteur seul, sans nom d'affichage ni identifiant de version.
@@ -343,6 +337,147 @@ export class CommandDispatcher {
         return;
       }
     }
+  }
+
+  /**
+   * Connecteurs Claude Code (#290), protocole v27. Asynchrone : chaque réponse n'est adressée qu'à
+   * l'émetteur ; un cas d'usage qui rejette (jamais attendu) donne un échec énuméré, jamais son message.
+   */
+  private dispatchConnectors(
+    command: Extract<
+      ParsedCommand,
+      {
+        kind:
+          | "listConnectors"
+          | "addConnector"
+          | "loginConnector"
+          | "removeConnector"
+          | "trustConnector";
+      }
+    >,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId =
+      command.kind === "addConnector" || command.kind === "removeConnector"
+        ? command.requestId
+        : undefined;
+    if (!supportsClaudeConnectors(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+      reply({
+        type: "error",
+        message: "type de commande inconnu",
+        ...(requestId === undefined ? {} : { requestId }),
+      });
+      return;
+    }
+    if (
+      command.kind === "trustConnector" &&
+      !supportsConnectorTrust(context.protocolVersion ?? PROTOCOL_VERSION)
+    ) {
+      // v28 (#297) : un site v27 ne connaît pas `connector.trust`, même réponse qu'à une commande inconnue.
+      reply({ type: "error", message: "type de commande inconnu" });
+      return;
+    }
+    switch (command.kind) {
+      case "listConnectors":
+        void this.deps.listConnectors
+          .execute({ refresh: command.refresh })
+          .then((listing) => reply(toBridgeEvent({ kind: "ConnectorsListed", listing })))
+          .catch(() => reply({ type: "connectors.listed", state: "unavailable" }));
+        return;
+      case "addConnector":
+        void this.deps.addConnector
+          .execute({ requestId: command.requestId, draft: command.draft, origin: context.origin })
+          .then(reply)
+          .catch(() =>
+            reply({ type: "connector.add_failed", requestId: command.requestId, reason: "failed" }),
+          );
+        return;
+      case "loginConnector":
+        void this.deps.loginConnector
+          .execute(command.name)
+          .then(reply)
+          .catch(() =>
+            reply({ type: "connector.login_failed", name: command.name, reason: "failed" }),
+          );
+        return;
+      case "trustConnector":
+        void this.deps.trustConnector
+          .execute({ name: command.name, trusted: command.trusted, origin: context.origin })
+          .then(reply)
+          .catch(() =>
+            reply({ type: "connector.trust_failed", name: command.name, reason: "failed" }),
+          );
+        return;
+      case "removeConnector":
+        void this.deps.removeConnector
+          .execute({ requestId: command.requestId, name: command.name, origin: context.origin })
+          .then(reply)
+          .catch(() =>
+            reply({
+              type: "connector.remove_failed",
+              requestId: command.requestId,
+              reason: "failed",
+            }),
+          );
+        return;
+    }
+  }
+
+  /**
+   * Import des connecteurs de Claude Desktop (#358), protocole v29. Asynchrone ; chaque réponse n'est
+   * adressée qu'à l'émetteur, et un cas d'usage qui rejette (jamais attendu) donne un état ou un échec
+   * énuméré, jamais son message. Version négociée < 29 : `error`, rien n'est lu ni écrit.
+   */
+  private dispatchClaudeDesktop(
+    command: Extract<ParsedCommand, { kind: "discoverClaudeDesktop" | "importDesktopConnector" }>,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId = command.kind === "importDesktopConnector" ? command.requestId : undefined;
+    if (!supportsClaudeDesktopImport(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      reply({
+        type: "error",
+        message: "type de commande inconnu",
+        ...(requestId === undefined ? {} : { requestId }),
+      });
+      return;
+    }
+    if (command.kind === "discoverClaudeDesktop") {
+      // Une découverte à la fois par connexion : une rafale ne relit pas le fichier (ce qui
+      // remplacerait les identifiants des autres onglets) ; chaque demandeur reçoit la même réponse.
+      const { connectionId } = context;
+      let pending = this.desktopDiscoveries.get(connectionId);
+      if (pending === undefined) {
+        const started: Promise<BridgeEvent> = this.deps.discoverClaudeDesktop
+          .execute()
+          .then((discovery): BridgeEvent => toClaudeDesktopDiscovered(discovery))
+          .catch((): BridgeEvent => ({
+            type: "connectors.claude_desktop_discovered",
+            state: "unreadable",
+          }))
+          .finally(() => {
+            if (this.desktopDiscoveries.get(connectionId) === started) {
+              this.desktopDiscoveries.delete(connectionId);
+            }
+          });
+        this.desktopDiscoveries.set(connectionId, started);
+        pending = started;
+      }
+      void pending.then(reply);
+      return;
+    }
+    void this.deps.importDesktopConnector
+      .execute({
+        requestId: command.requestId,
+        entryId: command.entryId,
+        origin: context.origin,
+      })
+      .then(reply)
+      .catch(() =>
+        reply({ type: "connector.import_failed", requestId: command.requestId, reason: "failed" }),
+      );
   }
 
   /**

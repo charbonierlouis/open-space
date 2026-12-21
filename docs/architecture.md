@@ -182,15 +182,18 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Pose d'un agent                                 | `PoseKind`, `poseKindFor`, `AgentPose`, `computeAgentPose`, `advancePose` (`PoseMachine`)                                                                                                                                                                        | Scène du bureau                                           | Attitude d'un agent assis (repos, frappe, terminal, dossier, réflexion, main levée, fin, erreur), déduite de son activité en direct ; angles de la tête et des bras, accessoires de pose affichés                                                                                                                                                                                                                                                                                                                                     |
 | Bulle d'action                                  | `AgentBubble`, `activityBubble`, `agentBubbles`, `bubbleMode` (`full` \| `icon` \| Pastille au-dessus de la tête d'un agent : picto et phrase courte de son action (jamais une commande) ; une seule par agent, regroupée par pièce quand l'écran est trop petit | Scène du bureau                                           |
 | Apparence d'un agent                            | `accessoryFor`, `skinToneFor`, `hairColorFor` (stables, dérivés de l'identifiant)                                                                                                                                                                                | Scène du bureau                                           | Ce qui distingue un agent des autres dans la scène : tenue, cheveux, teint et accessoire, dérivés de façon stable de son identifiant                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Outil de l'entreprise                           | `ToolRef`, `ToolKind` (`connector` \| `plugin` \| `browser`), `ToolTransport` (`stdio` \| `http` \| `sse`), `addTool`                                                                                                                                            | Organisation                                              | Capacité ajoutée à l'entreprise (#116), distincte des outils intégrés du SDK (`allowedTools`, contexte Permissions) : connecteur (serveur MCP), plugin local ou navigateur (un seul, identifiant `browser`). Objet-valeur identifié par un slug unique par entreprise ; **jamais de secret** (ni jeton, ni clé, ni en-tête, ni variable d'environnement, ni identifiants dans l'URL)                                                                                                                                                  |
-| Connecteur / plugin                             | `kind: "connector"`, `kind: "plugin"`                                                                                                                                                                                                                            | Organisation                                              | Connecteur : `stdio` (commande et arguments), `http` ou `sse` (URL https, ou http vers 127.0.0.1 / localhost). Plugin : chemin local. Les secrets restent sur l'ordinateur de l'utilisateur (#117/#118)                                                                                                                                                                                                                                                                                                                               |
+| Outil de l'entreprise                           | `ToolRef`, `ToolKind` (`plugin` \| `browser`), `addTool`                                                                                                                                                                                                         | Organisation                                              | Capacité ajoutée à l'entreprise (#116), distincte des outils intégrés du SDK (`allowedTools`, contexte Permissions) : plugin local ou navigateur (un seul, identifiant `browser`). Depuis #290, plus de connecteur (ils viennent de Claude Code). Objet-valeur identifié par un slug unique par entreprise ; **jamais de secret**                                                                                                                                                                                                     |
+| Connecteur Claude Code                          | `ClaudeConnector`, `ClaudeConnectorStatus`, `ClaudeConnectorTransport`, `connectors.list` / `connectors.listed`                                                                                                                                                  | Outils (shared kernel), Organisation (présentation)       | Serveur MCP vu par le binaire Claude du bridge (`mcpServerStatus()`), seule source des connecteurs depuis #290 (v27) : nom tel que dans Claude Code, portée, état (`connected`, `needs_auth`, `failed`, `pending`, `disabled`), transport, adresse nettoyée ou nom du programme, `removable`. Jamais en base d'Open Space ; tout agent y a accès (« tout pour tous »)                                                                                                                                                                 |
+| Portée (d'un connecteur)                        | `ClaudeConnectorScope` (`user` \| `claudeai` \| `managed`)                                                                                                                                                                                                       | Outils (shared kernel)                                    | Origine d'un connecteur Claude Code, décidée sur `source` du SDK, jamais sur le nom : `user` (`~/.claude.json`, se connecte et se retire depuis Open Space), `claudeai` (compte claude.ai, se connecte ; retrait sur claude.ai), `managed` (organisation, lecture seule). Les autres sources ne sont jamais listées (#290, D1)                                                                                                                                                                                                        |
+| Brouillon de connecteur                         | `ClaudeConnectorDraft`, `createClaudeConnectorDraft` (web), `validateConnectorDraft` (bridge), `connector.add`                                                                                                                                                   | Outils, Organisation                                      | Connecteur à ajouter à Claude Code : nom (slug), transport, commande ou adresse, sans secret ; écrit par `claude mcp add-json` après accord local, les clés éventuelles saisies sur l'ordinateur (#290, D4)                                                                                                                                                                                                                                                                                                                           |
+| Plugin                                          | `kind: "plugin"`                                                                                                                                                                                                                                                 | Organisation                                              | Plugin local : chemin relatif au dossier des plugins du bridge (#117/#118)                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Accès hérité / explicite                        | `ToolAccess` (`inherit` \| `explicit(toolIds)`), `INHERIT_TOOL_ACCESS`, `Office.toolAccess`, `Agent.toolAccess`                                                                                                                                                  | Organisation                                              | Ce qu'un bureau ou un agent prend du niveau supérieur : `inherit` = tous ses outils (y compris ceux ajoutés plus tard), `explicit` = une sélection fermée d'identifiants. La sélection d'un niveau est incluse dans celle du niveau supérieur ; retirer un outil le retire des niveaux inférieurs                                                                                                                                                                                                                                     |
 | Référence d'outil de session                    | `SessionToolRef`                                                                                                                                                                                                                                                 | contrats                                                  | Forme publiée d'un outil du catalogue envoyée au bridge dans `task.assign.tools`, `tool.link`, `tools.check` : liste fermée de champs, sans secret, discriminée par `kind` puis `transport`                                                                                                                                                                                                                                                                                                                                           |
 | Empreinte d'outil                               | `ToolFingerprint`                                                                                                                                                                                                                                                | Liaison des outils                                        | Hash (SHA-256) de la forme canonique d'une référence validée par le bridge : sorte, transport, programme résolu en chemin absolu et arguments, URL, ou chemin réel du plugin. Clé de l'autorisation locale et du coffre : une référence modifiée n'hérite de rien (`changed`)                                                                                                                                                                                                                                                         |
 | Autorisation locale                             | `LocalConsent`, `ToolApprovalRegistry`                                                                                                                                                                                                                           | Liaison des outils                                        | Accord donné SUR L'ORDINATEUR (terminal du bridge), jamais depuis la page web, pour une empreinte exacte ; liste d'autorisation dans `~/.open-space/`                                                                                                                                                                                                                                                                                                                                                                                 |
 | Liaison / état de liaison                       | `tool.link`, `ToolLinkStatus`, `ToolLinkReport`                                                                                                                                                                                                                  | Liaison des outils                                        | Ce qu'un outil est sur cet ordinateur (`linked`, `unlinked`, `changed`, `awaiting_local_approval`, `expired`, `unreachable`, `invalid`, `unsupported`). Le navigateur ne peut que demander une liaison                                                                                                                                                                                                                                                                                                                                |
 | Sonde d'adresse                                 | `tools.probe`, `tools.probed`, `ToolProbeOutcome`, `ProbeMcpServer`                                                                                                                                                                                              | Liaison des outils                                        | Vérification, avant tout ajout, de ce qu'est une adresse collée : serveur MCP ouvert (`open`), connexion par le service (`oauth`), clé (`key_required`), pas MCP, injoignable ou refusée. Aucun contenu brut ne sort ; au plus 10 sondes par minute et par connexion (#192)                                                                                                                                                                                                                                                           |
-| Identifiant local / coffre                      | `Credential`, `CredentialStore`                                                                                                                                                                                                                                  | Liaison des outils                                        | Clé d'accès (en-tête d'un connecteur distant) ou variables d'environnement secrètes (commande locale), saisies dans le terminal du bridge, rangées par empreinte ; jamais dans le protocole, les journaux ni les messages d'erreur                                                                                                                                                                                                                                                                                                    |
+| Identifiant local / coffre (retiré)             | —                                                                                                                                                                                                                                                                | —                                                         | Supprimé par #290 : les clés d'un connecteur se saisissent dans l'accord local d'ajout et sont confiées à Claude Code (`add-json` sur l'entrée standard) ; le bridge ne range plus aucun secret                                                                                                                                                                                                                                                                                                                                       |
 | Source de découverte / état de source           | `ToolDiscoverySource`, `DiscoverySourceState`, `DiscoverySourceReport`                                                                                                                                                                                           | Liaison des outils (découverte)                           | Configuration de Claude lue en lecture seule par le bridge (`claude_code_user`, `claude_code_project`, `claude_code_plugins`, `claude_desktop`) et son état (`ok`, `absent`, `unreadable`, `invalid`, `too_large`), sans extrait du fichier (shared kernel, #148)                                                                                                                                                                                                                                                                     |
 | Entrée découverte / candidat à l'import         | `DiscoveredTool`, `DiscoveredToolRef`, `entryId`                                                                                                                                                                                                                 | Liaison des outils (découverte)                           | Serveur MCP ou plugin trouvé dans Claude : référence sans secret (`SessionToolRef`), identifiant suggéré, origines fusionnées, nombre de secrets laissés sur l'ordinateur ; ou entrée non importable avec son motif (`DiscoveryRefusal`), sans commande, URL ni chemin                                                                                                                                                                                                                                                                |
 | Rangement des secrets importés                  | `tools.store_secrets`, `ToolSecretsOutcome`                                                                                                                                                                                                                      | Liaison des outils (découverte)                           | Copie, à la demande de l'utilisateur, des secrets d'une entrée découverte dans le coffre, relus par le bridge, sous l'outil créé ET l'empreinte de la référence découverte ; ne relie pas l'outil (confirmation locale de #117 toujours exigée)                                                                                                                                                                                                                                                                                       |
@@ -241,9 +244,9 @@ Les contextes communiquent par des **événements de domaine** à l'intérieur d
 | Outils permis                                   | `allowedTools` ∪ `requestableTools` ∪ lecture seule en `auto_read_only`                                                                                                                                                                                          | Permissions                                               | Seuls outils intégrés présentés au modèle (option `tools` du SDK) et acceptés par la garde (#69)                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Outil interdit                                  | `FORBIDDEN_TOOL_MESSAGE`                                                                                                                                                                                                                                         | Permissions                                               | Outil intégré hors des outils permis : refus définitif, sans `permission.request`, message à l'agent (#69)                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Décision d'outil                                | `ToolDecision` (`deny` / `ask` / `none`)                                                                                                                                                                                                                         | Permissions                                               | Résultat de la garde (`decideToolUse`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Niveau d'un connecteur                          | `ConnectorLevel` (`never` \| `ask` \| `auto`), `ConnectorLevels`, `connectorLevelOf`, `effectiveConnectorLevel`, `connectorIdOfTool`, `Agent.connectorLevels`                                                                                                    | Permissions (shared kernel), Organisation (agrégat Agent) | Droit d'un agent sur un connecteur de l'entreprise (#207, protocole v21) : `auto` (tous ses outils sans demande), `ask` (chaque appel demandé), `never` (refus sans demande). Sans réglage : `auto` pour un outil annoté lecture seule, `ask` sinon. Indépendant de `toolApproval` et de `allowedTools` ; réglable aussi pour un agent non restreint ; jamais pour le CEO                                                                                                                                                             |
+| Niveau d'un connecteur (retiré)                 | —                                                                                                                                                                                                                                                                | —                                                         | Supprimé par #290 (#207 remplacé) : un outil de connecteur suit la politique de l'agent (`allowedTools`, lecture seule annotée avec `auto_read_only`, sinon demande). `agents.connector_levels` reste en base, ignoré (D8)                                                                                                                                                                                                                                                                                                            |
 | Outil de fonctionnement                         | `OPERATING_TOOLS`, `isOperatingTool` (`ToolSearch`, `TodoWrite`, `ListMcpResourcesTool`, `ReadMcpResourceTool`, `Skill`), `SILENT_OPERATING_TOOLS`, `isSilentOperatingTool`                                                                                      | Permissions (shared kernel)                               | Outil qui ne fait que préparer le travail : jamais interdit ; sans demande (#207) pour ceux de `SILENT_OPERATING_TOOLS`, quels que soient `allowedTools` et `toolApproval` ; `Skill` est permis mais chaque appel est demandé (charger une skill peut exécuter des commandes, sans garantie que la garde les voie)                                                                                                                                                                                                                    |
-| « Toujours autoriser »                          | `alwaysAllowTarget` / `alwaysAllow` (domaine Agent), `AlwaysAllowTool`, `AlwaysAllowGrant`, `AlwaysAllowTarget` / `alwaysAllowTargetOf` (shared kernel), `alwaysAllowOffer` (vue)                                                                                | Organisation, Agent sessions (présentation)               | Depuis une demande de permission : passe en `auto` la capacité (`CAPABILITY_TOOLS`) ou le connecteur (`mcp__<id>__…`) de l'outil, puis répond `allow` (#207). Jamais pour le web, le CEO verrouillé, une capacité ou un connecteur « Jamais » ni l'écriture d'un fichier auto-exécuté. Le site enregistre le droit, puis répond `allow` avec `alwaysAllow: true` (bridge v21+) : le bridge relève alors le droit pour le reste de la session                                                                                          |
+| « Toujours autoriser »                          | `alwaysAllowTarget` / `alwaysAllow` (domaine Agent), `AlwaysAllowTool`, `AlwaysAllowGrant`, `AlwaysAllowTarget` / `alwaysAllowTargetOf` / `mcpServerOfTool` (shared kernel), `alwaysAllowOffer` (vue)                                                            | Organisation, Agent sessions (présentation)               | Depuis une demande de permission : passe en `auto` la capacité (`CAPABILITY_TOOLS`) ou la skill, enregistrée sur la fiche, puis répond `allow` avec `alwaysAllow: true`. Pour un outil de connecteur (`{ kind: "connector", server }`, #290) : « pour cette tâche », rien n'est écrit sur l'agent, le bridge ouvre le serveur jusqu'à la fin de la session. Jamais pour le web, un serveur interne, le CEO verrouillé ni l'écriture d'un fichier auto-exécuté                                                                         |
 | Skill de l'espace de travail                    | `SKILL_TOOL_NAME`, `SKILL_NAME_PATTERN`, `isSkillName`, `skillNameOfToolInput`, `WORKSPACE_SKILLS_PLUGIN_NAME` (shared kernel) ; découverte `skill-discovery.ts` (bridge, Workspace)                                                                             | Workspace (bridge), Permissions (shared kernel)           | Dossier `.claude/skills/<nom>/SKILL.md` du dossier de la tâche ou d'un parent jusqu'à la racine de l'espace de travail incluse (#209) ; fournie à la session par un plugin local synthétique, sans charger les réglages du projet                                                                                                                                                                                                                                                                                                     |
 | Action d'organisation                           | `AgentAction` (`kind`), `agent.action`, `agent.action_result`, `AgentActionOutcome` (shared kernel)                                                                                                                                                              | Organisation                                              | Demande qu'un agent adresse à l'organisation pendant une tâche (#212, v23 : `create_task` ; #213 : workflows). Le bridge la diffuse aux onglets, le serveur l'exécute et fait foi ; première issue définitive gagnante (`unavailable` ne l'est pas)                                                                                                                                                                                                                                                                                   |
 | Tâche source                                    | `agent.action.taskId`, `createdByAgent.sourceTaskId` (web)                                                                                                                                                                                                       | Organisation                                              | Tâche en cours de l'agent depuis laquelle il crée une tâche (#212)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -343,7 +346,13 @@ packages/shared/src/
                      TOOL_DISCOVERY_PROTOCOL_VERSION (#148), CEO_CHAT_PROTOCOL_VERSION (#126),
                      REQUESTABLE_TOOLS_PROTOCOL_VERSION (#69), …,
                      AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION (#213),
-                     CLAUDE_LOGIN_PROTOCOL_VERSION (#216)
+                     CLAUDE_LOGIN_PROTOCOL_VERSION (#216), CLAUDE_CONNECTORS_PROTOCOL_VERSION (#290)
+    claude-connectors.ts ClaudeConnector, ClaudeConnectorScope, ClaudeConnectorStatus,
+                     ClaudeConnectorTransport, ClaudeConnectorDraft, raisons d'échec
+                     ClaudeConnector{Add,Login,Remove}FailureReason (+ listes), MAX_CLAUDE_CONNECTORS,
+                     MAX_CLAUDE_CONNECTOR_NAME_LENGTH, MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
+                     CLAUDE_CONNECTOR_REQUEST_ID_PATTERN, isClaudeConnectorName,
+                     canLogInClaudeConnector (#290)
     deliverables.ts  DeliverableKind, DELIVERABLE_TYPES_BY_EXTENSION, chemins sensibles, bornes (#124),
                      DeliverableReadMode, REACT_COMPONENT_EXTENSIONS, REACT_COMPONENT_MODULES,
                      MAX_REACT_COMPONENT_SOURCE_BYTES, MAX_COMPILED_COMPONENT_BYTES,
@@ -438,11 +447,25 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   (`BRIDGE_UPDATE_PROTOCOL_VERSION` 13, `CLAUDE_USAGE_PROTOCOL_VERSION` 14,
   `REACT_COMPONENT_PROTOCOL_VERSION` 15, `TOOL_DISCOVERY_PROTOCOL_VERSION` 16,
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
-  `OAUTH_CONNECTION_PROTOCOL_VERSION` 19, `TOOL_PROBE_PROTOCOL_VERSION` 20,
-  `CONNECTOR_LEVELS_PROTOCOL_VERSION` 21, `SKILL_LEVELS_PROTOCOL_VERSION` 22,
-  `AGENT_ACTIONS_PROTOCOL_VERSION` 23, `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24,
-  `CLAUDE_LOGIN_PROTOCOL_VERSION` 25), comparée à la version négociée des deux côtés. Protocole
-  actuel : v25, `MIN_PROTOCOL_VERSION = 12` (#216).
+  `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
+  `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
+  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27), comparée à la version négociée des deux côtés. Les
+  constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
+  fonctions par #290. Protocole actuel : v29 (#358, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+- **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
+  Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
+  `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
+  tout le code OAuth, coffre et sonde qu'on veut supprimer. Le minimum monte donc directement à la
+  nouvelle version : un site v27 face à un bridge ≤ v25 affiche l'écran « mettre à jour
+  l'assistant » (session de maintenance, `bridge.update` : l'app de bureau se met à jour toute
+  seule) ; un onglet ancien face à un bridge v27 reçoit `protocol_mismatch` `outdated: "app"`
+  (bandeau « recharger »). Le site (Vercel) et l'app de bureau sont publiés ensemble (R6). Toutes
+  les constantes `…_PROTOCOL_VERSION` ≤ 27 sont désormais toujours atteintes ; le code qui les
+  teste peut être simplifié plus tard, sans urgence.
+- **v26 sautée** : jamais publiée sur `main`. La branche d'épopée non fusionnée
+  `issue-223-ceo-propose-routine` parle déjà « v26 » avec un autre sens (proposition de routine) ;
+  la sauter évite qu'un build de cette branche négocie v26 avec un pair #290 sur deux contrats
+  différents (il est refusé proprement). L'épopée a été renumérotée v30 (#223) à sa mise à jour sur `main`.
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -497,18 +520,22 @@ Les ports sont des interfaces TypeScript dans `application/ports/` ; les adapter
 
 ### Bridge — ports sortants
 
-| Port                   | Signature indicative                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Adapter                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `AgentSessionLauncher` | `launch(request: { spec: SessionSpec; prompt: string; cwd: string }, callbacks: { guard(call: ToolCall): Promise<ToolDecision>; askPermission(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionVerdict> }, signal: AbortSignal): AsyncIterable<SessionMessage>` — `SessionMessage` = `AgentText` \| `ToolUse` \| `ToolResults` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage` ; une erreur du SDK devient un `SessionFailed` sans consommation) | `ToolUse` \| `ToolResult` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage`)    | `infrastructure/claude-sdk/` (`query`, options, hooks `PreToolUse`, `canUseTool`, `settingSources: []`, `permissionMode: "default"`) |
-| `WorkspaceFileSystem`  | `realPath(path: string): string \| null` ; `resolveTarget(cwd: string, target: string): string \| null` (ancêtre existant, liens pendants refusés) ; `isDirectory(path: string): boolean` ; `ensureDirectory(path: string): void` — **synchrone** (vérification et réservation du slot atomiques)                                                                                                                                                                               | `infrastructure/fs/node-workspace-file-system.ts`                                                 |
-| `Clock`                | `now(): number`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `infrastructure/system/system-clock.ts`                                                           |
-| `Scheduler`            | `schedule(delayMs: number, task: () => void): () => void` (renvoie l'annulation ; minuterie `unref` dans l'adapter, vérifié par test)                                                                                                                                                                                                                                                                                                                                           | `infrastructure/system/node-scheduler.ts`                                                         |
-| `IdGenerator`          | `newRequestId(): string` (non devinable)                                                                                                                                                                                                                                                                                                                                                                                                                                        | `infrastructure/system/crypto-id-generator.ts`                                                    |
-| `PairingSecrets`       | `generateToken(): string` ; `matches(expected: string, received: string): boolean` (temps constant)                                                                                                                                                                                                                                                                                                                                                                             | `infrastructure/system/crypto-pairing-secrets.ts`                                                 |
-| `DomainEventPublisher` | `publish(event: DomainEvent): void`                                                                                                                                                                                                                                                                                                                                                                                                                                             | `interface/ws/` (traduction en `BridgeEvent`, diffusion, journal)                                 |
-| `Logger`               | `info(line: string): void` ; `error(message: string, cause?: unknown): void`                                                                                                                                                                                                                                                                                                                                                                                                    | `infrastructure/system/console-logger.ts`                                                         |
-| `ModelCatalog`         | `listModels(): Promise<ModelRow[]>` — lignes `{ value }` de la poignée de main `initialize` du SDK, sans prompt ni jeton consommé ; toute erreur est rejetée et devient `unknown` dans le cas d'usage `check-models` (#125)                                                                                                                                                                                                                                                     | `infrastructure/claude-sdk/claude-model-catalog.ts` (`startup()`, `close()` dans `finally`, 15 s) |
-| `FileRevealer`         | `reveal(absolutePath: string): Promise<{ ok: true } \| { ok: false; reason: "reveal_unavailable" }>` — adapter `infrastructure/system`, `execFile` sans shell : `open -R` (macOS), `explorer.exe /select,` (Windows), `xdg-open <dossier>` (Linux) (#124)                                                                                                                                                                                                                       |
+| Port                     | Signature indicative                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Adapter                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `AgentSessionLauncher`   | `launch(request: { spec: SessionSpec; prompt: string; cwd: string }, callbacks: { guard(call: ToolCall): Promise<ToolDecision>; askPermission(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionVerdict> }, signal: AbortSignal): AsyncIterable<SessionMessage>` — `SessionMessage` = `AgentText` \| `ToolUse` \| `ToolResults` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage` ; une erreur du SDK devient un `SessionFailed` sans consommation) | `ToolUse` \| `ToolResult` \| `SessionCompleted` \| `SessionFailed` (domaine, pas `SDKMessage`)                          | `infrastructure/claude-sdk/` (`query`, options, hooks `PreToolUse`, `canUseTool`, `settingSources: ["user"]` + `managedSettings: { allowManagedHooksOnly: true }` depuis #290 (D3), `permissionMode: "default"`) |
+| `WorkspaceFileSystem`    | `realPath(path: string): string \| null` ; `resolveTarget(cwd: string, target: string): string \| null` (ancêtre existant, liens pendants refusés) ; `isDirectory(path: string): boolean` ; `ensureDirectory(path: string): void` — **synchrone** (vérification et réservation du slot atomiques)                                                                                                                                                                               | `infrastructure/fs/node-workspace-file-system.ts`                                                                       |
+| `Clock`                  | `now(): number`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `infrastructure/system/system-clock.ts`                                                                                 |
+| `Scheduler`              | `schedule(delayMs: number, task: () => void): () => void` (renvoie l'annulation ; minuterie `unref` dans l'adapter, vérifié par test)                                                                                                                                                                                                                                                                                                                                           | `infrastructure/system/node-scheduler.ts`                                                                               |
+| `IdGenerator`            | `newRequestId(): string` (non devinable)                                                                                                                                                                                                                                                                                                                                                                                                                                        | `infrastructure/system/crypto-id-generator.ts`                                                                          |
+| `PairingSecrets`         | `generateToken(): string` ; `matches(expected: string, received: string): boolean` (temps constant)                                                                                                                                                                                                                                                                                                                                                                             | `infrastructure/system/crypto-pairing-secrets.ts`                                                                       |
+| `DomainEventPublisher`   | `publish(event: DomainEvent): void`                                                                                                                                                                                                                                                                                                                                                                                                                                             | `interface/ws/` (traduction en `BridgeEvent`, diffusion, journal)                                                       |
+| `Logger`                 | `info(line: string): void` ; `error(message: string, cause?: unknown): void`                                                                                                                                                                                                                                                                                                                                                                                                    | `infrastructure/system/console-logger.ts`                                                                               |
+| `ModelCatalog`           | `listModels(): Promise<ModelRow[]>` — lignes `{ value }` de la poignée de main `initialize` du SDK, sans prompt ni jeton consommé ; toute erreur est rejetée et devient `unknown` dans le cas d'usage `check-models` (#125)                                                                                                                                                                                                                                                     | `infrastructure/claude-sdk/claude-model-catalog.ts` (`startup()`, `close()` dans `finally`, 15 s)                       |
+| `FileRevealer`           | `reveal(absolutePath: string): Promise<{ ok: true } \| { ok: false; reason: "reveal_unavailable" }>` — adapter `infrastructure/system`, `execFile` sans shell : `open -R` (macOS), `explorer.exe /select,` (Windows), `xdg-open <dossier>` (Linux) (#124)                                                                                                                                                                                                                       |
+| `ClaudeConnectorCatalog` | `read(signal?): Promise<readonly RawMcpServer[]>` — serveurs MCP bruts vus par le binaire Claude, sans tour de modèle ; filtrage sur `source`, nettoyage et tri dans le domaine (`buildConnectorList`) (#290)                                                                                                                                                                                                                                                                   | `infrastructure/claude-sdk/claude-connector-catalog.ts` (`startup()`, `USER_MCP_OPTIONS`, relectures jusqu'à stabilité) |
+| `ClaudeMcpCli`           | `add(name, configuration, signal?): Promise<void>` ; `remove(name, signal?): Promise<"removed" \| "not_found">` — rejet `ClaudeMcpCliError` (`binary_not_found` \| `already_exists` \| `timeout` \| `failed`), jamais la sortie (#290, D4, D5)                                                                                                                                                                                                                                  | `infrastructure/system/claude-mcp-cli.ts` (`add-json <nom> - --scope user`, JSON sur l'entrée standard, sans shell)     |
+| `ClaudeConnectorLogin`   | `start(name): Promise<{ closed?: Promise<void> }>` — rejet `ClaudeConnectorLoginError` (`binary_not_found` \| `no_terminal` \| `failed`) (#290, D6)                                                                                                                                                                                                                                                                                                                             | `infrastructure/system/terminal-claude-connector-login.ts` (vrai terminal, nom par variable d'environnement)            |
+| `LocalConsent`           | accord local d'une invite (`LinkPrompt`) : réponse et saisie masquée facultative ; mis en file par `SequentialConsent` (une invite à la fois : liaison, ajout, retrait)                                                                                                                                                                                                                                                                                                         | terminal du bridge, ou fenêtre de la coque de bureau                                                                    |
 
 La minuterie d'arrêt de `Shutdown` (délai maximal d'attente des boucles de lecture) passe par
 `Scheduler` et est donc `unref` : elle ne retient pas le process. Sans effet en pratique, le serveur
@@ -533,14 +560,16 @@ WebSocket écoutant encore à ce moment-là.
 
 ### Web — ports sortants
 
-| Port              | Signature indicative                                                                                                                                                                                                                              | Adapter                                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BridgeTransport` | `open(url: string, handlers: { onOpen(): void; onActivity(): void; onSignal(s: ConnectionSignal): void; onClose(code: number): void }): TransportHandle` ; `TransportHandle = { send(command: BridgeCommand): void; close(code?: number): void }` | `infrastructure/browser-websocket-transport.ts` (`WebSocket`, `JSON`, `parseBridgeEvent`, `BridgeCommand` → `AppCommand`, `BridgeEvent` → `ConnectionSignal`) |
-| `PairingStore`    | `load(): SavedPairing` (`{ token, port \| null }`) ; `save(pairing: Pairing): void` ; `forgetToken(): void`                                                                                                                                       | `infrastructure/browser-pairing-store.ts`                                                                                                                     |
-| `Clock`           | `now(): number`                                                                                                                                                                                                                                   | `infrastructure/system-clock.ts`                                                                                                                              |
-| `Scheduler`       | `schedule(delayMs: number, task: () => void): () => void`                                                                                                                                                                                         | `infrastructure/browser-scheduler.ts`                                                                                                                         |
-| `Random`          | `next(): number` (dans `[0, 1[`, jitter)                                                                                                                                                                                                          | `infrastructure/math-random.ts`                                                                                                                               |
-| `BridgeEndpoint`  | `defaultPort(): number` ; `urlFor(port: number): string` (`ws://127.0.0.1:<port>`)                                                                                                                                                                | `infrastructure/bridge-endpoint.ts` (`NEXT_PUBLIC_BRIDGE_PORT`)                                                                                               |
+| Port                                    | Signature indicative                                                                                                                                                                                                                              | Adapter                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BridgeTransport`                       | `open(url: string, handlers: { onOpen(): void; onActivity(): void; onSignal(s: ConnectionSignal): void; onClose(code: number): void }): TransportHandle` ; `TransportHandle = { send(command: BridgeCommand): void; close(code?: number): void }` | `infrastructure/browser-websocket-transport.ts` (`WebSocket`, `JSON`, `parseBridgeEvent`, `BridgeCommand` → `AppCommand`, `BridgeEvent` → `ConnectionSignal`) |
+| `PairingStore`                          | `load(): SavedPairing` (`{ token, port \| null }`) ; `save(pairing: Pairing): void` ; `forgetToken(): void`                                                                                                                                       | `infrastructure/browser-pairing-store.ts`                                                                                                                     |
+| `Clock`                                 | `now(): number`                                                                                                                                                                                                                                   | `infrastructure/system-clock.ts`                                                                                                                              |
+| `Scheduler`                             | `schedule(delayMs: number, task: () => void): () => void`                                                                                                                                                                                         | `infrastructure/browser-scheduler.ts`                                                                                                                         |
+| `Random`                                | `next(): number` (dans `[0, 1[`, jitter)                                                                                                                                                                                                          | `infrastructure/math-random.ts`                                                                                                                               |
+| `BridgeEndpoint`                        | `defaultPort(): number` ; `urlFor(port: number): string` (`ws://127.0.0.1:<port>`)                                                                                                                                                                | `infrastructure/bridge-endpoint.ts` (`NEXT_PUBLIC_BRIDGE_PORT`)                                                                                               |
+| `ClaudeConnectorsBridge` (Organisation) | `list(refresh?): boolean` ; `add(draft): Promise<ConnectorAddOutcome>` ; `remove(name): Promise<ConnectorRemoveOutcome>` ; `login(name): boolean` ; `subscribe(listener)` — ne rejette jamais (#290)                                              | `features/organisation/infrastructure/bridge-claude-connectors.ts` (`BridgeClaudeConnectors`, composé par `ui/compose-claude-connectors.ts`)                  |
+| `ToolDiscoveryBridge` (Organisation)    | `discover(): boolean` ; `subscribe(listener)` — plugins installés seulement depuis #290                                                                                                                                                           | `features/organisation/infrastructure/bridge-tool-discovery.ts`                                                                                               |
 
 `PairingStore` (#21) : le token vit en `sessionStorage` (l'ancien token de `localStorage` est supprimé). Limite : `sessionStorage` est propre à chaque **onglet** (un nouvel onglet demande de recoller le token ; seule la duplication d'onglet le recopie), et la restauration de session du navigateur (Chrome « Continuer là où vous vous étiez arrêté », Firefox) peut le restaurer : le token n'est donc pas garanti d'être oublié à la fermeture, le port en `localStorage` ; l'app impose une CSP et des en-têtes de sécurité via `src/proxy.ts` (`apps/web/src/security/security-headers.ts`).
 
@@ -584,21 +613,29 @@ src/
     events.ts                   DomainEvent (union des événements de domaine)
     workspace/                  path-segments.ts, workspace-root.ts, protected-paths.ts
     connection/                 handshake.ts
+    connectors/                 connector-catalog.ts (D1 : filtrage sur `source`), connector-draft.ts
+                                (D4 : validation, configuration `add-json`), connector-prompts.ts
+                                (invites d'ajout et de retrait) (#290)
   application/
     ports/                      agent-session-launcher.ts, workspace-file-system.ts, clock.ts,
                                 scheduler.ts, id-generator.ts, pairing-secrets.ts,
-                                domain-event-publisher.ts, logger.ts
+                                domain-event-publisher.ts, logger.ts, claude-connector-catalog.ts,
+                                claude-mcp-cli.ts, claude-connector-login.ts (#290)
     assign-task.ts  interrupt-agent.ts  respond-to-permission.ts  request-permission.ts
     guard-tool-use.ts  shutdown.ts  authenticate-connection.ts  replay-pending-permissions.ts
+    list-connectors.ts  add-connector.ts  remove-connector.ts  login-connector.ts
+    sequential-consent.ts       connecteurs Claude Code et accord local en file (#290)
     session-core.ts             câblage des cas d'usage autour de l'état partagé (pool, demandes
                                 en attente, boucles) ; finish-session.ts, handle-session-message.ts,
                                 pending-permission-desk.ts, session-runs.ts : briques internes
   infrastructure/
     claude-sdk/                 claude-agent-session-launcher.ts, sdk-message-mapper.ts,
-                                pre-tool-use-hook.ts
+                                pre-tool-use-hook.ts, idle-query.ts (`USER_MCP_OPTIONS`, D3),
+                                claude-connector-catalog.ts (#290)
     fs/                         node-workspace-file-system.ts
     system/                     system-clock.ts, node-scheduler.ts, crypto-id-generator.ts,
-                                crypto-pairing-secrets.ts, console-logger.ts
+                                crypto-pairing-secrets.ts, console-logger.ts, claude-mcp-cli.ts,
+                                terminal-claude-connector-login.ts (#290)
     config/                     load-config.ts
   interface/
     ws/                         bridge-server.ts, command-parser.ts, command-dispatcher.ts,
@@ -653,7 +690,12 @@ src/
                       (pas de couche application : YAGNI ; la scène reçoit ses bureaux en props, voir
                       « Scène de l'étage (#14) »)
     organisation/               voir « Organisation (#5) » : domain, application, infrastructure
-                                (db/, system/), interface/http (route handlers de src/app/api)
+                                (db/, system/), interface/http (route handlers de src/app/api) ;
+                                connecteurs Claude Code (#290) : domain/claude-connector-draft.ts,
+                                application/claude-connectors-bridge.ts (port) et
+                                claude-connectors-state.ts, infrastructure/bridge-claude-connectors.ts,
+                                ui/compose-claude-connectors.ts, claude-connectors-access.ts,
+                                claude-connectors-section.tsx, claude-connector-form-panel.tsx
     agent-sessions/ permissions/   (à venir, même découpage)
   security/                     en-têtes HTTP (CSP…) consommés par le proxy (src/proxy.ts), fonctions pures
   shared/ui/                    composants génériques : icons.tsx, modal-window.tsx (<dialog>),
@@ -974,6 +1016,7 @@ après normalisation) :
 | `Office.slot`                 | `FloorSlot` : coordonnées entières, \|x\|, \|y\| ≤ `MAX_SLOT_COORDINATE` = 50 ; **unique** parmi les bureaux (contrainte `UNIQUE (slot_x, slot_y)` en base comme filet) ; un nouveau bureau est sur une cellule libre voisine (côté commun) d'au moins un bureau existant, le tout premier à l'origine (0, 0). L'emplacement **ne change pas** après la création (déplacer une pièce : hors périmètre de #42)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `invalid` (`slot`), `slot_taken`, `slot_not_adjacent`          |
 | `Office.ambiance`             | une des quatre ambiances (`light_wood` par défaut) ; modifiable (`UpdateOffice`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `invalid` (`ambiance`)                                         |
 | Effectif                      | effectif (agents dont `officeId` = le bureau) ≤ places : recruter ou déplacer vers un bureau plein est refusé ; réduire les places sous l'effectif aussi                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `office_full`, `seats_below_headcount`                         |
+| Profil d’origine (#299)       | un profil (catalogue intégré ou personnalisé) ne s’embauche qu’une fois par entreprise : `Agent.profileId` (nul pour une fiche libre, le CEO, un agent de départ) ; refus par `ensureProfileNotHired`, filet par l’index unique partiel `agents_company_profile_unique` (embauches simultanées dans deux bureaux). Le navigateur n’envoie que `profileId`, le serveur construit la fiche (`HireProfile`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `profile_already_hired`                                        |
 | Fermer un bureau              | refusé s'il a encore des agents ou des tâches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `office_not_empty`                                             |
 | `Agent.name` / `role`         | rognés, 1 à 80 caractères                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `invalid` (`name` / `role`)                                    |
 | `systemPrompt`                | ≤ 20 000 caractères, non rogné (vide permis : rien n'est ajouté au prompt système)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `invalid` (`systemPrompt`)                                     |
@@ -1329,7 +1372,7 @@ d'usage si un formulaire en profite.
   en français, sans écho des valeurs reçues ni détail interne. 400 `bad_request` (JSON invalide,
   forme), 403 `forbidden_host` / `forbidden_origin`, 404 `not_found` (y compris un identifiant de
   chemin qui n'est pas un UUID : la ressource ne peut pas exister, et Postgres n'a pas à lever
-  d'erreur de cast), 409 `office_full` | `seats_below_headcount` | `office_not_empty` |
+  d'erreur de cast), 409 `office_full` | `profile_already_hired` | `seats_below_headcount` | `office_not_empty` |
   `agent_has_open_tasks` | `invalid_transition` | `task_not_editable` | `task_in_progress` | `task_claimed` |
   `slot_taken`,
   413 `payload_too_large`, 429 `rate_limited` (+ `Retry-After`), 415 `unsupported_media_type`, 422 `invalid` (+ `field`) |
@@ -3000,7 +3043,7 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
 - **Modèle et coût** : `model` = modèle choisi pour le CEO (#125), vide = modèle par défaut du
   compte ; `ceo.done.usage` (`TaskUsage`) comme `ceo.decided`. Réponses courtes par consigne.
 - **Sécurité** : session sans aucun outil du SDK (`tools` vide, `settingSources` vide, aucun dossier
-  de projet, tours bornés), seuls les quatre outils internes en processus (cinq avec `propose_routine` dès la v26), tout autre appel refusé
+  de projet, tours bornés), seuls les quatre outils internes en processus (cinq avec `propose_routine` dès la v30), tout autre appel refusé
   (vérifié par un test sur la configuration de session) ; commande validée (forme, bornes, unicité
   des identifiants, `officeId` de chaque membre présent dans `offices`, taille totale) ; message,
   historique, résumé et contexte, y compris les anciennes réponses du CEO, passés au modèle comme
@@ -3013,13 +3056,13 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
   n'envoie `ceo.message` / `ceo.chat_cancel` qu'à une version négociée ≥ 17 (en dessous : CEO
   indisponible, « mettez à jour l'assistant ») ; le bridge les refuse (`error`) en dessous. Le
   bridge n'émet ces événements qu'en réponse : rien à adapter pour les connexions plus anciennes.
-- **Proposition de routine (#223, v26)** : `ceo.proposal.proposal` et `ceo.done.proposal` sont une
+- **Proposition de routine (#223, v30)** : `ceo.proposal.proposal` et `ceo.done.proposal` sont une
   `CeoProposal` = `CeoTaskProposal` (sans `kind`, forme inchangée) | `CeoRoutineProposal`
   (`kind: "routine"`, titre, consigne facultative, bureau, agent, planning `CeoRoutineSchedule`
   `daily` | `weekly` | `monthly`, `timeZone` copié de `context.timeZone`, raison) ;
   `CeoChatProposalTrace.kind?: "routine"`. Au plus une proposition par réponse, toutes sortes
   confondues. Le bridge ne déclare `propose_routine` qu'à une version négociée ≥
-  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (26) ; le site n'envoie `kind` dans la trace qu'à cette
+  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (30) ; le site n'envoie `kind` dans la trace qu'à cette
   version. Contrat figé par #224 sans changer `PROTOCOL_VERSION` (25) : il passe à 26 avec la
   sous-issue « navigateur », pour ne pas annoncer une capacité que le site ne sait pas afficher.
   **Côté bridge (#226)** : `validateCeoRoutineProposal` (domaine, fonction pure,
@@ -3620,6 +3663,8 @@ ni jsdom ni axe), les composants ne sont que de la glue.
 
 ### Outils dans les sessions (#117)
 
+> **Remplacée pour la partie connecteurs (plugins et navigateur inchangés)** par « Connecteurs : Claude Code seule source (#290, v27) ». Conservée comme trace.
+
 **Bounded context** : « Liaison des outils », côté bridge (`apps/bridge/src/domain/tools/`). Le web
 garde le catalogue et la cascade (Organisation, #116) ; le bridge décide seul de ce qui est chargé sur
 l'ordinateur. Le vocabulaire et les **règles de validation partagées** (motifs, bornes) sont dans le
@@ -3700,6 +3745,8 @@ tapée d'avance (300 ms après l'affichage) est ignorée.
 
 ### Connexion OAuth des connecteurs (#191)
 
+> **Remplacée en entier, y compris le client préenregistré (#286),** par « Connecteurs : Claude Code seule source (#290, v27) ». Conservée comme trace.
+
 **Bounded context** : « Liaison des outils » (bridge). Le SDK ne fait pas OAuth côté hôte : il ne
 renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d'autorisation MCP.
 
@@ -3721,7 +3768,7 @@ renvoie que `needs-auth`. Le bridge enchaîne donc lui-même la spécification d
   #192, un POST ou un DELETE suit aussi les 307 et 308 vers le même hôte).
 - `infrastructure/oauth/` : `HttpMcpAuthDiscovery`,
   `HttpOAuthClientRegistrar`, `HttpTokenExchanger` (aucune redirection suivie),
-  `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0), `ExecFileSystemBrowserOpener`
+  `NodeLoopbackRedirectReceiver` (`node:http` sur `127.0.0.1`, port 0, ou adresse fixe pour un client préenregistré), `ExecFileSystemBrowserOpener`
   (`spawn` détaché, sans shell), `CryptoOAuthSecrets`. `FileCredentialStore` accepte `oauth`.
 - `interface/ws` : `protocol-compat.ts` (repli de `connecting`) et `command-parser` (`method`).
 
@@ -3733,18 +3780,20 @@ d'accès »), appliqué quelle que soit la version négociée ; absent vaut `aut
 négociée en v19 ou plus : avant, `awaiting_local_approval` avec le **même** `message`, dans
 `tool.status`, `tools.checked` et `task.started.unavailableTools` (`bridge.snapshot` ne porte aucun
 statut d'outil). Un site v12 à v18 déclenche donc quand même OAuth. **Sans enregistrement dynamique**
-(ou métadonnées refusées, ou enregistrement refusé par le service), à **toutes** les versions, y
-compris v19 : le bridge demande directement la clé sur l'ordinateur (`collects: "access_key"`), sans
-navigateur. Décision provisoire : tant que le site n'envoie pas `method: "access_key"` (#193, #194),
-répondre `unlinked` avec « utilisez Avancé › Clé d'accès » serait une impasse. Une erreur réseau ou un
-délai pendant l'enregistrement donne `unlinked` « connexion impossible chez le service : réessayez ».
+(absent des métadonnées, ou enregistrement refusé par le service), à **toutes** les versions : le bridge
+ne retombe **jamais** sur la clé fixe pour un serveur OAuth (le serveur n'en attend pas ; une saisie vide
+reliait l'outil sans identifiant). Il demande sur l'ordinateur un **client préenregistré** (voir
+ci-dessous, #286). Métadonnées OAuth inutilisables (hors https, `S256` absent…) : `unlinked` avec une
+phrase du bridge, sans demande. Une erreur réseau ou un délai pendant l'enregistrement donne `unlinked`
+« connexion impossible chez le service : réessayez ».
 
 **Parcours** (`tool.link`, remote, méthode `auto`, dans la file de `LinkTool`) :
 
 1. `awaiting_local_approval`. Interrogation du connecteur sans en-tête ni cookie (POST `initialize`
    pour `http`, GET pour `sse`), résultat mémorisé 5 min par empreinte.
-2. 401 + métadonnées RFC 9728 + RFC 8414 valides + enregistrement dynamique : sinon demande de clé
-   sur l'ordinateur (voir ci-dessus). Connecteur injoignable : parcours d'avant (clé).
+2. 401 + métadonnées RFC 9728 + RFC 8414 valides. Enregistrement dynamique absent ou refusé : client
+   préenregistré (voir ci-dessous), jamais la clé fixe ; métadonnées inutilisables : `unlinked`.
+   Connecteur injoignable : parcours d'avant (clé).
 3. **Confirmation locale en un clic** (`collects: "none"`, terminal ou fenêtre d'accord de la coque) :
    « Ouvrir la connexion à <domaine> ? », avec l'origine de la page, l'adresse du connecteur et, s'il
    diffère, le domaine du serveur d'autorisation. Refus, délai ou arrêt : `unlinked`, **aucune page
@@ -3758,6 +3807,53 @@ délai pendant l'enregistrement donne `unlinked` « connexion impossible chez le
    dépassé : relancez la connexion » ; le port est fermé dans tous les cas. Échange du code
    (`code_verifier`, `resource`), jetons rangés sous `credentialKey(toolId, empreinte)`, empreinte
    autorisée, `linked`.
+
+**Client préenregistré (#286, remplacé par #290)** : certains services exigent OAuth mais refusent l'enregistrement
+dynamique (RFC 7591), réservé aux clients qu'ils ont approuvés (cas cité : Figma). Solution standard de
+la spécification d'autorisation MCP (« pre-registered client ») : l'utilisateur crée une application
+chez le service et en donne l'identifiant sur l'ordinateur.
+
+- Domaine : `PreregisteredOAuthClient` (`domain/tools/oauth/preregistered-client.ts` : identifiant non
+  vide, ≤ 1 024 caractères, sans espace ni contrôle ; secret facultatif ≤ 4 096, sans contrôle ; vide =
+  client public), `describePreregisteredOAuthClient` (`preregistered-client-prompt.ts`, `collects:
+"oauth_client"` : dit que le domaine « n'accepte pas la connexion automatique d'Open Space », affiche
+  l'**adresse de retour exacte** à déclarer, demande l'identifiant puis le secret facultatif, neutralise
+  tout le texte reçu ; il ne promet pas qu'un service précis acceptera le client). `LinkDecision` porte le
+  client saisi (`oauthClient`), qui ne passe jamais par le protocole.
+- Cas d'usage : `ConnectToolWithOAuth` ; sans point d'enregistrement, la demande du client tient lieu
+  d'accord local ; enregistrement refusé : après l'accord en un clic, deuxième demande. Si un identifiant
+  `oauth` est **déjà rangé** pour la même empreinte (nouvelle liaison, jeton révoqué), son `client` est
+  réutilisé sans redemander (l'accord en un clic reste demandé quand rien n'a encore été accordé). Le
+  renouvellement des jetons (`RefreshOAuthCredentials`) utilise `credential.client` : aucune
+  modification. Refus, délai ou saisie invalide : `unlinked` ; bridge sans terminal : `awaiting_local_approval`
+  « lancez le bridge dans un terminal… » (comportement commun à tous les outils, inchangé).
+- **Adresse de retour fixe** : un client préenregistré déclare une adresse précise chez le service. Le
+  port `LoopbackRedirectReceiver.openFixed()` (`NodeLoopbackRedirectReceiver`) écoute donc sur
+  `http://127.0.0.1:38417/oauth/callback` (`PREREGISTERED_REDIRECT_URI`, port et chemin constants, jamais
+  une autre interface). Port déjà pris : `unlinked` « le port 38417 est déjà utilisé… » ; port interdit
+  par le système (`EACCES`, plage réservée sous Windows) : message dédié. Le port n'est pas réglable par
+  l'utilisateur (c'est l'adresse qu'il déclare) ; seul le constructeur de l'adapter accepte `fixedPort`
+  pour les tests, et l'adresse affichée suit `fixedRedirectUri`. Le chemin n'étant plus secret, `state`
+  aléatoire, PKCE `S256`, `Host` vérifié, `GET` seul, usage unique et fermeture après le retour restent
+  les défenses. L'usage unique ne se consomme qu'avec le **bon `state`** (`wait(signal, expectedState)`,
+  comparaison en temps constant) : une requête sans `state` ou avec un autre reçoit 400 et l'écoute
+  reste ouverte, si bien qu'une page web ne peut pas couper la connexion en appelant l'adresse connue.
+  Le port n'est ouvert qu'**après** la saisie et fermé dans tous les cas. Le parcours avec
+  enregistrement automatique garde port éphémère et chemin aléatoire.
+- Terminal et coque de bureau : `terminal-local-consent.ts` (identifiant en clair, secret masqué) ;
+  `host-messages.ts` (`collects` et `oauthClient` vérifiés par zod avec les règles du domaine),
+  `electron-consent-window.ts` et `consent-renderer.js`.
+- Secrets : ni identifiant client, ni secret, ni jeton, code, `state` dans un message diffusé ou un
+  journal (tests de `ConnectToolWithOAuth`, `LinkTool` et d'intégration). Rangés dans le coffre avec le
+  jeton.
+- **Piste écartée** : réutiliser la connexion de Claude Code pour un connecteur importé de
+  `~/.claude.json` (#196). Le stockage de ses jetons n'est pas documenté et dépend de la plateforme
+  (trousseau du système…) et leur renouvellement lui appartient : lire ces jetons ferait dépendre
+  Open Space d'un format interne non garanti. Piste future ; reprendre dans l'import les réglages OAuth
+  déclarés dans la configuration Claude (identifiant client, port de retour) pourra compléter #196.
+- Limite assumée : si le service retire l'enregistrement dynamique après coup, un client rangé qui
+  avait été obtenu automatiquement (adresse de retour éphémère) est réutilisé tel quel : le service le
+  refusera et l'utilisateur devra relier de nouveau.
 
 **File** : la connexion partage la file de `LinkTool` (une demande à la fois). Pendant la phase
 navigateur, qui peut durer jusqu'à 5 min, **la file est bloquée** : les autres liaisons attendent
@@ -3797,7 +3893,8 @@ réussir chez le service ne remplace pas cet accord.
   détecté (requêtes GET/POST sans identité, taille et délai bornés, aucune redirection suivie hors
   de l'hôte).
 - _Port de retour_ : n'importe quelle page peut joindre `127.0.0.1`. Défenses : liaison à `127.0.0.1`
-  seulement, port éphémère, **chemin aléatoire** (24 octets), `Host` vérifié (liaison DNS), `GET`
+  seulement, port éphémère, **chemin aléatoire** (24 octets ; client préenregistré : adresse fixe, voir
+  ci-dessus), `Host` vérifié (liaison DNS), `GET`
   seul, **usage unique**, `state` aléatoire vérifié, fermeture après le retour, le délai de 5 min ou
   l'arrêt ; la page de retour ne reprend aucune valeur reçue. Le chemin et `state` ne sont ni
   journalisés ni publiés.
@@ -3813,6 +3910,8 @@ réussir chez le service ne remplace pas cet accord.
   (`oauth.browser` de `composeBridge`).
 
 ### Détection d'un serveur MCP (#192)
+
+> **Remplacée (sonde supprimée)** par « Connecteurs : Claude Code seule source (#290, v27) ». Conservée comme trace.
 
 **Bounded context** : « Liaison des outils » (bridge). Le site colle une adresse ; le bridge
 (`127.0.0.1` et le réseau de l'ordinateur) apprend si c'est un serveur MCP et comment s'y connecter :
@@ -3930,6 +4029,8 @@ au registre est **serveur → serveur** (la CSP du navigateur n'a pas à autoris
   utilisateur). Réponse `{ status: "ok", suggestions }` ou `{ status: "unavailable" }`.
 
 ### Découverte des outils installés dans Claude (#148)
+
+> **Remplacée pour la partie connecteurs (la découverte ne rend plus que les plugins)** par « Connecteurs : Claude Code seule source (#290, v27) ». Conservée comme trace.
 
 **Bounded context** : « Liaison des outils », sous-domaine « découverte » côté bridge
 (`apps/bridge/src/domain/tools/`, cas d'usage `DiscoverInstalledTools`, port de lecture des
@@ -4847,7 +4948,7 @@ types du fil viennent du shared kernel (`CeoRoutineProposal`, `CeoRoutineSchedul
   `…/decline` est inchangé.
 - **Historique envoyé au CEO** (`CeoChatTurn.proposal`, `CeoChatProposalTrace`) : `kind: "routine"`
   pour une routine, absent pour une tâche, envoyé seulement si la version négociée atteint
-  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (26).
+  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (30).
 
 #### Interface de la discussion (#126)
 
@@ -4939,6 +5040,8 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
   est automatique. Les droits s'appliquent à la prochaine étape ou tâche ; la session en cours garde les siens.
 
 ### Niveaux par connecteur et « Toujours autoriser » (#207, v21)
+
+> **Remplacée pour la partie connecteurs (niveaux supprimés ; « Toujours autoriser » d'un connecteur vaut pour la tâche) ; capacités inchangées,** par « Connecteurs : Claude Code seule source (#290, v27) ». Conservée comme trace.
 
 - **Pourquoi** : `toolApproval` et les capacités du web (« Web » jamais automatique) rendaient
   inapplicable l'auto-approbation des outils de connecteur (`mcp__<id>__<outil>`) ; certains serveurs
@@ -5191,6 +5294,204 @@ workflowId, agentId }`. `create_task.workflowId?` (exclut `agentId` / `officeId`
       390 px).
   - **Sécurité** : le risque assumé de délégation s'étend aux consignes d'étape écrites par un agent ;
     la mention de provenance s'applique au prompt de chaque étape d'un workflow créé par un agent.
+
+### Connecteurs : Claude Code seule source (#290, v27)
+
+Décision du fondateur : Claude Code (CLI) est la seule source des connecteurs MCP. Remplace, pour les
+connecteurs, les sections #117 (liaison), #148 (import), #191 (OAuth), #192 (sonde) et #207 (niveaux
+par connecteur) ; plugins, navigateur et niveaux de skills sont inchangés.
+
+- **Langage ubiquitaire** : _connecteur Claude Code_ (`ClaudeConnector`, serveur MCP vu par le
+  binaire Claude du bridge), _portée_ (`ClaudeConnectorScope` : `user`, `claudeai`, `managed`),
+  _brouillon de connecteur_ (`ClaudeConnectorDraft`, ajout sans secret). Objets-valeurs du shared
+  kernel (`shared/domain/claude-connectors.ts`), contexte Outils.
+- **D1 portées** : décidées sur `source` du SDK, jamais sur le nom. `user` (se connecter, retirer),
+  `claudeai` (se connecter ; retrait sur claude.ai), `managed` / `enterprise` → `managed` (lecture
+  seule). Jamais listés : `project`, `local`, `dynamic`, `agent`, `sdk`, `plugin`, source
+  inconnue, transport hors `ClaudeConnectorTransport`, nom normalisé réservé
+  (`isInternalMcpServerName`, préfixe `open_space`). Lecture dans un dossier temporaire vide.
+- **D2 permissions** : plus de niveau par connecteur. Outil `mcp__<serveur>__<outil>` d'un connecteur
+  chargé : exécuté s'il est dans `allowedTools` ou annoté `readOnly` avec `auto_read_only`, sinon
+  `permission.request`. « Toujours autoriser » : cible `{ kind: "connector", server }`
+  (`mcpServerOfTool`, nom normalisé par Claude Code), pour la session seulement ; le site n'enregistre
+  rien. La garde refuse tout outil MCP d'une source hors `sdk`, `plugin`, `user`, `claudeai`,
+  `managed`, `enterprise`.
+- **D3 chargement** (spike R1, `infrastructure/claude-sdk/user-mcp-options.ts` et
+  `user-mcp-policy.ts`) :
+  - **Mode `user`** : `settingSources: ["user"]` sans `strictMcpConfig` (serveurs de
+    `~/.claude.json` et connecteurs claude.ai du compte ; rien de `project` ni de `local`),
+    `permissionMode: "default"`, et au niveau géré `allowManagedHooksOnly` (aucun crochet de
+    l'utilisateur, des projets ni de leurs plugins ne s'exécute) et
+    `allowManagedPermissionRulesOnly` (les `permissions.allow` / `defaultMode` de l'utilisateur sont
+    sans effet). Le bridge n'envoie plus d'`allowedTools` : toute auto-approbation vient de sa garde
+    (crochet `PreToolUse` puis `canUseTool`). Les plugins installés activés par l'utilisateur sont
+    coupés par `settings.enabledPlugins: { "<id>@<marketplace>": false }` ; seuls les plugins reliés
+    à l'agent (option `plugins`) sont chargés.
+  - **Environnement géré** : un niveau de politique administré écarte par défaut ce que fournit le
+    bridge. `UserMcpPolicy` relit donc les réglages effectifs (`resolveSettings` du SDK, au démarrage
+    puis toutes les 5 min au plus) et ne retient le mode `user` que si les deux verrous sont
+    réellement en vigueur, la politique machine entièrement lue et les plugins installés connus.
+    Sinon, **mode isolé** : `settingSources: []` + `strictMcpConfig: true`, seuls les connecteurs
+    claude.ai restent (sessions et liste), avec une ligne de journal. Fermé par défaut avant la
+    première lecture. Limite : le `policyHelper` d'un administrateur n'est pas exécuté par
+    `resolveSettings`.
+  - La session du CEO et les lectures sans session gardent `settingSources: []` + `strictMcpConfig`.
+  - **Garde D2 sur la provenance** : le crochet transmet `mcp_server { name, source }` à la garde,
+    retenu par `tool_use_id` jusqu'à `canUseTool` ; sans provenance, un outil `mcp__*` dont aucun
+    serveur vu ne préfixe le nom est refusé, et un nom ambigu (`a` / `a__b`) dont un candidat est
+    refusé est refusé.
+- **D4 ajout** : `connector.add` → `validateConnectorDraft` (règles partagées de `tools.ts`) →
+  accord local (`describeAddConnector` : commande ou adresse complète, avertissements `npx` sans
+  version et interpréteur avec code, saisie masquée facultative de variables d'environnement ou d'un
+  en-tête) → `serverConfigurationOf` → `ClaudeMcpCli.add` (`claude mcp add-json <nom> - --scope
+user`, configuration sur l'entrée standard) → liste relue et diffusée. Les accords (liaison d'un
+  outil, ajout, retrait) passent par une seule file, `SequentialConsent`.
+- **D5 retrait** : `connector.remove` → nom de portée `user` dans la dernière liste
+  (`not_removable` sinon) → accord local (`describeRemoveConnector`, non par défaut) →
+  `ClaudeMcpCli.remove` ; `not_found` de la CLI = retiré.
+- **Import depuis Claude Desktop (#355, v29)** : voir la section « Import des connecteurs de Claude Desktop »
+  (commandes `connectors.discover_claude_desktop` et `connector.import`, protocole v29, #358).
+- **D6 connexion** : `connector.login` → nom de la dernière liste et `canLogInClaudeConnector` →
+  `ClaudeConnectorLogin.start` : vrai terminal (`terminal-claude-connector-login.ts`, spike R3)
+  exécutant `<binaire> mcp login <nom>`, binaire et nom passés par l'environnement (nom restreint à
+  `isTerminalSafeConnectorName`), anti-rafale par nom ; liste relue à la fermeture du terminal ou
+  après `CONNECTOR_LOGIN_REFRESH_DELAY_MS` (60 s).
+- **Liste** (`ListConnectors`) : cache en mémoire, une lecture à la fois partagée, `refresh` force la
+  relecture ; c'est la « dernière liste » qui borne connexion et retrait ; diffusion à toutes les
+  connexions quand elle change, y compris sur un état de serveur observé pendant une session.
+  `ClaudeConnectorCatalog` relit jusqu'à stabilité (les connecteurs claude.ai arrivent après les
+  autres, spike R4). Lecture impossible : `unavailable`, jamais d'erreur.
+- **Garde D2** (`domain/permissions/tool-guard.ts`) : `mcpServerOfTool` puis refus définitif d'un
+  serveur de source non admise, y compris par `ReadMcpResourceTool`.
+- **D7** : registre MCP (#195) conservé côté web pour pré-remplir le brouillon ; sonde supprimée.
+- **D8** : aucune migration ; lignes `company_tools.kind = 'connector'`, `agents.connector_levels` et
+  identifiants restés dans `tool_access` ignorés à la lecture (mappers), jamais réécrits ni envoyés
+  au bridge ; le schéma Drizzle et la contrainte `company_tools_kind_check` sont inchangés.
+- **D9 autorisation automatique (#292, étapes 1 et 2, protocole v28)** : le fondateur peut faire
+  confiance durablement à un connecteur ; ses agents appellent alors tous ses outils, écriture
+  comprise, sans demande (réglage global, pas de droits par agent).
+  - **Où vit le réglage** : sur l'ordinateur, dans `connector-trust.json` (droits 0600, dossier de
+    données du bridge ; `FileConnectorTrustRegistry`, port `ConnectorTrustRegistry`), sur le modèle de
+    `approvals.json`. Seul le bridge l'écrit, après accord local : un site compromis ne peut pas
+    activer l'auto-autorisation. Sacrifié : le réglage ne suit pas d'un ordinateur à l'autre, comme
+    les connecteurs eux-mêmes (option « base web » écartée).
+  - **Clé** : (source, nom brut, empreinte de configuration — transport + adresse ou commande,
+    jamais un secret). Un connecteur réajouté avec une autre adresse, ou de même nom mais d'une autre
+    source, n'est pas reconnu. `connector.remove` efface l'entrée ; une liste `ok` complète et stable
+    purge les connecteurs absents (retrait hors d'Open Space). Portée `managed` : jamais autorisée.
+  - **Garde** : `ToolGuardOptions.trustedServers`, relu à chaque appel d'outil, évalué au même endroit
+    que `openServers` (après les refus : source non admise, serveur jamais vu, nom ambigu).
+    L'activation et la désactivation prennent effet à l'appel suivant, tâche en cours comprise.
+  - **Protocole v28 (#297)** : commande `connector.trust { name, trusted }` ; réponses
+    `connector.trusted { name, trusted }` / `connector.trust_failed { name, reason }`, `reason` =
+    `not_found` (absent de la dernière liste, ou modifié pendant l'accord), `consent_refused` (refus,
+    délai, aucun accord affichable), `not_allowed` (portée `managed`, ou sans empreinte exploitable),
+    `failed` (écriture du registre impossible) ; champ `autoAllowed` de `ClaudeConnector` dans
+    `connectors.listed`, rediffusée après chaque changement. Ajout pur : `MIN_PROTOCOL_VERSION` reste
+    27 ; un site v27 ne reçoit pas `autoAllowed` (`adaptForProtocol`) et sa commande est refusée
+    comme inconnue (`error`).
+  - **Cas d'usage `TrustConnector`** : activation = accord LOCAL dans la même file que l'ajout et le
+    retrait (`LocalConsent`), invite citant le nom, la source et l'origine, et disant que les agents
+    écriront chez le service sans demander ; le connecteur est relu après l'accord (modifié ⇒
+    `not_found`, rien d'écrit). Désactivation = aucun accord, idempotente. `ListConnectors` renseigne
+    `autoAllowed` (empreintes gardées en mémoire, jamais envoyées) et rediffuse la liste si une
+    empreinte change hors d'Open Space.
+  - **Interface (#298)** : interrupteur « Autoriser automatiquement » par connecteur (rôle `switch`,
+    avertissement et état en toutes lettres, masqué sous v28, désactivé avec sa raison pour un
+    connecteur géré) ; bouton « Toujours autoriser ce connecteur » dans la demande de permission
+    (`connector-trust-flow.ts` : la réponse `allow` ne part qu'APRÈS l'accord local) ; mention
+    « Accordé automatiquement » sur l'appel d'outil du fil, relevée à l'arrivée de l'appel
+    (`LiveSessions`, règle `autoAllowedServers`). `connector.trust` n'ayant pas de `requestId`, la
+    réponse se reconnaît à son nom de connecteur. Le lien outil ↔ connecteur (`mcp__<serveur>__`) répète
+    la normalisation du bridge dans `organisation/domain/connector-trust.ts`.
+- **Web, Organisation** :
+  - domaine : `claude-connector-draft.ts` (`createClaudeConnectorDraft`, mêmes règles que le
+    bridge) ; outils de l'entreprise réduits à `plugin` | `browser` ; `Agent` sans `connectorLevels` ;
+  - application : port `ClaudeConnectorsBridge` (`list`, `add`, `remove`, `login`, `subscribe`),
+    état d'écran `claude-connectors-state.ts` (`applyConnectorsEvent`) ; `ToolDiscoveryBridge` réduit
+    à `discover()` / `subscribe` ; `ImportInstalledTools` ne reçoit que `{ target }` (plugins) ;
+    `PermissionChange = { levels?, skillLevels? }` ;
+  - infrastructure : adapter `BridgeClaudeConnectors` (couche anti-corruption sur la connexion au
+    bridge, événements revalidés) ; composé par `ui/compose-claude-connectors.ts` et fourni aux
+    écrans par `src/app` (`live-work-provider.tsx`, `ClaudeConnectorsAccess { available,
+trustSupported, bridge }`) ;
+  - présentation : section « Connecteurs de Claude Code » de la fenêtre Outils (portée, badge d'état,
+    « Se connecter », « Retirer », mention claude.ai, lecture seule `managed`, « Ajouter un
+    connecteur » sans champ secret) ; plus de connecteur dans les accès en cascade ni sur la fiche ;
+  - « Toujours autoriser » sur un outil de connecteur : « pour cette tâche », sans écriture sur
+    l'agent (`alwaysAllow: true` seulement).
+- **Coque de bureau** : la fenêtre d'accord local n'a plus de client OAuth ni de clé rangée ; elle
+  affiche les demandes d'ajout (saisie masquée facultative) et de retrait.
+- **Protocole v27** : commandes `connectors.list` (`refresh?: true`), `connector.add`,
+  `connector.login`, `connector.remove` ; événements `connectors.listed` (`ok` + `truncated`, ou
+  `unavailable` ; à l'émetteur puis diffusé à chaque changement), `connector.added` /
+  `add_failed`, `login_started` / `login_failed`, `removed` / `remove_failed` (raisons
+  énumérées, jamais la sortie de la CLI). `tools.discover` ne rend plus que les plugins.
+  Compatibilité : voir « Montée du minimum à 27 ».
+- **Supprimés** (bridge) : OAuth (`infrastructure/oauth/*`, serveur de retour sur `127.0.0.1`),
+  coffre (`CredentialStore`), sonde, import des connecteurs, niveaux par connecteur. Aucun nouvel
+  écouteur : le bridge n'écoute que sur `127.0.0.1`.
+
+### Import des connecteurs de Claude Desktop (#355)
+
+Un serveur MCP déclaré dans Claude Desktop (et absent de Claude Code) est repris dans Claude Code.
+Étapes : #356 (lecture, domaine), #357 (cas d'usage, ci-dessous), #358 (protocole v29 et branchement
+WebSocket, ci-dessous), #359 (site).
+
+**Langage ubiquitaire** (contexte Outils) : _source d'import Claude Desktop_ (`ClaudeDesktopSourceState`,
+le fichier de configuration de Claude Desktop) et _entrée d'import_ (`ClaudeDesktopConnectorEntry`, sans
+secret, identifiant opaque). Le préfixe `ClaudeDesktop` / `claude_desktop` est obligatoire dans le
+protocole : « desktop » seul désigne la coque de bureau d'Open Space (`apps/desktop`). Claude Desktop
+n'est qu'une source d'import ; Claude Code reste la seule source chargée (#290). Les noms internes du
+bridge (`DesktopConnectorSummary`, `domain/connectors/desktop/`) restent tels quels.
+
+- **Domaine pur** (`domain/connectors/desktop/`) : `parseDesktopConfig`, `assessDesktopConnector` /
+  `assessDesktopDeclarations` (deux entrées au même nom proposé : la seconde est `duplicate_name`, motif
+  de refus de la découverte), `windowsScriptLaunchOf`, `desktopConnectorFingerprint`,
+  `summarizeDesktopConnector` (sans secret, `secretCount` plafonné à 99).
+- **`DiscoverDesktopConnectors`** : lecture seule via `ClaudeConfigReader.readDesktopConfig`, croisement
+  avec `ListConnectors`, identifiants opaques (remplacés à chaque découverte), empreinte retenue par
+  entrée.
+- **`ImportDesktopConnector`** : relecture et empreinte (entrée modifiée : `changed`) ; programme résolu
+  par `ProgramResolver` (`resolve` pour un nom nu, `isExecutableFile` pour un chemin absolu et `%ComSpec%`),
+  un `.cmd` / `.bat` est lancé par `cmd /c` via `windowsScriptLaunchOf` ; accord local
+  `describeImportDesktopConnector` sans saisie (commande, arguments et avertissements communs avec
+  l'ajout par `stdioCommandDetails`, NOMS des variables et en-têtes seulement) ; `ClaudeMcpCli.add` par
+  l'entrée standard ; liste relue. File d'accords bornée par `MAX_PENDING_CONNECTOR_REQUESTS` (pleine :
+  `failed`), clé de partage (origine, entrée).
+- **Secrets** : aucune valeur (variables, en-têtes, arguments) ne sort dans un résultat ou un journal ;
+  les arguments ne sont montrés que dans l'accord, qui reste sur l'ordinateur.
+
+#### Protocole v29 (#358)
+
+- **Nature** : ajout pur, négocié. `PROTOCOL_VERSION` 28 → 29, `MIN_PROTOCOL_VERSION` reste 27,
+  `CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29` ; entrée v29 du journal de `connection.ts`.
+- **Shared kernel** (`shared/src/domain/claude-desktop-connectors.ts`) : `ClaudeDesktopSourceState`,
+  `ClaudeDesktopConnectorTransport` (`other` toujours refusé), `ClaudeDesktopConnectorRefusal`,
+  `ClaudeDesktopConnectorEntry`, `ClaudeDesktopImportFailureReason`, `CLAUDE_DESKTOP_ENTRY_ID_PATTERN`,
+  `MAX_CLAUDE_DESKTOP_CONNECTORS` (200), `MAX_CLAUDE_DESKTOP_SECRET_COUNT` (99).
+- **Messages** : `connectors.discover_claude_desktop` (sans champ) → `connectors.claude_desktop_discovered` ;
+  `connector.import { requestId, entryId }` → `connector.imported` / `connector.import_failed`. Tous les
+  résultats vont à l'émetteur seul ; `connectors.listed` reste diffusé après un import réussi.
+  Identifiants hors motif, champ inconnu : `error`. Version négociée < 29 : `error` pour les deux
+  commandes, rien lu ni écrit (`supportsClaudeDesktopImport`, pas d'`adaptForProtocol` : ce sont des
+  réponses). `unknown_entry` est un cas normal (le site relance la découverte) ; `duplicate_name` est un
+  motif de découverte, à la relecture il devient `not_importable`.
+- **Bridge** : `command-parser` (motifs, champs inconnus refusés), `command-dispatcher`
+  (`dispatchClaudeDesktop`), adaptateur d'interface `claude-desktop-mapper.ts` (`DesktopConnectorSummary`
+  → `ClaudeDesktopConnectorEntry` : `originalName` → `sourceName`, `proposedName` → `name`, `address` →
+  `url`, `reason` → `refusal`, `unsupported` → `other`, `null` → champ absent, `unsupported` →
+  `unsupported_platform`), composition dans la même file `SequentialConsent` que l'ajout, le retrait, la
+  liaison et la confiance. Aucun nouvel écouteur : `127.0.0.1` seulement.
+- **Ne transite jamais** : valeurs et NOMS des variables et en-têtes (seul leur nombre), arguments,
+  chemin complet, adresse non nettoyée, chemin du fichier de configuration, empreinte, sortie de la CLI,
+  messages de `JSON.parse`. Les noms de variables n'apparaissent que dans l'accord local.
+- **Coque de bureau** : la fenêtre d'accord affiche la demande d'import telle quelle (`collects: "none"`,
+  question « Importer ce connecteur dans Claude Code ? »), sans développement dédié.
+- **Site** (#359) : port `ClaudeConnectorsBridge` (`discoverClaudeDesktop()`,
+  `importFromClaudeDesktop(entryId)`), revalidation, groupe « Connecteurs de Claude Desktop » ; il n'envoie
+  les commandes qu'à un bridge ≥ 29. Valeurs NON fiables : état hors liste ⇒ ignoré, entrée incohérente ⇒
+  ignorée, texte affiché en texte brut.
 
 ### Se connecter à Claude depuis le site (#216, v25)
 

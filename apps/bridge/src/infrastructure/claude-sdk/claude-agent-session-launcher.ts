@@ -6,6 +6,7 @@ import {
   type Query,
   type SdkPluginConfig,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type {
   AgentSessionLauncher,
   LaunchRequest,
@@ -13,30 +14,22 @@ import type {
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
 import {
-  BROWSER_AGENT_TOOLS,
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
   ORGANISATION_MCP_SERVER_NAME,
-  silentOrganisationTools,
   WORKSPACE_SKILLS_PLUGIN_NAME,
-  autoApprovedTools,
   SKILL_TOOL_NAME,
   skillNameOfToolInput,
   operatingTools,
   permittedTools,
 } from "@open-space/shared/domain";
-import { DECLARE_DELIVERABLE_TOOL_NAME } from "../../domain/sessions/deliverable-tool";
-import { browserToolName } from "../../domain/browser/tool-input";
 import { errorMessage } from "../../domain/errors";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
-import {
-  VERDICT_INSTRUCTIONS,
-  VERDICT_SERVER_NAME,
-  VERDICT_TOOL_NAME,
-} from "../../domain/sessions/step-verdict";
+import { VERDICT_INSTRUCTIONS, VERDICT_SERVER_NAME } from "../../domain/sessions/step-verdict";
+import { pluginIdsToNeutralize, userMcpOptions, type UserMcpSnapshot } from "./user-mcp-options";
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
@@ -49,8 +42,11 @@ import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./works
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
 
-/** Interrogation des statuts des serveurs MCP : au plus 10 essais, une seconde d'écart. */
-const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 10 };
+/**
+ * Interrogation des statuts des serveurs MCP : au plus 16 essais, une seconde d'écart, jusqu'à ce que
+ * la liste soit stable depuis 3 essais (les connecteurs claude.ai arrivent 3 à 10 s après les autres).
+ */
+const DEFAULT_STATUS_WATCH = { retryDelayMs: 1_000, maxAttempts: 16, stableRounds: 3 };
 
 export interface LauncherOptions {
   /** Délai entre deux interrogations des statuts MCP (ms) ; réglable pour les tests. */
@@ -66,6 +62,11 @@ export interface LauncherOptions {
   log?: (line: string) => void;
   /** Dossier parent des plugins de skills temporaires ; défaut : le dossier temporaire du système. */
   skillPluginsDirectory?: string;
+  /**
+   * Politique des réglages `user` (#290, D3), lue de façon synchrone : mode et plugins installés.
+   * Absente : mode `user`, aucun plugin connu.
+   */
+  userMcp?: () => UserMcpSnapshot;
 }
 
 /** Adapter du port `AgentSessionLauncher` : une session = un appel à `query()` du Claude Agent SDK. */
@@ -75,6 +76,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
   private readonly claudeExecutable: string | undefined;
   private readonly log: (line: string) => void;
   private readonly skillPluginsDirectory: string | undefined;
+  private readonly userMcp: () => UserMcpSnapshot;
 
   constructor(
     private readonly queryFn: QueryFn = (params) => query(params),
@@ -84,6 +86,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     this.claudeExecutable = options.claudeExecutable;
     this.log = options.log ?? (() => {});
     this.skillPluginsDirectory = options.skillPluginsDirectory;
+    this.userMcp = options.userMcp ?? (() => ({ mode: "user", plugins: [] }));
     this.statusWatch = {
       ...DEFAULT_STATUS_WATCH,
       ...(options.statusRetryDelayMs === undefined
@@ -133,16 +136,12 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       removeListener();
       throw err;
     }
-    // Seuls les serveurs reliés de la session sont suivis (jamais le serveur de verdict).
-    const toolIds = new Set(
-      request.tools.filter((tool) => tool.kind !== "plugin").map((tool) => tool.id),
-    );
     return stream(
       q,
       removeListener,
       (isClosed) => {
-        if (toolIds.size === 0) return;
-        void watchMcpStatus(q, toolIds, (states) => callbacks.reportMcpServers(states), {
+        // Tous les serveurs chargés, avec leur source : le cœur décide de la confiance (#290, D2).
+        void watchMcpStatus(q, (states) => callbacks.reportMcpServers(states), {
           ...this.statusWatch,
           isClosed,
         });
@@ -164,6 +163,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         .filter((n) => !skillsPlugin || skillsPlugin.copied.includes(n)),
     );
     const model = modelOf(spec);
+    const userMcp = this.userMcp();
     const isCheck = stepKind === "check";
     // Consigne de verdict ajoutée APRÈS le prompt de l'agent, pour un contrôle seulement.
     const append =
@@ -175,17 +175,27 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       ]
         .filter((part) => part !== undefined)
         .join("\n\n") || undefined;
+    // Provenance (`mcp_server`) vue par le crochet, retenue jusqu'à `canUseTool` du même appel : le
+    // moteur ne la donne qu'au crochet. Retirée à la première lecture ; sans elle, la garde est fermée.
+    const provenance = new Map<string, McpServerRef>();
     // `canUseTool` n'est atteint que pour un outil que le hook a renvoyé en `ask` (jamais `allow`).
     const canUseTool: CanUseTool = async (tool, input, { signal, toolUseID, decisionReason }) => {
+      const mcpServer = provenance.get(toolUseID);
+      provenance.delete(toolUseID);
       // Défense en profondeur (#69) : la garde est rejouée ici ; un refus (outil interdit,
       // confinement) ne devient jamais une demande à l'utilisateur, même si le crochet a été contourné.
-      const guard = await callbacks.guard({ tool, input });
+      const guard = await callbacks.guard({
+        tool,
+        input,
+        ...(mcpServer === undefined ? {} : { mcpServer }),
+      });
       if (guard.decision === "deny") return { behavior: "deny", message: guard.reason };
       const verdict = await callbacks.askPermission(
         {
           tool,
           input,
           toolUseId: toolUseID,
+          ...(mcpServer === undefined ? {} : { mcpServer }),
           ...(typeof decisionReason === "string" ? { decisionReason } : {}),
         },
         signal,
@@ -219,27 +229,16 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
             tools: [
               ...permittedTools(spec.allowedTools, spec.requestableTools, spec.toolApproval),
               ...operatingTools({
-                connector: tools.some((tool) => tool.kind === "stdio" || tool.kind === "remote"),
+                // Tout agent a tous les connecteurs Claude Code (#290) : les outils MCP sont présentés.
+                connector: true,
                 plugin: tools.some((tool) => tool.kind === "plugin") || skillNames.size > 0,
               }),
             ],
           }),
-      // Outils exécutés sans demande : `allowedTools`, plus la lecture seule en `auto_read_only`.
-      // L'outil de verdict (contrôle seulement) n'a aucun effet de bord : auto-approuvé, et lui seul.
-      // Les outils du navigateur (relié) se gardent eux-mêmes : actions sensibles soumises à
-      // l'utilisateur ou refusées par leur gestionnaire (le crochet les laisse passer, #120).
-      allowedTools: [
-        ...autoApprovedTools(spec.allowedTools, spec.toolApproval),
-        ...(browser ? BROWSER_AGENT_TOOLS.map(browserToolName) : []),
-        // Déclaration d'un livrable (#124) : sans effet de bord, validée par le cœur, toutes étapes.
-        DECLARE_DELIVERABLE_TOOL_NAME,
-        // Outils d'organisation (#212) : sans demande, seulement si la session a reçu le contexte ;
-        // ceux des workflows (#213) seulement si ce contexte portait les workflows.
-        ...(callbacks.organisation
-          ? silentOrganisationTools({ workflows: callbacks.organisation.workflows !== undefined })
-          : []),
-        ...(isCheck ? [VERDICT_TOOL_NAME] : []),
-      ],
+      // Aucun `allowedTools` : les règles d'autorisation du moteur (verrou `allowManagedPermissionRulesOnly`)
+      // ne comptent pas. Toute auto-approbation vient de NOTRE garde (outils de l'agent, lecture seule
+      // en `auto_read_only`, livrable, verdict, organisation, navigateur qui se garde lui-même) : le
+      // crochet `PreToolUse` la voit en premier, `canUseTool` rend `allow` quand elle dit « sans demande ».
       ...mcpOptions(tools, skillsPlugin, {
         deliverables: createDeliverableServer(callbacks.declareDeliverable),
         ...(isCheck ? { verdict: createVerdictServer(callbacks.recordVerdict) } : {}),
@@ -248,20 +247,36 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
           ? { organisation: createOrganisationServer(callbacks.organisation) }
           : {}),
       }),
-      // Mode fixé explicitement : omis, le SDK retomberait sur « auto » (un classifieur pourrait
-      // approuver un outil hors `allowedTools`). « default » ne contourne jamais les permissions.
-      permissionMode: "default",
+      // `permissionMode: "default"` est fixé par `userMcpOptions` (omis, le SDK retomberait sur « auto »).
       // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
       // (donc `canUseTool` / demande de permission) pour tout outil non auto-approuvé.
-      hooks: { PreToolUse: [{ hooks: [buildPreToolUseHook((call) => callbacks.guard(call))] }] },
+      hooks: {
+        PreToolUse: [
+          {
+            hooks: [
+              buildPreToolUseHook(
+                (call) => callbacks.guard(call),
+                (toolUseId, server) => provenance.set(toolUseId, server),
+              ),
+            ],
+          },
+        ],
+      },
       canUseTool,
-      // [] = aucun réglage de fichier (user/project/local) : un `.claude/settings.json` du dossier
-      // de travail ou de l'utilisateur ne peut ni élargir les outils autorisés ni changer le mode
-      // de permission. Conséquence : pas de CLAUDE.md projet chargé ; l'authentification du compte
-      // Claude local (identifiants) n'en dépend pas.
-      settingSources: [],
-      // Rien d'autre que les serveurs ci-dessus : ni `.mcp.json` du projet, ni config utilisateur.
-      strictMcpConfig: true,
+      // D3 (#290) : seuls les réglages `user` sont lus, pour voir les serveurs MCP de `~/.claude.json`
+      // (les connecteurs du compte claude.ai sont vus dans tous les cas). Garde-fous : mode fixé,
+      // verrous gérés (crochets non gérés et règles de permission de l'utilisateur sans effet), plugins
+      // activés par l'utilisateur coupés (seuls ceux reliés à l'agent chargent, par `plugins`), aucun
+      // réglage `project`/`local`. Si la politique gérée de la machine écarte ces verrous : session
+      // isolée (`settingSources: []`, `strictMcpConfig`), connecteurs claude.ai seulement.
+      ...userMcpOptions(
+        userMcp.mode,
+        pluginIdsToNeutralize(
+          userMcp.plugins,
+          tools.flatMap((tool) => (tool.kind === "plugin" ? [tool.path] : [])),
+          tools.flatMap((tool) => (tool.kind === "plugin" ? [tool.id] : [])),
+        ),
+      ),
     };
   }
 }

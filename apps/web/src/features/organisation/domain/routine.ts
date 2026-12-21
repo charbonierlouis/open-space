@@ -75,14 +75,16 @@ export interface RoutineDraft {
 
 /**
  * Une échéance sautée, gardée pour l'afficher comme dernier résultat : `computer_off` (politique
- * « ignorer », ordinateur éteint), `previous_running` (l'exécution précédente n'était pas finie) ou
- * `assignee_unavailable` (workflow supprimé ou devenu inutilisable, CEO absent, agent sans bureau).
+ * « ignorer », ordinateur éteint), `previous_running` (l'exécution précédente n'était pas finie),
+ * `previous_paused` (elle est bloquée : son workflow est en pause) ou `assignee_unavailable` (workflow supprimé ou devenu inutilisable, CEO absent, agent sans bureau).
  * `missedCount` : nombre d'échéances arrivées d'un coup (la dernière est `dueAt`).
  */
-export type RoutineSkipReason = "computer_off" | "previous_running" | "assignee_unavailable";
+export type RoutineSkipReason =
+  "computer_off" | "previous_running" | "previous_paused" | "assignee_unavailable";
 export const ROUTINE_SKIP_REASONS: readonly RoutineSkipReason[] = [
   "computer_off",
   "previous_running",
+  "previous_paused",
   "assignee_unavailable",
 ];
 export interface RoutineSkip {
@@ -312,6 +314,12 @@ export function resumeRoutine(routine: Routine, now: number): Routine {
   return { ...resumed, nextDueAt: firstAfter(resumed, now) };
 }
 
+/**
+ * Où en est l'exécution précédente d'une routine : `finished` (voir `isRoutineRunFinished`),
+ * `running` (pas finie, elle avance) ou `paused` (pas finie, son workflow attend une décision).
+ */
+export type PreviousRunState = "finished" | "running" | "paused";
+
 /** Ce que la matérialisation d'une routine décide à l'instant `now`. */
 export interface MaterializationPlan {
   /** La routine avancée (`nextDueAt` après `now`) ; la même instance s'il n'y a rien à faire. */
@@ -326,16 +334,17 @@ export interface MaterializationPlan {
  * Décide quoi faire des échéances arrivées de la routine. Toutes les échéances arrivées sont
  * consommées d'un coup (la prochaine est la première après `now`) ; au plus UNE exécution en
  * résulte, pour la plus récente :
- *  - exécution précédente pas finie : rien n'est lancé, l'échéance est tracée `previous_running` ;
+ *  - exécution précédente pas finie : rien n'est lancé, l'échéance est tracée `previous_running`
+ *    (`previous_paused` si son workflow est en pause : elle ne se terminera pas seule) ;
  *  - échéance manquée (en retard de plus de `ON_TIME_TOLERANCE_MS`) avec la politique `skip` : rien
  *    n'est lancé, tracée `computer_off` ;
  *  - sinon une exécution, marquée `caughtUp` si elle est en retard ou si plusieurs sont arrivées.
- * `previousRunFinished` : voir `isRoutineRunFinished` (calculé par l'appelant sous le verrou).
+ * `previous` : état de l'exécution précédente (calculé par l'appelant sous le verrou).
  */
 export function planMaterialization(
   routine: Routine,
   now: number,
-  previousRunFinished: boolean,
+  previous: PreviousRunState,
 ): MaterializationPlan {
   let count = 0;
   let last: number | null = null;
@@ -350,11 +359,15 @@ export function planMaterialization(
   if (last === null) return { routine, run: null, skip: null };
   const advanced: Routine = { ...routine, nextDueAt: firstAfter(routine, Math.max(last, now)) };
   const late = now - last > ON_TIME_TOLERANCE_MS;
-  if (!previousRunFinished) {
+  if (previous !== "finished") {
     return {
       routine: advanced,
       run: null,
-      skip: { dueAt: last, reason: "previous_running", missedCount: count },
+      skip: {
+        dueAt: last,
+        reason: previous === "paused" ? "previous_paused" : "previous_running",
+        missedCount: count,
+      },
     };
   }
   if (late && routine.missedPolicy === "skip") {
@@ -398,6 +411,19 @@ export function routineTask(
   return created.ok ? ok({ ...created.value, routine: link }) : created;
 }
 
+/**
+ * Une routine « bloquée » : son exécution en cours a un workflow en pause. Les échéances suivantes
+ * sont sautées (`previous_paused`) tant que l'utilisateur ne l'a pas relancé ou arrêté.
+ */
+export interface RoutineBlocked {
+  /** Titre de l'étape où le workflow s'est arrêté. */
+  readonly stepName: string;
+  readonly pauseMessage: string | null;
+  readonly runId: Id;
+  /** La tâche de l'exécution : « Relancer » et « Arrêter » la désignent. */
+  readonly taskId: Id;
+}
+
 /** Dernier résultat d'une routine, tel que la liste l'affiche. */
 export type RoutineLastResultKind =
   | "validated"
@@ -406,6 +432,7 @@ export type RoutineLastResultKind =
   | "failed"
   | "skipped_computer_off"
   | "skipped_previous_running"
+  | "skipped_previous_paused"
   | "skipped_assignee_unavailable";
 
 export interface RoutineLastResult {

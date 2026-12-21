@@ -35,12 +35,12 @@ describe("AssignTask — outils d'organisation (#212)", () => {
     },
   );
 
-  it("les connecteurs en « jamais » et une liste d'outils demandables vide n'y changent rien", async () => {
+  it("une liste d'outils demandables vide n'y change rien", async () => {
     const h = createHarness();
     h.core.assignTask.execute(
       assignCommand({
         organisation: organisationContext(),
-        spec: { requestableTools: [], connectorLevels: { github: "never" } },
+        spec: { requestableTools: [] },
       }),
     );
     const { callbacks } = h.launcher.launches[0]!;

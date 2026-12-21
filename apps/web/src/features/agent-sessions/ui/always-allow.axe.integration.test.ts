@@ -40,12 +40,19 @@ const request = {
 const who = { name: "Ada", role: "Développeuse", officeName: "Bureau", initial: "A", color: "#4F46E5" };
 const offer = scenario.skill ? {
   kind: "skill", skill: "jira-ticket-analysis", scope: "Skill jira-ticket-analysis",
+  buttonLabel: "Toujours autoriser",
   announcement: "Skill jira-ticket-analysis réglée sur Automatique",
   hint: "« Skill jira-ticket-analysis » passera sur Automatique pour Ada.",
+} : scenario.connector ? {
+  kind: "connector", server: "atlassian", scope: "Connecteur atlassian",
+  buttonLabel: "Autoriser pour cette tâche",
+  announcement: "Connecteur atlassian autorisé pour cette tâche",
+  hint: "« Connecteur atlassian » sera autorisé sans redemander jusqu'à la fin de cette tâche. Rien n'est enregistré pour Ada.",
 } : {
-  kind: "connector", connectorId: "atlassian", scope: "Connecteur Atlassian",
-  announcement: "Connecteur Atlassian passé en Automatique pour Ada. Demande autorisée.",
-  hint: "Passe le connecteur Atlassian en Automatique pour Ada, sans autre demande.",
+  kind: "capability", capability: "commands", scope: "Lancer des commandes",
+  buttonLabel: "Toujours autoriser",
+  announcement: "Lancer des commandes passé en Automatique pour Ada. Demande autorisée.",
+  hint: "Passe « Lancer des commandes » en Automatique pour Ada, sans autre demande.",
 };
 function App() {
   const ref = useRef(null);
@@ -62,7 +69,6 @@ function App() {
         requesterOf={() => who}
         renderAvatar={() => <span aria-hidden="true">A</span>}
         fallbackFocusRef={ref}
-        sessionRaised={scenario.sessionRaised !== false}
         alwaysAllowOffer={() => offer}
         alwaysAllow={async (agentId, tool, skill) => {
           window.__GRANTS__.push(skill === undefined ? [agentId, tool] : [agentId, tool, skill]);
@@ -112,7 +118,7 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
     fail?: boolean;
     slow?: boolean;
     race?: boolean;
-    sessionRaised?: boolean;
+    connector?: boolean;
     skill?: boolean;
   };
 
@@ -165,7 +171,11 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
       .getByRole("button", { name: /Voir|demande en attente/ })
       .first()
       .click();
-    await page.getByRole("button", { name: "Toujours autoriser" }).waitFor();
+    await page
+      .getByRole("button", {
+        name: options.connector ? "Autoriser pour cette tâche" : "Toujours autoriser",
+      })
+      .waitFor();
     return page;
   };
 
@@ -309,13 +319,16 @@ describe.skipIf(!available)("« Toujours autoriser » : axe-core et clavier — 
         }
       }, 60_000);
 
-      it("bridge < 21 et connecteur : l'annonce précise que le droit sera pris en compte après la mise à jour", async () => {
-        const page = await open(width, height, { sessionRaised: false });
+      it("connecteur : le bouton dit « Autoriser pour cette tâche », l'annonce le confirme, aucune violation", async () => {
+        const page = await open(width, height, { connector: true });
         try {
-          await page.getByRole("button", { name: "Toujours autoriser" }).click();
+          const button = page.getByRole("button", { name: "Autoriser pour cette tâche" });
+          await button.waitFor();
+          expect(await violations(page)).toEqual([]);
+          await button.click();
           await page
             .getByRole("status")
-            .filter({ hasText: "pris en compte après la mise à jour de l'application" })
+            .filter({ hasText: "Connecteur atlassian autorisé pour cette tâche" })
             .waitFor();
         } finally {
           await page.close();

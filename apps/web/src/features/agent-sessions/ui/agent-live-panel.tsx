@@ -203,6 +203,11 @@ export function AgentLivePanel({
                 <time className="w-12 shrink-0 text-[#55546A]">{clockTime(entry.at)}</time>
                 <span className="min-w-0 flex-1 break-words">
                   <span className="font-bold">{line.title}</span>
+                  {line.note && (
+                    <span className="ml-2 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-xs font-bold text-[#3730A3]">
+                      {line.note}
+                    </span>
+                  )}
                   {line.outcomeLabel && (
                     <span className="ml-2 font-bold text-[#3F3E52]">{line.outcomeLabel}</span>
                   )}

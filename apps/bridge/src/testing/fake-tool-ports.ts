@@ -1,9 +1,7 @@
-import type { CredentialStore } from "../application/ports/credential-store";
 import type { Hasher } from "../application/ports/hasher";
 import type { LinkDecision, LocalConsent } from "../application/ports/local-consent";
 import type { ProgramResolver } from "../application/ports/program-resolver";
 import type { ToolApprovalRegistry } from "../application/ports/tool-approval-registry";
-import type { Credential } from "../domain/tools/credential";
 import type { LinkPrompt } from "../domain/tools/link-prompt";
 
 /** Hachage déterministe sans `node:crypto` (le vrai SHA-256 est un adapter) : 32 caractères hexadécimaux. */
@@ -22,7 +20,19 @@ export class FakeHasher implements Hasher {
 
 /** Résolveur de programmes : table nom → chemin absolu. */
 export class FakeProgramResolver implements ProgramResolver {
+  /** Chemins absolus d'exécutables existants (`isExecutableFile`). */
+  readonly files = new Set<string>();
+
   constructor(private readonly programs: Record<string, string> = {}) {}
+
+  addFile(...paths: string[]): this {
+    for (const file of paths) this.files.add(file);
+    return this;
+  }
+
+  isExecutableFile(absolutePath: string): boolean {
+    return this.files.has(absolutePath);
+  }
 
   set(program: string, path: string): this {
     this.programs[program] = path;
@@ -46,25 +56,6 @@ export class FakeToolApprovalRegistry implements ToolApprovalRegistry {
   approve(toolId: string, fingerprint: string): void {
     if (this.failOnApprove !== undefined) throw this.failOnApprove;
     this.approvals.set(toolId, fingerprint);
-  }
-}
-
-export class FakeCredentialStore implements CredentialStore {
-  readonly entries = new Map<string, Credential>();
-  /** Si défini, `set` lève cette erreur. */
-  failOnSet: unknown;
-
-  get(key: string): Credential | undefined {
-    return this.entries.get(key);
-  }
-
-  set(key: string, credential: Credential): void {
-    if (this.failOnSet !== undefined) throw this.failOnSet;
-    this.entries.set(key, credential);
-  }
-
-  delete(key: string): void {
-    this.entries.delete(key);
   }
 }
 

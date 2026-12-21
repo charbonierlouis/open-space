@@ -1,5 +1,6 @@
 import type { StepKind } from "@open-space/shared/domain";
 import type { DeliverableDeclaration, VerdictRecording } from "../../domain/sessions/agent-session";
+import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type { PermissionVerdict } from "../../domain/permissions/permission-request";
 import type { ToolDecision } from "../../domain/permissions/tool-guard";
 import type { SessionMessage } from "../../domain/sessions/session-message";
@@ -10,6 +11,8 @@ import type { McpConnectionStatus, ToolLinkReport } from "../../domain/tools/lin
 export interface ToolCall {
   tool: string;
   input: unknown;
+  /** Serveur MCP de l'outil tel que le moteur le rapporte (`mcp_server`) ; absent hors outils MCP. */
+  mcpServer?: McpServerRef;
 }
 
 /** Appel d'outil à soumettre à l'utilisateur. */
@@ -18,6 +21,8 @@ export interface PermissionAsk {
   /** Entrée intégrale de l'outil. */
   input: Record<string, unknown>;
   toolUseId: string;
+  /** Serveur MCP de l'outil, vu par le crochet du même appel (même `toolUseId`), s'il l'a été. */
+  mcpServer?: McpServerRef;
   /** Raison donnée par le moteur d'agent, si présente. */
   decisionReason?: string;
 }
@@ -51,8 +56,12 @@ export interface McpServerState {
   /** Nom du serveur dans la session (= identifiant de l'outil). */
   name: string;
   status: McpConnectionStatus;
+  /** Provenance de la définition du serveur (`user`, `claudeai`, `plugin`, `sdk`, `project`…, #290). */
+  source?: string | undefined;
   /** Noms (sans préfixe) des outils annotés « lecture seule » par le serveur. */
   readOnlyTools: readonly string[];
+  /** Empreinte de la configuration du serveur, sans secret (#296) ; absente : jamais autorisé automatiquement. */
+  fingerprint?: string | undefined;
 }
 
 /**

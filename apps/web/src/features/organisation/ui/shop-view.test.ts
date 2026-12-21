@@ -12,6 +12,7 @@ import {
   capabilitiesTitle,
   permissionSections,
   filterCards,
+  hiredProfileIds,
   shopCards,
   showCreateCard,
   splitSections,
@@ -277,5 +278,35 @@ describe("onglets de la boutique (#75)", () => {
       { id: "workflows", label: "Workflows" },
     ]);
     expect(INITIAL_SHOP_TAB).toBe("agents");
+  });
+});
+
+describe("shopCards : profil déjà embauché (#300)", () => {
+  const [first, second] = RECRUITMENT_CATALOGUE;
+
+  it("un profil embauché est signalé, non embauchable, avec la raison", () => {
+    const [card, other] = shopCards([first!, second!], new Set([first!.id]));
+    expect(card).toMatchObject({
+      hired: true,
+      hiredReason: "Camille est déjà dans votre équipe : un profil ne s'embauche qu'une fois.",
+    });
+    expect(other).toMatchObject({ hired: false, hiredReason: null });
+  });
+
+  it("après un renvoi (profil absent des agents), il redevient embauchable", () => {
+    const [card] = shopCards([first!], new Set());
+    expect(card).toMatchObject({ hired: false, hiredReason: null });
+  });
+
+  it("un profil jamais embauché reste embauchable, sans second argument", () => {
+    expect(cards.every((card) => !card.hired && card.hiredReason === null)).toBe(true);
+  });
+});
+
+describe("hiredProfileIds", () => {
+  it("ne garde que les profils d'origine connus (les fiches libres sont ignorées)", () => {
+    expect(hiredProfileIds([{ profileId: "a" }, { profileId: null }, { profileId: "a" }])).toEqual(
+      new Set(["a"]),
+    );
   });
 });

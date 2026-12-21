@@ -1,20 +1,11 @@
 import {
   ABSOLUTE_TOOL_PATH_PATTERN,
   BROWSER_TOOL_ID,
-  COMMAND_ARGUMENT_SEPARATOR,
-  COMMAND_QUOTING_CHARACTERS,
-  LOCAL_TOOL_HOSTS,
   MAX_COMPANY_TOOLS,
-  MAX_TOOL_COMMAND_LENGTH,
   MAX_TOOL_ID_LENGTH,
   MAX_TOOL_NAME_LENGTH,
   MAX_TOOL_PATH_LENGTH,
-  MAX_TOOL_URL_LENGTH,
   PARENT_PATH_SEGMENT,
-  SECRET_IN_COMMAND,
-  SECRET_PARAMETER_NAME,
-  SHELL_METACHARACTERS,
-  STDIO_PROGRAM_PATTERN,
   TOOL_CONTROL_CHARACTERS,
   TOOL_ID_PATTERN,
   TOOL_KINDS,
@@ -26,10 +17,10 @@ import {
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 
-// Outil (#116) : connecteur (serveur MCP), plugin local ou navigateur, rattaché à une entreprise et
-// référencé par son identifiant dans les accès des bureaux et des agents (`tool-access.ts`). Un
-// outil ne porte JAMAIS de secret : ni variable d'environnement, ni en-tête, ni jeton, ni identifiants
-// dans l'URL. Les secrets restent sur l'ordinateur de l'utilisateur, côté bridge (#117/#118).
+// Outil (#116) : plugin local ou navigateur, rattaché à une entreprise et référencé par son
+// identifiant dans les accès des bureaux et des agents (`tool-access.ts`). Depuis #290, les connecteurs
+// MCP ne sont plus des outils de l'entreprise : ils viennent de Claude Code (`claude-connector-draft.ts`).
+// Un outil ne porte JAMAIS de secret ; les lignes `connector` encore en base sont ignorées (D8).
 
 // Les types et constantes de validation sont ceux du shared kernel : le bridge applique les mêmes.
 export {
@@ -44,26 +35,26 @@ export {
 };
 
 /**
- * Outil de l'entreprise. Champs selon le type : connecteur `stdio` (`command`), `http` / `sse`
- * (`url`), plugin (`path`), navigateur (aucun). Liste fermée : aucun champ secret n'existe.
+ * Outil de l'entreprise. Champs selon le type : plugin (`path`), navigateur (aucun). Liste fermée :
+ * aucun champ secret n'existe.
  */
 export interface ToolRef {
   readonly id: string;
   readonly kind: ToolKind;
   readonly name: string;
-  readonly transport?: ToolTransport;
-  readonly url?: string;
-  readonly command?: string;
   readonly path?: string;
 }
 
 /** Les seuls champs d'un outil (le schéma SQL, le DTO et les schémas d'API n'en ont pas d'autre). */
-export const TOOL_FIELDS = ["id", "kind", "name", "transport", "url", "command", "path"] as const;
+export const TOOL_FIELDS = ["id", "kind", "name", "path"] as const;
 
 /** Copie d'un outil : une affectation ne partage aucun objet avec le catalogue de l'entreprise. */
 export const copyTool = (tool: ToolRef): ToolRef => ({ ...tool });
 
-/** Saisie d'un outil : `id` facultatif (dérivé du nom). */
+/**
+ * Saisie d'un outil : `id` facultatif (dérivé du nom). `transport`, `url` et `command` n'ont plus de
+ * sens pour un outil (#290) : présents, ils sont refusés.
+ */
 export interface ToolDraft {
   readonly id?: string;
   readonly kind: ToolKind;
@@ -120,46 +111,6 @@ function validateName(raw: string): Result<string, OrganisationError> {
     : ok(name);
 }
 
-function validateCommand(raw: string): Result<string, OrganisationError> {
-  const command = raw.trim();
-  if (
-    command === "" ||
-    command.length > MAX_TOOL_COMMAND_LENGTH ||
-    TOOL_CONTROL_CHARACTERS.test(command)
-  ) {
-    return field(
-      "command",
-      `La commande doit tenir sur une ligne, de 1 à ${MAX_TOOL_COMMAND_LENGTH} caractères.`,
-    );
-  }
-  if (SHELL_METACHARACTERS.test(command)) {
-    return field(
-      "command",
-      "La commande ne doit contenir aucun caractère de shell (; | & $ ` < >) : c'est un programme et ses arguments.",
-    );
-  }
-  if (SECRET_IN_COMMAND.test(command)) {
-    return field(
-      "command",
-      "La commande ne doit contenir aucun secret (jeton, clé, mot de passe) : ils restent sur votre ordinateur.",
-    );
-  }
-  if (COMMAND_QUOTING_CHARACTERS.test(command)) {
-    return field(
-      "command",
-      "La commande ne doit contenir ni guillemet ni barre oblique inverse (\" ' \\) : les arguments sont séparés par des espaces, sans regroupement.",
-    );
-  }
-  const [program = ""] = command.split(COMMAND_ARGUMENT_SEPARATOR);
-  if (!STDIO_PROGRAM_PATTERN.test(program)) {
-    return field(
-      "command",
-      "La commande doit commencer par un nom de programme (npx, uvx, docker, node…), sans chemin ni option : le bridge le cherche sur votre ordinateur.",
-    );
-  }
-  return ok(command);
-}
-
 /**
  * Chemin d'un plugin local : RELATIF et sans segment `..`. Le bridge confine déjà tout chemin sous sa
  * racine d'espaces de travail ; un chemin absolu (ou `~`, lecteur Windows, UNC) permettrait à l'app
@@ -181,39 +132,6 @@ function validatePath(raw: string): Result<string, OrganisationError> {
   return ok(path);
 }
 
-function validateUrl(raw: string): Result<string, OrganisationError> {
-  const refusal = (message: string) => field("url", message);
-  const text = raw.trim();
-  if (text.length > MAX_TOOL_URL_LENGTH)
-    return refusal(`L'URL ne doit pas dépasser ${MAX_TOOL_URL_LENGTH} caractères.`);
-  // `new URL()` retire en silence tabulations et retours à la ligne : l'adresse contactée
-  // différerait du texte affiché. Aucun blanc ni caractère de contrôle n'est toléré.
-  if (/[\u0000-\u001f\u007f\s]/.test(text)) return refusal("URL invalide.");
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return refusal("URL invalide.");
-  }
-  if (url.hostname === "") return refusal("URL invalide.");
-  const secure = url.protocol === "https:";
-  const local = url.protocol === "http:" && LOCAL_TOOL_HOSTS.includes(url.hostname);
-  if (!secure && !local) {
-    return refusal("L'URL doit être en https (ou en http vers 127.0.0.1 ou localhost).");
-  }
-  // Un fragment n'est jamais envoyé au serveur : il ne sert qu'à porter un jeton (`#access_token=…`).
-  if (url.hash !== "") return refusal("L'URL ne doit pas contenir de fragment (#…).");
-  if (url.username !== "" || url.password !== "") {
-    return refusal("L'URL ne doit contenir aucun identifiant.");
-  }
-  for (const name of url.searchParams.keys()) {
-    if (SECRET_PARAMETER_NAME.test(name)) {
-      return refusal("L'URL ne doit contenir aucun secret (jeton, clé) dans ses paramètres.");
-    }
-  }
-  return ok(text);
-}
-
 /** Refuse un champ qui n'a pas de sens pour ce type d'outil. */
 function forbid(draft: ToolDraft, names: readonly (keyof ToolDraft)[]) {
   const present = names.find((name) => draft[name] !== undefined);
@@ -233,21 +151,6 @@ function validateConnection(
       if (refused) return refused;
       const path = validatePath(draft.path ?? "");
       return path.ok ? ok({ path: path.value }) : path;
-    }
-    case "connector": {
-      if (draft.transport === undefined || !TOOL_TRANSPORTS.includes(draft.transport)) {
-        return field("transport", "Le transport doit être stdio, http ou sse.");
-      }
-      if (draft.transport === "stdio") {
-        const refused = forbid(draft, ["url", "path"]);
-        if (refused) return refused;
-        const command = validateCommand(draft.command ?? "");
-        return command.ok ? ok({ transport: "stdio", command: command.value }) : command;
-      }
-      const refused = forbid(draft, ["command", "path"]);
-      if (refused) return refused;
-      const url = validateUrl(draft.url ?? "");
-      return url.ok ? ok({ transport: draft.transport, url: url.value }) : url;
     }
   }
 }

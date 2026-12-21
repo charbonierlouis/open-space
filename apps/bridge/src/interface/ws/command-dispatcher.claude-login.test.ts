@@ -10,7 +10,7 @@ import {
   inertDeliverableDeps,
   inertDiscoveryDeps,
   inertModelDeps,
-  inertProbeDeps,
+  inertConnectorDeps,
   inertUpdateDeps,
 } from "./testing/browser-deps";
 
@@ -21,7 +21,7 @@ function setup(answer: () => Promise<ClaudeLoginResult>) {
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
     ...inertAgentActionDeps,
-    ...inertProbeDeps,
+    ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
     ...inertModelDeps,

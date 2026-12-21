@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
+import { agentFixture, officeFixture, toolFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { ApplyCompanyTemplate } from "./apply-company-template";
 
@@ -93,10 +93,9 @@ describe("ApplyCompanyTemplate", () => {
 
 describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
   const docs = {
-    kind: "connector" as const,
+    kind: "plugin" as const,
     name: "Documentation",
-    transport: "http" as const,
-    url: "https://docs.example.com/mcp",
+    path: "plugins/documentation",
   };
 
   it("ajoute les outils choisis à l'entreprise, avec les bureaux et les agents", async () => {
@@ -133,9 +132,9 @@ describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
     const result = await new ApplyCompanyTemplate(...world.deps).execute({
       templateId: "fullstack",
       projects: fullstackProjects,
-      tools: [docs, { ...docs, name: "Piégé", url: "https://u:p@docs.example.com" }],
+      tools: [docs, { ...docs, name: "Piégé", path: "../secret" }],
     });
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "url" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "path" } });
     const state = world.uow.snapshot();
     expect([state.tools, state.offices, state.agents]).toEqual([[], [], []]);
   });
@@ -172,5 +171,35 @@ describe("ApplyCompanyTemplate : outils choisis à l'étape 3 (#116)", () => {
       tools: [docs],
     });
     expect(result).toMatchObject({ ok: false, error: { code: "tool_exists" } });
+  });
+});
+
+describe("ApplyCompanyTemplate : profils d'origine (#299)", () => {
+  it("chaque agent créé garde le profil dont il vient", async () => {
+    const world = createOrganisationWorld();
+    await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+    });
+    const profiles = world.uow.snapshot().agents.map((agent) => agent.profileId);
+    expect(profiles).toEqual(
+      expect.arrayContaining(["frontend-developer", "qa-tester", "backend-developer", "reviewer"]),
+    );
+    expect(profiles.every((profileId) => profileId !== null)).toBe(true);
+  });
+
+  it("un profil déjà embauché dans l'entreprise n'est pas dupliqué par le modèle", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      agents: [agentFixture({ id: "deja", officeId: null, profileId: "frontend-developer" })],
+    });
+    const result = await new ApplyCompanyTemplate(...world.deps).execute({
+      templateId: "fullstack",
+      projects: fullstackProjects,
+    });
+    expect(result).toEqual({ ok: true, value: { offices: 2, agents: 3 } });
+    const agents = world.uow.snapshot().agents;
+    expect(agents.filter((agent) => agent.profileId === "frontend-developer")).toHaveLength(1);
+    expect(agents).toHaveLength(4);
   });
 });

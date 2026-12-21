@@ -2,7 +2,7 @@ import { FORBIDDEN_TOOL_MESSAGE } from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeClock } from "../../../testing/fake-clock";
 import { FakeSessionLink } from "../../../testing/fake-session-link";
-import type { PermissionRequest } from "../domain/session-events";
+import type { PermissionRequest, SessionEvent } from "../domain/session-events";
 import { LiveSessions } from "./live-sessions";
 
 const request = (requestId: string, expiresAt: number): PermissionRequest => ({
@@ -127,6 +127,33 @@ describe("LiveSessions", () => {
     expect(notified).toBe(1);
     link.emit({ type: "unlinked" });
     expect(sessions.getState().browsers).toEqual({});
+  });
+});
+
+describe("LiveSessions : appels accordés automatiquement (#298)", () => {
+  it("marque l'appel selon la règle au moment où il arrive, pas après", () => {
+    const link = new FakeSessionLink();
+    let trusted = false;
+    const sessions = new LiveSessions(
+      link,
+      new FakeClock(1_000),
+      () => false,
+      () => trusted,
+    );
+    sessions.start();
+    const call = (id: string): SessionEvent => ({
+      type: "tool",
+      agentId: "a1",
+      taskId: "t1",
+      toolUseId: id,
+      tool: "mcp__slack__post",
+      input: {},
+    });
+    link.emit(call("u1"));
+    trusted = true;
+    link.emit(call("u2"));
+    const entries = sessions.getState().journals["a1"]?.entries ?? [];
+    expect(entries.map((entry) => entry.autoAllowed === true)).toEqual([false, true]);
   });
 });
 

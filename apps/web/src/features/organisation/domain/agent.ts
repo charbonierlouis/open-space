@@ -1,17 +1,11 @@
 import {
-  MAX_CONNECTOR_LEVELS,
   MAX_SKILL_LEVELS,
-  MAX_TOOL_ID_LENGTH,
-  TOOL_ID_PATTERN,
   alwaysAllowTargetOf,
-  connectorLevelOf,
-  isConnectorLevel,
   isSkillLevel,
   isSkillName,
   skillLevelOf,
   type AgentCapability,
   type Agent as SharedAgent,
-  type ConnectorLevel,
   type SkillLevel,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -46,6 +40,12 @@ export type Agent = Readonly<Omit<SharedAgent, "allowedTools" | "requestableTool
    */
   readonly requestableTools?: readonly string[];
   readonly kind: AgentKind;
+  /**
+   * Profil dont l'agent vient (#299) : identifiant du catalogue intégré ou d'un profil personnalisé.
+   * `null` : fiche libre, agent de départ, CEO, ou agent d'avant #299 sans profil reconnu.
+   * Unique par entreprise (un profil ne s'embauche qu'une fois).
+   */
+  readonly profileId: string | null;
   /** Outils de l'agent (#116) : tous ceux de son bureau (`inherit`) ou une sélection incluse. */
   readonly toolAccess: ToolAccess;
 } & Timestamps;
@@ -62,6 +62,8 @@ export interface AgentHire {
   readonly capabilities: readonly string[];
   readonly model: string;
   readonly appearance: { readonly color: string };
+  /** Profil d'origine (#299), posé par le serveur quand il construit la fiche d'un profil. */
+  readonly profileId?: string | null;
 }
 
 /**
@@ -258,6 +260,7 @@ export function hireAgent(
   return ok({
     id,
     kind: "hired",
+    profileId: hire.profileId ?? null,
     ...(config.value as Config),
     ...toolPolicyFor(capabilities.value),
     officeId: office?.id ?? null,
@@ -386,49 +389,6 @@ export function setAgentPermissions(
 }
 
 /**
- * Règle les niveaux par connecteur d'un agent (#207) : `never` | `ask` | `auto` pour chaque
- * connecteur cité ; un connecteur absent garde le défaut (lecture seule annotée automatique, le
- * reste demandé). Remplace les niveaux précédents ; `{}` les efface. Le CEO est refusé (409
- * `ceo_locked`). Contrairement aux capacités, aucun agent « restreint » n'est exigé : les
- * connecteurs ne dérivent pas de `requestableTools` (ils sont gouvernés par `task.assign.tools`), un
- * agent d'avant #69 peut donc aussi régler les siens. Les identifiants ne sont validés que par leur
- * forme ici ; que chacun désigne un connecteur de l'entreprise est vérifié par le cas d'usage (le
- * domaine ne connaît pas les outils de l'entreprise).
- */
-export function setAgentConnectorLevels(
-  agent: Agent,
-  levels: Readonly<Record<string, unknown>>,
-  now: number,
-): Result<Agent, OrganisationError> {
-  const editable = ensureAgentNotCeo(agent);
-  if (!editable.ok) return editable;
-  const entries = Object.entries(levels);
-  if (entries.length > MAX_CONNECTOR_LEVELS) {
-    return invalid(
-      "connectorLevels",
-      `Au plus ${MAX_CONNECTOR_LEVELS} connecteurs peuvent être réglés.`,
-    );
-  }
-  const checked: Record<string, ConnectorLevel> = {};
-  for (const [id, level] of entries) {
-    if (id.length > MAX_TOOL_ID_LENGTH || !TOOL_ID_PATTERN.test(id)) {
-      return invalid("connectorLevels", "Identifiant de connecteur invalide.");
-    }
-    if (!isConnectorLevel(level)) {
-      return invalid(`connectorLevels.${id}`, "Choisissez un niveau parmi : never, ask, auto.");
-    }
-    checked[id] = level;
-  }
-  const updated: Agent = { ...agent, updatedAt: now };
-  if (entries.length > 0) return ok({ ...updated, connectorLevels: checked });
-  return ok(
-    Object.fromEntries(
-      Object.entries(updated).filter(([key]) => key !== "connectorLevels"),
-    ) as Agent,
-  );
-}
-
-/**
  * Règle les niveaux par skill d'un agent (#209) : `never` | `ask` | `auto` pour chaque skill citée ;
  * une skill absente est demandée. Remplace les niveaux précédents ; `{}` les efface. Le CEO est
  * refusé (409 `ceo_locked`). Comme les connecteurs, aucun agent « restreint » n'est exigé. Les noms
@@ -461,10 +421,14 @@ export function setAgentSkillLevels(
   );
 }
 
-/** Droit passé en « Automatique » par `alwaysAllow` : une capacité, un connecteur ou une skill. */
+/**
+ * Droit passé en « Automatique » par `alwaysAllow` : une capacité, une skill, ou un connecteur Claude
+ * Code (`server`, nom normalisé par Claude Code) ouvert POUR LA TÂCHE seulement (#290) : le site
+ * n'enregistre rien sur la fiche de l'agent.
+ */
 export type AlwaysAllowGrant =
   | { readonly kind: "capability"; readonly capability: AgentCapability; readonly level: "auto" }
-  | { readonly kind: "connector"; readonly connectorId: string; readonly level: "auto" }
+  | { readonly kind: "connector"; readonly server: string; readonly level: "auto" }
   | { readonly kind: "skill"; readonly skill: string; readonly level: "auto" };
 
 /**
@@ -475,9 +439,10 @@ export type AlwaysAllowGrant =
  *    automatique). Refusé (422 `invalid`, champ `tool`) pour le web (jamais automatique,
  *    `allowedLevelsFor`) et pour une capacité réglée sur « Jamais » (aucune élévation sans demande) ;
  *    409 `agent_not_restricted` pour un agent non restreint (ses capacités ne sont pas réglables).
- *  - Outil de connecteur (`mcp__<id>__<outil>`) : permis même à un agent non restreint, sauf si le
- *    connecteur est réglé sur « Jamais » (comme une capacité « Jamais »). Que `<id>` soit un
- *    connecteur de l'entreprise (et non un plugin ou le navigateur) est vérifié par le cas d'usage.
+ *  - Outil de connecteur Claude Code (`mcp__<serveur>__<outil>`, serveur non interne) : permis même à
+ *    un agent non restreint ; le droit vaut pour la tâche en cours seulement (#290), il n'y a plus
+ *    de niveau par connecteur. Un serveur interne d'Open Space (navigateur, organisation, livrables,
+ *    verdict) n'a aucun droit réglable.
  *  - Outil `Skill` (#209) : la cible est la skill de `input`, permise même à un agent non restreint,
  *    sauf si elle est réglée sur « Jamais » ; entrée sans nom de skill valide : 422 `invalid`.
  *  - Tout autre outil : 422 `invalid`. Le CEO est refusé (409 `ceo_locked`).
@@ -494,10 +459,7 @@ export function alwaysAllowTarget(
     return invalid("tool", "Cet outil n'est rattaché à aucun droit réglable.");
   }
   if (target.kind === "connector") {
-    if (connectorLevelOf(agent.connectorLevels, target.connectorId) === "never") {
-      return invalid("tool", "Ce connecteur est réglé sur « Jamais » : il n'a pas été demandé.");
-    }
-    return ok({ kind: "connector", connectorId: target.connectorId, level: "auto" });
+    return ok({ kind: "connector", server: target.server, level: "auto" });
   }
   if (target.kind === "skill") {
     if (skillLevelOf(agent.skillLevels, target.skill) === "never") {
@@ -523,7 +485,7 @@ export function alwaysAllowTarget(
 
 /**
  * « Toujours autoriser » (#207) : passe en « Automatique » le droit désigné par `alwaysAllowTarget`
- * (capacité, connecteur ou skill) ; mêmes refus.
+ * (capacité, connecteur ou skill) ; mêmes refus. Un connecteur ne modifie pas l'agent (#290).
  */
 export function alwaysAllow(
   agent: Agent,
@@ -534,14 +496,8 @@ export function alwaysAllow(
   const grant = alwaysAllowTarget(agent, toolName, input);
   if (!grant.ok) return grant;
   if (grant.value.kind === "connector") {
-    const { connectorId } = grant.value;
-    const updated = setAgentConnectorLevels(
-      agent,
-      { ...agent.connectorLevels, [connectorId]: "auto" },
-      now,
-    );
-    if (!updated.ok) return updated;
-    return ok({ agent: updated.value, grant: grant.value });
+    // Pour la tâche seulement : la fiche de l'agent ne change pas (le bridge relève le droit en session).
+    return ok({ agent, grant: grant.value });
   }
   if (grant.value.kind === "skill") {
     const { skill } = grant.value;

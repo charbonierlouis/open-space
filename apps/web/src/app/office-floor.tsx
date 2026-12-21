@@ -19,6 +19,7 @@ import {
   sameSceneActivities,
   toSceneActivities,
 } from "./to-scene-activities";
+import { nextDoneExpiry } from "@/features/agent-sessions/domain/live-activity";
 import type { PermissionRequest } from "@/features/agent-sessions/domain/session-events";
 
 /** `toSceneActivities`, avec la même identité tant que les activités affichées sont les mêmes. */
@@ -26,9 +27,12 @@ function useStableActivities(
   board: Parameters<typeof toSceneActivities>[0],
   permissions: readonly PermissionRequest[],
 ) {
-  // Une demande d'accord expire sans événement : un minuteur réveille la scène à la prochaine échéance.
+  // Une demande d'accord ou une pastille « Terminé » expire sans événement : un minuteur réveille la
+  // scène à la prochaine échéance (jamais un tic par seconde).
   const [now, setNow] = useState(() => Date.now());
-  const expiry = nextPermissionExpiry(permissions, now);
+  const expiry = [nextPermissionExpiry(permissions, now), nextDoneExpiry(board, now)].reduce<
+    number | null
+  >((soonest, at) => (at === null || (soonest !== null && soonest <= at) ? soonest : at), null);
   useEffect(() => {
     if (expiry === null) return;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()) + 50);

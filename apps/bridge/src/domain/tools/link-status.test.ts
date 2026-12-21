@@ -1,35 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  linkStatusOf,
-  partitionByLink,
-  runtimeStatusOf,
-  toolLinkReport,
-  type ToolLinkReport,
-} from "./link-status";
+import { linkStatusOf, partitionByLink, toolLinkReport, type ToolLinkReport } from "./link-status";
 
 describe("linkStatusOf", () => {
   it("linked pour l'empreinte exacte, changed si une autre est autorisée pour le même id, sinon unlinked", () => {
     expect(linkStatusOf("abc", "abc")).toBe("linked");
     expect(linkStatusOf("abc", "def")).toBe("changed");
     expect(linkStatusOf(undefined, "def")).toBe("unlinked");
-  });
-});
-
-describe("runtimeStatusOf (statuts du SDK après démarrage)", () => {
-  it("failed → unreachable", () => {
-    expect(runtimeStatusOf("failed", true)).toBe("unreachable");
-    expect(runtimeStatusOf("failed", false)).toBe("unreachable");
-  });
-
-  it("needs-auth → expired avec identifiant, sinon unlinked", () => {
-    expect(runtimeStatusOf("needs-auth", true)).toBe("expired");
-    expect(runtimeStatusOf("needs-auth", false)).toBe("unlinked");
-  });
-
-  it("connected → linked ; pending et disabled → rien à signaler", () => {
-    expect(runtimeStatusOf("connected", false)).toBe("linked");
-    expect(runtimeStatusOf("pending", true)).toBeUndefined();
-    expect(runtimeStatusOf("disabled", true)).toBeUndefined();
   });
 });
 

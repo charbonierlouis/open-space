@@ -21,6 +21,8 @@ export interface JournalEntry {
   readonly outcome?: "completed" | "failed";
   readonly permission?: { readonly tool: ToolKind; readonly outcome: PermissionIssue };
   readonly requestId?: Id;
+  /** Appel d'outil accordé automatiquement (connecteur autorisé, #298) : relevé à l'arrivée de l'appel. */
+  readonly autoAllowed?: true;
 }
 
 /** Journal de la tâche en cours (ou de la dernière) d'un agent, de la plus ancienne à la plus récente entrée. */
@@ -141,6 +143,8 @@ export function applyToJournals(
   board: JournalBoard,
   event: SessionEvent,
   now: number,
+  /** L'appel de cet outil est-il accordé automatiquement ? Absent : jamais marqué. */
+  isAutoAllowed: (tool: string) => boolean = () => false,
 ): JournalBoard {
   switch (event.type) {
     case "status":
@@ -159,6 +163,7 @@ export function applyToJournals(
         at: now,
         kind,
         ...(text !== undefined ? { text } : {}),
+        ...(isAutoAllowed(event.tool) ? { autoAllowed: true as const } : {}),
       });
     }
     case "message":

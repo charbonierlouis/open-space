@@ -2,164 +2,128 @@ import { describe, expect, it } from "vitest";
 import type { ImportOutcome } from "./import-installed-tools";
 import { importResultView } from "./tool-import-result";
 
-const tool = (id: string) => ({ id, kind: "connector" as const, name: id.toUpperCase() });
+const tool = (id: string) => ({ id, kind: "plugin" as const, name: id, path: `plugins/${id}` });
 
-const outcome = (over: Partial<ImportOutcome> = {}): ImportOutcome => ({
-  added: [],
-  failed: [],
-  secrets: { requested: 0, requestId: null, sent: true },
-  ...over,
+describe("importResultView : résultat de l'import des plugins (#148, #290)", () => {
+  it("tout est ajouté : résumé, une ligne par outil, rappel de la liaison", () => {
+    const outcome: ImportOutcome = {
+      added: [
+        { entryId: "e1", tool: tool("a") },
+        { entryId: "e2", tool: tool("b") },
+      ],
+      failed: [],
+    };
+    expect(importResultView(outcome)).toEqual({
+      summary: "2 outils ajoutés",
+      rows: [
+        { entryId: "e1", name: "a", status: "added", text: "Ajouté" },
+        { entryId: "e2", name: "b", status: "added", text: "Ajouté" },
+      ],
+      partial: false,
+      linkNotice:
+        "Les plugins importés restent « À relier » : la confirmation locale reste nécessaire sur votre ordinateur.",
+    });
+  });
+
+  it("un seul outil : le singulier", () => {
+    const view = importResultView({ added: [{ entryId: "e1", tool: tool("a") }], failed: [] });
+    expect(view.summary).toBe("1 outil ajouté");
+  });
+
+  it("refus partiel : le message du refus, résultat partiel", () => {
+    const view = importResultView({
+      added: [{ entryId: "e1", tool: tool("a") }],
+      failed: [{ entryId: "e2", name: "b", message: "Déjà dans l'entreprise." }],
+    });
+    expect(view).toMatchObject({
+      summary: "1 outil ajouté, 1 non ajouté",
+      partial: true,
+      rows: [
+        { status: "added", text: "Ajouté" },
+        {
+          entryId: "e2",
+          name: "b",
+          status: "failed",
+          text: "Non ajouté : Déjà dans l'entreprise.",
+        },
+      ],
+    });
+  });
+
+  it("rien d'ajouté : « Aucun outil ajouté », pas de rappel de liaison", () => {
+    const view = importResultView({
+      added: [],
+      failed: [
+        { entryId: "e2", name: "b", message: "x" },
+        { entryId: "e3", name: "c", message: "y" },
+      ],
+    });
+    expect(view.summary).toBe("2 non ajoutés");
+    expect(view.linkNotice).toBeNull();
+    expect(importResultView({ added: [], failed: [] }).summary).toBe("Aucun outil ajouté");
+  });
+
+  it("n'évoque plus ni secrets ni coffre local", () => {
+    const view = importResultView({ added: [{ entryId: "e1", tool: tool("a") }], failed: [] });
+    expect(JSON.stringify(view)).not.toMatch(/secret|coffre/i);
+  });
 });
 
-describe("importResultView : issues par entrée (#148)", () => {
-  it("liste les ajouts et les échecs, chacun avec son nom", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a") }],
-        failed: [{ entryId: "e2", name: "B", message: "Une entreprise a au plus 50 outils." }],
-      }),
-      null,
-    );
-    expect(view.summary).toBe("1 outil ajouté, 1 non ajouté");
-    expect(view.rows).toEqual([
-      { entryId: "e1", name: "A", status: "added", text: "Ajouté", detail: null },
-      {
-        entryId: "e2",
-        name: "B",
-        status: "failed",
-        text: "Non ajouté : Une entreprise a au plus 50 outils.",
-        detail: null,
-      },
+describe("importResultView : connecteurs de Claude Desktop (#359)", () => {
+  const empty: ImportOutcome = { added: [], failed: [] };
+
+  it("un connecteur ajouté : une ligne, un résumé, pas le rappel des plugins", () => {
+    const view = importResultView(empty, [
+      { entryId: "yt", name: "youtube", outcome: { ok: true, name: "youtube" } },
     ]);
-    expect(view.partial).toBe(true);
+    expect(view).toEqual({
+      summary: "1 connecteur ajouté",
+      rows: [{ entryId: "yt", name: "youtube", status: "added", text: "Ajouté à Claude Code" }],
+      partial: false,
+      linkNotice: null,
+    });
   });
 
-  it("un import complet n'est pas partiel", () => {
-    const view = importResultView(
-      outcome({
-        added: [
-          { entryId: "e1", tool: tool("a") },
-          { entryId: "e2", tool: tool("b") },
-        ],
-      }),
-      null,
-    );
-    expect(view.summary).toBe("2 outils ajoutés");
-    expect(view.partial).toBe(false);
-  });
-
-  it("rappelle que ranger n'est pas relier", () => {
-    const view = importResultView(outcome({ added: [{ entryId: "e1", tool: tool("a") }] }), null);
-    expect(view.linkNotice).toContain("À relier");
-    expect(view.linkNotice).toContain("confirmation");
-  });
-
-  it("pas de rappel quand rien n'est ajouté", () => {
-    expect(importResultView(outcome(), null).linkNotice).toBeNull();
-  });
-
-  it("rangement en attente de la réponse du bridge", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a") }],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      null,
-    );
-    expect(view.rows[0]!.detail).toBe("Rangement des secrets en cours…");
-    expect(view.secretsPending).toBe(true);
-  });
-
-  it("rangement non parti : bridge injoignable", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a") }],
-        secrets: { requested: 1, requestId: "r1", sent: false },
-      }),
-      null,
-    );
-    expect(view.rows[0]!.detail).toContain("n'ont pas pu être rangés");
-    expect(view.secretsPending).toBe(false);
+  it("plugins et connecteurs : résumé commun, plugins d'abord", () => {
+    const view = importResultView({ added: [{ entryId: "e1", tool: tool("a") }], failed: [] }, [
+      { entryId: "yt", name: "youtube", outcome: { ok: true, name: "youtube" } },
+      { entryId: "sl", name: "slack", outcome: { ok: true, name: "slack" } },
+    ]);
+    expect(view.summary).toBe("1 outil ajouté, 2 connecteurs ajoutés");
+    expect(view.rows.map((r) => r.name)).toEqual(["a", "youtube", "slack"]);
+    expect(view.linkNotice).not.toBeNull();
   });
 
   it.each([
-    ["stored", "Secrets rangés dans le coffre local"],
-    ["no_secrets", "Aucun secret à ranger"],
-    ["unknown_entry", "relancez l'import"],
-    ["expired", "relancez l'import"],
-    ["source_changed", "a changé"],
-    ["not_importable", "non importable"],
-    ["invalid_tool_id", "identifiant"],
-    ["failed", "Rangement impossible"],
-  ])("issue %s affichée par entrée", (code, text) => {
-    const view = importResultView(
-      outcome({
-        added: [
-          { entryId: "e1", tool: tool("a") },
-          { entryId: "e2", tool: tool("b") },
-        ],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      { requestId: "r1", results: [{ entryId: "e1", toolId: "a", outcome: code as "stored" }] },
-    );
-    expect(view.rows[0]!.detail).toContain(text);
-    expect(view.rows[1]!.detail).toBeNull();
-    expect(view.secretsPending).toBe(false);
+    ["declined", "Refusé sur votre ordinateur", false],
+    ["no_local_approval", "Aucun accord possible sur votre ordinateur", false],
+    ["timeout", "Accord non donné à temps sur votre ordinateur", false],
+    ["changed", "Modifié depuis la recherche : relancez la recherche", true],
+    ["unknown_entry", "La liste n'est plus à jour : relancez la recherche", true],
+    ["not_importable", "Entrée non importable", false],
+    ["program_not_found", "Programme introuvable sur votre ordinateur", false],
+    ["already_exists", "Déjà dans Claude Code", false],
+    ["binary_not_found", "Claude Code introuvable sur votre ordinateur", false],
+    ["failed", "L'ajout a échoué", false],
+    ["not_linked", "Ordinateur non relié", false],
+    [
+      "no_answer",
+      "Aucune réponse de l'ordinateur : vérifiez la section Connecteurs de Claude Code",
+      false,
+    ],
+  ] as const)("échec %s : « %s » (relance : %s)", (reason, text, retryable) => {
+    const view = importResultView(empty, [
+      { entryId: "yt", name: "youtube", outcome: { ok: false, reason } },
+    ]);
+    expect(view).toMatchObject({
+      summary: "1 non ajouté",
+      partial: true,
+      rows: [{ entryId: "yt", name: "youtube", status: "failed", text: `Non ajouté : ${text}` }],
+    });
+    expect(view.retryable === true).toBe(retryable);
   });
 
-  it("ignore la réponse d'une autre demande", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a") }],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      { requestId: "autre", results: [{ entryId: "e1", toolId: "a", outcome: "stored" }] },
-    );
-    expect(view.secretsPending).toBe(true);
-  });
-
-  it("ne dit jamais « relié » : ranger n'est pas relier", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a") }],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      { requestId: "r1", results: [{ entryId: "e1", toolId: "a", outcome: "stored" }] },
-    );
-    const text = JSON.stringify(view);
-    expect(text).not.toMatch(/Relié\b/);
-    expect(view.rows[0]!.detail).toBe(
-      "Secrets rangés dans le coffre local : confirmez la liaison sur votre ordinateur",
-    );
-  });
-
-  it("réponse perdue : relancez l'import, plus d'attente", () => {
-    const view = importResultView(
-      outcome({
-        added: [
-          { entryId: "e1", tool: tool("a"), keptSecrets: true },
-          { entryId: "e2", tool: tool("b"), keptSecrets: false },
-        ],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      null,
-      "lost",
-    );
-    expect(view.secretsPending).toBe(false);
-    expect(view.rows[0]!.detail).toBe("Réponse perdue : relancez l'import");
-    expect(view.rows[1]!.detail).toBeNull();
-  });
-
-  it("rangement refusé par le bridge", () => {
-    const view = importResultView(
-      outcome({
-        added: [{ entryId: "e1", tool: tool("a"), keptSecrets: true }],
-        secrets: { requested: 1, requestId: "r1", sent: true },
-      }),
-      null,
-      "refused",
-    );
-    expect(view.secretsPending).toBe(false);
-    expect(view.rows[0]!.detail).toBe("Rangement refusé par le bridge : relancez l'import");
+  it("aucune entrée : « Aucun outil ajouté », comme avant", () => {
+    expect(importResultView(empty, []).summary).toBe("Aucun outil ajouté");
   });
 });

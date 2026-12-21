@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@open-space/shared/domain";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@open-space/shared/domain";
 import { describe, expect, it, vi } from "vitest";
 import { PairingDesk } from "../domain/connection/pairing-desk";
 import type { DomainEvent } from "../domain/events";
@@ -97,19 +97,23 @@ describe("AuthenticateConnection", () => {
     const connection = new RecordingConnection();
     const attempt = {
       kind: "hello",
-      protocolVersion: 12,
+      protocolVersion: MIN_PROTOCOL_VERSION,
       maxProtocolVersion: 99,
       token: "tok",
     } as const;
     expect(authenticate.execute(attempt, "tok", connection)).toEqual(ACCEPTED);
     expect(connection.accepted).toEqual([PROTOCOL_VERSION]);
     const old = new RecordingConnection();
-    const siteV12 = { kind: "hello", protocolVersion: 12, token: "tok" } as const;
-    expect(authenticate.execute(siteV12, "tok", old)).toEqual({
+    const withoutMax = {
+      kind: "hello",
+      protocolVersion: MIN_PROTOCOL_VERSION,
+      token: "tok",
+    } as const;
+    expect(authenticate.execute(withoutMax, "tok", old)).toEqual({
       kind: "accepted",
-      protocolVersion: 12,
+      protocolVersion: MIN_PROTOCOL_VERSION,
     });
-    expect(old.accepted).toEqual([12]);
+    expect(old.accepted).toEqual([MIN_PROTOCOL_VERSION]);
   });
 
   it("bridge trop ancien, max présent, token valide : maintenance, rien n'est accepté ni émis", () => {

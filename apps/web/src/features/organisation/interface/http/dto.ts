@@ -42,9 +42,6 @@ export const toolDto = (tool: ToolRef) => ({
   id: tool.id,
   kind: tool.kind,
   name: tool.name,
-  ...(tool.transport !== undefined && { transport: tool.transport }),
-  ...(tool.url !== undefined && { url: tool.url }),
-  ...(tool.command !== undefined && { command: tool.command }),
   ...(tool.path !== undefined && { path: tool.path }),
 });
 
@@ -79,11 +76,6 @@ export const agentDto = (agent: Agent) => ({
   systemPrompt: agent.systemPrompt,
   allowedTools: [...agent.allowedTools],
   ...(agent.requestableTools !== undefined && { requestableTools: [...agent.requestableTools] }),
-  ...(agent.connectorLevels !== undefined && {
-    connectorLevels: Object.fromEntries(
-      Object.entries(agent.connectorLevels).filter(([, level]) => level !== undefined),
-    ),
-  }),
   ...(agent.skillLevels !== undefined && {
     skillLevels: Object.fromEntries(
       Object.entries(agent.skillLevels).filter(([, level]) => level !== undefined),
@@ -92,6 +84,7 @@ export const agentDto = (agent: Agent) => ({
   toolApproval: agent.toolApproval,
   model: agent.model,
   officeId: agent.officeId,
+  profileId: agent.profileId,
   appearance: { color: agent.appearance.color },
   toolAccess: toolAccessDto(agent.toolAccess),
   createdAt: agent.createdAt,
@@ -183,9 +176,6 @@ export const assignmentDto = (
     allowedTools: [...assignment.agent.allowedTools],
     ...(assignment.agent.requestableTools !== undefined && {
       requestableTools: [...assignment.agent.requestableTools],
-    }),
-    ...(assignment.agent.connectorLevels !== undefined && {
-      connectorLevels: { ...assignment.agent.connectorLevels },
     }),
     ...(assignment.agent.skillLevels !== undefined && {
       skillLevels: { ...assignment.agent.skillLevels },
@@ -361,7 +351,13 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
  * pause), le dernier résultat, l'estimation d'exécutions par semaine et l'alerte de coût. Tout vient
  * du domaine : le navigateur peut recalculer les mêmes valeurs pendant le réglage.
  */
-export const routineDto = ({ routine, nextRuns, lastResult, runsPerWeek }: RoutineView) => {
+export const routineDto = ({
+  routine,
+  nextRuns,
+  lastResult,
+  blocked,
+  runsPerWeek,
+}: RoutineView) => {
   return {
     id: routine.id,
     title: routine.title,
@@ -379,6 +375,7 @@ export const routineDto = ({ routine, nextRuns, lastResult, runsPerWeek }: Routi
     approximateTime: approximateTimeLabel(routine.schedule, routine.timeZone),
     nextRuns,
     lastResult,
+    blocked,
     runsPerWeek,
     costly: isCostly(runsPerWeek),
     createdAt: routine.createdAt,

@@ -27,6 +27,26 @@ describe("buildPreToolUseHook", () => {
     expect(calls).toEqual([{ tool: "Bash", input: { command: "ls" } }]);
   });
 
+  it("transmet la provenance du serveur MCP (mcp_server) à la garde, jamais déduite du nom d'outil", async () => {
+    const { calls } = await run(
+      { decision: "none" },
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "mcp__a__b__c",
+        tool_input: {},
+        mcp_server: { name: "a__b", source: "user" },
+      },
+    );
+    expect(calls).toEqual([
+      { tool: "mcp__a__b__c", input: {}, mcpServer: { name: "a__b", source: "user" } },
+    ]);
+  });
+
+  it("un outil sans mcp_server : aucune provenance transmise", async () => {
+    const { calls } = await run({ decision: "none" });
+    expect(calls).toEqual([{ tool: "Bash", input: { command: "ls" } }]);
+  });
+
   it("ask : force le passage par canUseTool (jamais allow)", async () => {
     expect((await run({ decision: "ask" })).out).toEqual({
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" },

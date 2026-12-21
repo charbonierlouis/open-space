@@ -11,12 +11,7 @@ import { MAX_DELIVERABLE_SEARCH_LENGTH } from "../../application/list-deliverabl
 import { MAX_REGISTRY_QUERY_LENGTH } from "../../application/search-connector-registry";
 import { isDefaultWorkflowId } from "../../domain/default-workflows";
 import { MISSED_POLICIES } from "../../domain/routine";
-import {
-  MAX_TOOL_ID_LENGTH,
-  TOOL_ID_PATTERN,
-  TOOL_KINDS,
-  TOOL_TRANSPORTS,
-} from "../../domain/tool";
+import { MAX_TOOL_ID_LENGTH, TOOL_ID_PATTERN, TOOL_KINDS } from "../../domain/tool";
 
 // Validation de la **forme** des requêtes (types, champs requis, clés inconnues, UUID). Aucune règle
 // métier ici (longueurs, motifs, bornes : domaine), pour ne pas les dupliquer.
@@ -71,9 +66,6 @@ export const toolCreateSchema = z.strictObject({
   id: z.string().optional(),
   kind: z.enum(TOOL_KINDS),
   name: z.string(),
-  transport: z.enum(TOOL_TRANSPORTS).optional(),
-  url: z.string().optional(),
-  command: z.string().optional(),
   path: z.string().optional(),
 });
 
@@ -128,11 +120,22 @@ const agentIdentity = {
  * Jamais de liste d'outils ni de politique à l'embauche (#187) : les permissions viennent des
  * capacités, calculées par le domaine (`toolPolicyFor`). Valeurs connues et doublons : domaine.
  */
-export const agentCreateSchema = z.strictObject({
+const agentCustomCreateSchema = z.strictObject({
   ...agentIdentity,
   capabilities: z.array(z.string()),
   officeId: id.nullable(),
 });
+/**
+ * Embauche d'un profil (#299) : seul l'identifiant du profil, le bureau et, au choix, le modèle
+ * partent du navigateur ; le serveur résout le profil et construit la fiche. Aucun champ de fiche
+ * n'est accepté avec `profileId` (clé inconnue : 400), sinon un client forgerait un agent « de profil ».
+ */
+export const agentProfileHireSchema = z.strictObject({
+  profileId: z.string().min(1).max(200),
+  officeId: id,
+  model: z.string().optional(),
+});
+export const agentCreateSchema = z.union([agentProfileHireSchema, agentCustomCreateSchema]);
 /**
  * Modification : aucun outil (`allowedTools`, `requestableTools` : clé inconnue, 400). `toolApproval`
  * ne vaut que pour un agent non restreint, ou en valeur inchangée : règle du domaine (`updateAgent`).
@@ -149,9 +152,9 @@ export const agentUpdateSchema = z
 /** Capacités choisies : seule la forme est vérifiée ici, valeurs connues et doublons sont des règles du domaine. */
 export const agentRestrictionSchema = z.strictObject({ capabilities: z.array(z.string()) });
 /**
- * Droits d'un agent : niveaux par capacité (`levels`), par connecteur (`connectorLevels`, #207)
- * et/ou par skill (`skillLevels`, #209), au moins l'un des trois. Seule la forme est vérifiée ici ; valeurs, bornes et connecteurs connus
- * sont des règles du domaine.
+ * Droits d'un agent : niveaux par capacité (`levels`) et/ou par skill (`skillLevels`, #209), au moins
+ * l'un des deux. Les connecteurs n'ont plus de niveaux ici (#290 : Claude Code les gère). Seule la forme
+ * est vérifiée ; valeurs et bornes sont des règles du domaine.
  */
 export const agentPermissionsSchema = z
   .strictObject({
@@ -163,16 +166,11 @@ export const agentPermissionsSchema = z
         commands: z.string(),
       })
       .optional(),
-    connectorLevels: z.record(z.string(), z.string()).optional(),
     skillLevels: z.record(z.string(), z.string()).optional(),
   })
-  .refine(
-    (body) =>
-      body.levels !== undefined ||
-      body.connectorLevels !== undefined ||
-      body.skillLevels !== undefined,
-    { message: "Précisez `levels`, `connectorLevels` et/ou `skillLevels`." },
-  );
+  .refine((body) => body.levels !== undefined || body.skillLevels !== undefined, {
+    message: "Précisez `levels` et/ou `skillLevels`.",
+  });
 /**
  * « Toujours autoriser » (#207) : le nom de l'outil de la demande, jamais un identifiant d'agent ni de
  * droit. Pour l'outil `Skill` (#209), `skill` est le nom de la skill appelée (borné ; sa validité est

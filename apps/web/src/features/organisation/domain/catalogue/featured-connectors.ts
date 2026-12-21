@@ -1,8 +1,11 @@
-import { slugifyToolName, type ToolDraft, type ToolRef } from "../tool";
+import type { ConnectorDraftInput } from "../claude-connector-draft";
+import { slugifyToolName } from "../tool";
 
 /**
- * Connecteurs proposés à l'ajout en un clic (#193). Donnée pure : changer la liste, c'est modifier
- * ce seul fichier. `url` est obligatoire ; chaque entrée est validée par `createTool` (https, aucun secret).
+ * Connecteurs courants (#193) qui PRÉREMPLISSENT le formulaire « Ajouter un connecteur » (#290 : l'ajout
+ * passe par Claude Code, après accord sur l'ordinateur). Donnée pure : changer la liste, c'est modifier
+ * ce seul fichier. `url` est obligatoire ; chaque entrée est validée par `createClaudeConnectorDraft`
+ * (https, aucun secret).
  */
 export interface FeaturedConnector {
   readonly name: string;
@@ -35,22 +38,13 @@ export const FEATURED_CONNECTORS: readonly FeaturedConnector[] = [
   },
 ];
 
-/** Identifiant de l'outil créé pour ce connecteur (le même que celui d'`addTool`). */
-export const featuredConnectorId = (connector: Pick<FeaturedConnector, "name">): string =>
+/** Nom du serveur dans Claude Code pour ce connecteur : le slug de son nom affiché. */
+export const featuredConnectorName = (connector: Pick<FeaturedConnector, "name">): string =>
   slugifyToolName(connector.name);
 
-/** Brouillon d'outil d'un connecteur proposé : distant, sans aucun secret. */
+/** Saisie du formulaire d'un connecteur courant : distant, sans aucun secret. */
 export function featuredConnectorDraft(
   connector: Pick<FeaturedConnector, "name" | "url">,
-): ToolDraft {
-  return { kind: "connector", name: connector.name, transport: "http", url: connector.url };
+): ConnectorDraftInput {
+  return { name: featuredConnectorName(connector), transport: "http", url: connector.url };
 }
-
-/** Cet outil est-il bien ce connecteur proposé ? Même type, même transport, même adresse (pas seulement le même nom). */
-export function isFeaturedTool(tool: ToolRef, connector: Pick<FeaturedConnector, "url">): boolean {
-  return tool.kind === "connector" && tool.transport === "http" && tool.url === connector.url;
-}
-
-/** Le connecteur proposé que cet outil représente, s'il y en a un. */
-export const featuredConnectorOf = (tool: ToolRef): FeaturedConnector | undefined =>
-  FEATURED_CONNECTORS.find((connector) => isFeaturedTool(tool, connector));

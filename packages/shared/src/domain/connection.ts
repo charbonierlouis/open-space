@@ -106,7 +106,7 @@
  *    lui-même toute `permission.request` d'un outil interdit. Un bridge v18 applique la liste dès
  *    qu'elle est présente et valide, quelle que soit la version négociée (elle ne fait que
  *    restreindre).
- *  - v19 (#191) : connexion OAuth des connecteurs distants. `ToolLinkStatus` gagne `connecting`
+ *  - v19 (#191, retiré en v27 par #290) : connexion OAuth des connecteurs distants. `ToolLinkStatus` gagne `connecting`
  *    (accord local donné, page de connexion du service ouverte dans le navigateur de l'ordinateur) ;
  *    `tool.link.method` facultatif (`ToolLinkMethod` : `auto` par défaut, `access_key` pour imposer
  *    la clé saisie sur l'ordinateur). Aucun message nouveau, aucun jeton dans le protocole. Ajout
@@ -117,13 +117,13 @@
  *    affiche « mettez à jour l'assistant pour vous connecter » au lieu de la connexion en un clic.
  *    Un bridge v19 applique `access_key` dès qu'il est présent et valide (il ne fait que
  *    restreindre).
- *  - v20 (#192) : sonde d'une adresse de serveur MCP. Commande `tools.probe { requestId, url }` →
+ *  - v20 (#192, retiré en v27 par #290) : sonde d'une adresse de serveur MCP. Commande `tools.probe { requestId, url }` →
  *    réponse `tools.probed` à l'émetteur seul (`ToolProbeOutcome`, `transport` pour `open` et parfois
  *    `oauth` / `key_required`, `serverName` neutralisé pour `open`), jamais relayée ; aucun corps,
  *    en-tête ni texte du serveur sondé. Ajout pur, négocié (`TOOL_PROBE_PROTOCOL_VERSION`) : un site
  *    v20 n'envoie `tools.probe` qu'à un bridge v20 (sinon formulaire « Avancé ») ; un bridge v20 la
  *    refuse (`error` avec `requestId`) d'une connexion négociée plus bas.
- *  - v21 (#207) : niveaux par connecteur. `AgentSessionConfig.connectorLevels` facultatif
+ *  - v21 (#207, niveaux par connecteur retirés en v27 par #290) : niveaux par connecteur. `AgentSessionConfig.connectorLevels` facultatif
  *    (identifiant de connecteur → `ConnectorLevel` : `never` | `ask` | `auto`, au plus
  *    `MAX_CONNECTOR_LEVELS`) : les outils `mcp__<id>__…` d'un connecteur de la session suivent son
  *    niveau, indépendamment de `toolApproval` (`never` : refus sans demande ; `ask` : toujours
@@ -183,20 +183,58 @@
  *    (sinon instruction texte, sans bouton) ; un bridge v25 refuse `claude.login` (`error`) d'une
  *    connexion négociée plus bas et y rend `not_signed_in` par `execution_error` (même `message`),
  *    y compris dans le rejeu de `bridge.snapshot`.
- *  - v26 (#223) : proposition de routine par le CEO. `ceo.proposal` et `ceo.done.proposal` peuvent
- *    porter une `CeoRoutineProposal` (`kind: "routine"`), et `CeoChatProposalTrace.kind` rappelle une
- *    routine dans l'historique. Ajout pur, négocié (`CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION`) : un
- *    bridge v26 n'offre l'outil `propose_routine` qu'à un site v26 ; un site v26 n'envoie `kind`
- *    qu'à un bridge v26.
+ *  - v26 : jamais publiée sur `main`. Réservée par la branche d'épopée non fusionnée
+ *    `issue-223-ceo-propose-routine` (proposition de routine par le CEO), dont tout build (préversion
+ *    Vercel, essai local) parle « v26 » avec un autre sens : la sauter évite qu'un tel build négocie
+ *    v26 avec un pair #290 sur deux contrats différents (il est refusé proprement). Cette épopée se renumérote au-dessus de v27 à
+ *    son rebasage (son ajout doit contenir le contrat #290, puisque le minimum est 27) : c'est la v30.
+ *  - v27 (#290) : Claude Code (CLI) devient la seule source des connecteurs MCP. Commandes
+ *    `connectors.list` (`refresh?`), `connector.add` (`ClaudeConnectorDraft`, sans secret, après
+ *    accord LOCAL), `connector.login` (`claude mcp login` dans un terminal de l'ordinateur) et
+ *    `connector.remove` (portée `user` seulement, après accord local) ; événements
+ *    `connectors.listed` (`ClaudeConnector`, à l'émetteur puis diffusé à chaque changement),
+ *    `connector.added` / `connector.add_failed`, `connector.login_started` /
+ *    `connector.login_failed`, `connector.removed` / `connector.remove_failed`. RETRAITS : forme
+ *    connecteur de `SessionToolRef` (`task.assign.tools`, `tools.check`, `tool.link`),
+ *    `tool.link.method`, statuts `connecting` / `expired`, `tools.store_secrets` /
+ *    `tools.secrets_stored`, `tools.probe` / `tools.probed`, `AgentSessionConfig.connectorLevels`,
+ *    entrées connecteur et sources de configuration MCP de `tools.discovered` (plugins seulement).
+ *    « Toujours autoriser » sur un outil de connecteur vaut pour la session seulement
+ *    (`AlwaysAllowTarget` `{ kind: "connector", server }`). Changement NON rétrocompatible :
+ *    `MIN_PROTOCOL_VERSION` monte à 27 (rupture assumée, décision #290) ; un site ou un bridge plus
+ *    ancien voit l'invitation existante à mettre à jour (`protocol_mismatch`, session de maintenance
+ *    pour `bridge.update`). Le site (Vercel) et l'app de bureau sont publiés ensemble.
+ *  - v28 (#297, #292 étape 2) : autorisation automatique d'un connecteur. Commande `connector.trust`
+ *    `{ name, trusted }` (l'activation exige un accord LOCAL, la désactivation aucun), réponses
+ *    `connector.trusted` / `connector.trust_failed` (`ClaudeConnectorTrustFailureReason`), champ
+ *    `autoAllowed` de `ClaudeConnector` dans `connectors.listed`. Ajout pur, négocié
+ *    (`CONNECTOR_TRUST_PROTOCOL_VERSION`) : un site v27 ne reçoit pas `autoAllowed` et ne peut pas
+ *    envoyer la commande ; `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v29 (#358, #355 étape 3) : import des connecteurs de Claude Desktop vers Claude Code. Commandes
+ *    `connectors.discover_claude_desktop` (sans champ) et `connector.import` `{ requestId, entryId }`,
+ *    événements `connectors.claude_desktop_discovered` (`ClaudeDesktopConnectorEntry`, état de la
+ *    source), `connector.imported` et `connector.import_failed` (`ClaudeDesktopImportFailureReason`),
+ *    tous trois à l'émetteur seul ; `connectors.listed` reste diffusé après un import réussi. Aucun
+ *    secret, chemin, argument, nom de variable ni empreinte ne transite ; seul `entryId`, identifiant
+ *    opaque, désigne une entrée. Ajout pur, négocié (`CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION`) : un
+ *    site v28 ne peut pas envoyer les commandes (`error`) ; `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v30 (#223) : proposition de routine par le CEO (l'épopée qui avait réservé v26). `ceo.proposal`
+ *    et `ceo.done.proposal` peuvent porter une `CeoRoutineProposal` (`kind: "routine"`), et
+ *    `CeoChatProposalTrace.kind` rappelle une routine dans l'historique. Ajout pur, négocié
+ *    (`CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION`) : un bridge v30 n'offre l'outil `propose_routine`
+ *    qu'à un site v30 ; un site v30 n'envoie `kind` qu'à un bridge v30. `MIN_PROTOCOL_VERSION`
+ *    reste à 27.
  */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 30;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
  * changement non rétrocompatible (ou le retrait d'un message) ne peut plus être servi selon la
  * version négociée ; la monter abandonne les pairs plus anciens (refus `protocol_mismatch`).
+ * Historique : 12 (#155) ; 27 (#290, retrait des connecteurs propres à Open Space). Toutes les
+ * constantes `…_PROTOCOL_VERSION` ≤ 27 sont donc toujours atteintes ; elles restent comme trace.
  */
-export const MIN_PROTOCOL_VERSION = 12;
+export const MIN_PROTOCOL_VERSION = 27;
 
 /** Mode de lancement du bridge, annoncé dans `bridge.hello` et dans le refus `protocol_mismatch`. */
 export type LaunchMode =
@@ -276,31 +314,6 @@ export const CEO_CHAT_PROTOCOL_VERSION = 17;
 export const REQUESTABLE_TOOLS_PROTOCOL_VERSION = 18;
 
 /**
- * Version du protocole qui introduit la connexion OAuth des connecteurs distants (#191) : le statut
- * `connecting` n'est émis, et `tool.link.method` n'est envoyé, que si la version négociée l'atteint.
- * En dessous, le bridge rend `connecting` par `awaiting_local_approval` (même `message`) et le site
- * remplace la connexion en un clic par « mettez à jour l'assistant pour vous connecter ».
- */
-export const OAUTH_CONNECTION_PROTOCOL_VERSION = 19;
-
-/**
- * Version du protocole qui introduit la sonde d'adresse MCP (#192) : `tools.probe` n'est envoyée,
- * et acceptée, que si la version négociée l'atteint ; en dessous, le site ouvre directement le
- * formulaire « Avancé » (transport et mode de connexion choisis à la main).
- */
-export const TOOL_PROBE_PROTOCOL_VERSION = 20;
-
-/**
- * Version du protocole qui introduit les niveaux par connecteur (#207) :
- * `AgentSessionConfig.connectorLevels` n'est envoyé que si la version négociée l'atteint ; en
- * dessous, le site n'envoie rien et le bridge garde l'ancienne règle (outil de connecteur
- * auto-approuvé seulement s'il est annoté lecture seule et que la politique est `auto_read_only`).
- * Un bridge v21 applique les niveaux reçus quelle que soit la version négociée : un site qui les
- * envoie a négocié la v21.
- */
-export const CONNECTOR_LEVELS_PROTOCOL_VERSION = 21;
-
-/**
  * Version du protocole qui introduit les skills de l'espace de travail (#209) :
  * `AgentSessionConfig.skillLevels` n'est envoyé, et « Toujours autoriser » n'est proposé sur un appel
  * de `Skill`, que si la version négociée l'atteint ; en dessous, chaque appel de `Skill` reste un
@@ -339,14 +352,36 @@ export const AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION = 24;
 export const CLAUDE_LOGIN_PROTOCOL_VERSION = 25;
 
 /**
+ * Version du protocole qui introduit les connecteurs Claude Code (#290) : `connectors.list`,
+ * `connector.add`, `connector.login` et `connector.remove` ne sont envoyées, et acceptées, que si la
+ * version négociée l'atteint (sinon `error`). Égale à `MIN_PROTOCOL_VERSION` : toute connexion
+ * acceptée l'atteint ; la vérification reste en défense en profondeur.
+ */
+export const CLAUDE_CONNECTORS_PROTOCOL_VERSION = 27;
+
+/**
+ * Version du protocole qui introduit l'autorisation automatique d'un connecteur (#297) :
+ * `connector.trust` n'est acceptée, et `autoAllowed` n'est émis dans `connectors.listed`, que si la
+ * version négociée l'atteint (sinon `error` / champ retiré).
+ */
+export const CONNECTOR_TRUST_PROTOCOL_VERSION = 28;
+
+/**
+ * Version du protocole qui introduit l'import des connecteurs de Claude Desktop (#358) :
+ * `connectors.discover_claude_desktop` et `connector.import` ne sont acceptées que si la version
+ * négociée l'atteint (sinon `error`, rien n'est lu ni écrit).
+ */
+export const CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29;
+
+/**
  * Version du protocole qui introduit la proposition de routine par le CEO (#223) : le bridge ne
  * déclare l'outil `propose_routine` que si la version négociée l'atteint, donc `ceo.proposal` /
  * `ceo.done.proposal` ne portent une `CeoRoutineProposal` (`kind: "routine"`) que vers une
  * connexion qui l'atteint ; en dessous, seules des propositions de tâche. Le site ne rappelle
- * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 ; `PROTOCOL_VERSION` l'atteint
- * depuis la sous-issue « navigateur » (#227) : le site sait afficher la carte « Routine proposée ».
+ * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 (alors numéroté v26),
+ * renuméroté v30 à la mise à jour de l'épopée sur `main` (v26 sautée, v27 à v29 prises).
  */
-export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 26;
+export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 30;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

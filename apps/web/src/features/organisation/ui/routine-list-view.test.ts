@@ -133,6 +133,10 @@ describe("routineCards : la liste des routines", () => {
     expect(last("skipped_previous_running").lastResultText).toBe(
       "Ignorée car l'exécution précédente n'était pas finie (lundi 7 décembre à 8:00)",
     );
+    expect(last("skipped_previous_paused")).toMatchObject({
+      lastResultText: "Sautée car le workflow attend votre action (lundi 7 décembre à 8:00)",
+      lastShort: { text: "Sautée · workflow en pause", tone: "warning" },
+    });
     expect(last("skipped_assignee_unavailable").lastResultText).toBe(
       "Ignorée car le destinataire n'est plus disponible (lundi 7 décembre à 8:00)",
     );
@@ -286,5 +290,41 @@ describe("upsertRoutine et removeRoutine", () => {
     expect(upsertRoutine([a], b)).toEqual([a, b]);
     expect(upsertRoutine([a, b], { ...a, title: "A2" }).map((r) => r.title)).toEqual(["A2", "B"]);
     expect(removeRoutine([a, b], "a")).toEqual([b]);
+  });
+});
+
+describe("routineCards : routine bloquée (workflow en pause)", () => {
+  const blocked = {
+    stepName: "Revue de code",
+    pauseMessage: "Le test de build a échoué",
+    runId: "run-1",
+    taskId: "task-1",
+  };
+
+  it("affiche l'état « Bloquée » à la place du dernier résultat « en cours »", () => {
+    const [card] = cards([
+      routineListingFixture({ blocked, lastResult: { kind: "running", dueAt: monday } }),
+    ]);
+    expect(card?.lastShort).toEqual({ text: "⏸ Bloquée", tone: "warning" });
+    expect(card?.lastResultText).toBe("Bloquée : étape « Revue de code » en échec");
+    expect(card?.blocked).toMatchObject({
+      taskId: "task-1",
+      reasonLine: "Motif : « Le test de build a échoué »",
+    });
+  });
+
+  it("n'a pas d'état bloqué quand le workflow tourne", () => {
+    const [card] = cards([
+      routineListingFixture({ lastResult: { kind: "running", dueAt: monday } }),
+    ]);
+    expect(card?.blocked).toBeNull();
+    expect(card?.lastShort?.text).toBe("En cours");
+  });
+
+  it("donne la prochaine échéance pour la confirmation d'arrêt, seulement si la routine est active", () => {
+    const [active] = cards([routineListingFixture({ blocked, nextRuns: [monday] })]);
+    expect(active?.upcoming).toBe("lundi 14 décembre à 8:00");
+    const [paused] = cards([routineListingFixture({ blocked, nextRuns: [], status: "paused" })]);
+    expect(paused?.upcoming).toBeNull();
   });
 });

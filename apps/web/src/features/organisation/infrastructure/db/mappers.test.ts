@@ -176,6 +176,7 @@ describe("tâche : tentative (ligne ⇄ entité)", () => {
 describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
   const explicit = { mode: "explicit", toolIds: ["docs", "browser"] } as const;
   const agentRow = {
+    profileId: null,
     id: "44444444-4444-4444-8444-444444444444",
     kind: "hired",
     name: "Ada",
@@ -203,15 +204,11 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     expect(fromOffice(toOffice(row)).toolAccess).toEqual({ mode: "inherit" });
   });
 
-  it("agent : niveaux par connecteur (#207) — NULL en base = absents, aller-retour sans partage", () => {
+  it("agent : les niveaux par connecteur hérités sont ignorés à la lecture et jamais écrits (#290)", () => {
     expect(toAgent(agentRow)).not.toHaveProperty("connectorLevels");
-    const levels = { jira: "auto", docs: "never" } as const;
-    const listed = toAgent({ ...agentRow, connectorLevels: levels });
-    expect(listed.connectorLevels).toEqual(levels);
-    expect(listed.connectorLevels).not.toBe(levels);
-    expect(fromAgent(listed).connectorLevels).toEqual(levels);
-    expect(fromAgent(listed).connectorLevels).not.toBe(listed.connectorLevels);
-    expect(fromAgent(toAgent(agentRow)).connectorLevels).toBeNull();
+    const legacy = toAgent({ ...agentRow, connectorLevels: { jira: "auto" } });
+    expect(legacy).not.toHaveProperty("connectorLevels");
+    expect(fromAgent(legacy)).not.toHaveProperty("connectorLevels");
   });
 
   it("agent : niveaux par skill (#209) — NULL en base = absents, aller-retour sans partage", () => {
@@ -229,16 +226,6 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
     const bad = { deploy: "auto", lint: "toujours", "Mauvais Nom": "auto" } as never;
     expect(toAgent({ ...agentRow, skillLevels: bad }).skillLevels).toEqual({ deploy: "auto" });
     expect(toAgent({ ...agentRow, skillLevels: [] as never })).not.toHaveProperty("skillLevels");
-  });
-
-  it("agent : ignore une valeur de niveau inconnue ou un objet mal formé lu en base (#207)", () => {
-    const bad = { jira: "auto", docs: "toujours" } as never;
-    expect(toAgent({ ...agentRow, connectorLevels: bad }).connectorLevels).toEqual({
-      jira: "auto",
-    });
-    expect(toAgent({ ...agentRow, connectorLevels: [] as never })).not.toHaveProperty(
-      "connectorLevels",
-    );
   });
 
   it("agent : les outils à demander (#69) — NULL en base = absente, `{}` = liste vide", () => {
@@ -276,7 +263,22 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
   });
 
   it("outil : ligne ⇄ entité, les colonnes vides ne deviennent pas des champs", () => {
-    const stdioRow = {
+    const pluginRow = {
+      id: "outils",
+      kind: "plugin",
+      name: "Outils",
+      transport: null,
+      url: null,
+      command: null,
+      path: "plugins/outils",
+    };
+    const tool = toTool(pluginRow);
+    expect(tool).toEqual({ id: "outils", kind: "plugin", name: "Outils", path: "plugins/outils" });
+    expect(fromTool(tool!)).toEqual(pluginRow);
+  });
+
+  it("outil : une ligne connecteur héritée (#290) est ignorée, sans lever", () => {
+    const connectorRow = {
       id: "gh",
       kind: "connector",
       name: "GitHub",
@@ -285,18 +287,11 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
       command: "npx server",
       path: null,
     };
-    const tool = toTool(stdioRow);
-    expect(tool).toEqual({
-      id: "gh",
-      kind: "connector",
-      name: "GitHub",
-      transport: "stdio",
-      command: "npx server",
-    });
-    expect(fromTool(tool)).toEqual(stdioRow);
+    expect(toTool(connectorRow)).toBeNull();
+    expect(toTool({ ...connectorRow, transport: "ws" })).toBeNull();
   });
 
-  it("outil : échoue explicitement sur un type ou un transport inconnu", () => {
+  it("outil : échoue explicitement sur un type inconnu", () => {
     const base = {
       id: "x",
       kind: "plugin",
@@ -307,7 +302,18 @@ describe("accès aux outils (ligne ⇄ entité) (#116)", () => {
       path: "p",
     };
     expect(() => toTool({ ...base, kind: "skill" })).toThrow(/outil.*skill/i);
-    expect(() => toTool({ ...base, kind: "connector", transport: "ws" })).toThrow(/transport.*ws/i);
+  });
+
+  it("outil : la ligne écrite ne porte ni transport, ni adresse, ni commande", () => {
+    expect(fromTool({ id: "browser", kind: "browser", name: "Navigateur" })).toEqual({
+      id: "browser",
+      kind: "browser",
+      name: "Navigateur",
+      transport: null,
+      url: null,
+      command: null,
+      path: null,
+    });
   });
 });
 

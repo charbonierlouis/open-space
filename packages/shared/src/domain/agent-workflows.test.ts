@@ -20,7 +20,6 @@ import {
   MAX_WORKFLOW_STARTS_PER_TASK,
   MAX_WORKFLOW_STEPS,
   MIN_MAX_LOOPS,
-  MIN_PROTOCOL_VERSION,
   ORGANISATION_TOOLS,
   PROTOCOL_VERSION,
   SILENT_ORGANISATION_TOOLS,
@@ -29,7 +28,8 @@ import {
   WORKFLOW_ORGANISATION_TOOLS,
   agentActionProtocolVersion,
   alwaysAllowTargetOf,
-  connectorIdOfTool,
+  isInternalMcpServerName,
+  mcpServerOfTool,
   isAgentActionKind,
   isAgentActionRefusalCode,
   isAgentWorkflowBudget,
@@ -49,11 +49,10 @@ const CREATE_WORKFLOW = `${PREFIX}create_workflow`;
 const START_WORKFLOW = `${PREFIX}start_workflow`;
 
 describe("version du protocole (#213)", () => {
-  it("v24 : ajout pur, négocié ; la plage reste ouverte aux pairs v12", () => {
+  it("v24 : workflows d'agent, négociés (minimum relevé ensuite par #290)", () => {
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(24);
     expect(AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION).toBe(24);
     expect(AGENT_ACTIONS_PROTOCOL_VERSION).toBe(23);
-    expect(MIN_PROTOCOL_VERSION).toBe(12);
   });
 });
 
@@ -115,7 +114,7 @@ describe("outils de workflows (#213)", () => {
     for (const tool of [LIST_WORKFLOWS, CREATE_WORKFLOW, START_WORKFLOW]) {
       expect(isSilentOperatingTool(tool)).toBe(false);
       expect(isForbiddenTool(tool, strictest)).toBe(false);
-      expect(connectorIdOfTool(tool)).toBeUndefined();
+      expect(isInternalMcpServerName(mcpServerOfTool(tool) ?? "")).toBe(true);
       expect(alwaysAllowTargetOf(tool, { title: "x" })).toBeUndefined();
     }
   });

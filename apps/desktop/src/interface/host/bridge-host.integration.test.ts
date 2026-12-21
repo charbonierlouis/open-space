@@ -1,7 +1,7 @@
 // Intégration : l'hôte du bridge tourne dans un VRAI processus Node (fork avec canal IPC, qui imite
 // `parentPort` du processus utilitaire d'Electron), avec la vraie racine de composition du bridge.
 import { fork, type ChildProcess } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -229,13 +229,11 @@ describe("hôte du bridge (processus réel)", () => {
 
   describe("accord local (#156)", () => {
     const SECRET = "SUPER-SECRET-VALUE-123";
-    const SLACK = {
-      kind: "connector",
-      id: "slack",
-      name: "Slack",
-      transport: "http",
-      url: "https://mcp.example.com/slack",
-    };
+    // Liaison d'un plugin (#290 : les connecteurs viennent de Claude Code) : dossier des plugins par défaut.
+    const SLACK = { kind: "plugin", id: "acme", name: "Acme", path: "acme" };
+    beforeEach(() => {
+      mkdirSync(path.join(home, ".open-space", "plugins", "acme"), { recursive: true });
+    });
 
     /** Page reliée (code d'appairage) qui demande la liaison de l'outil et note les `tool.status`. */
     async function pairedPage(host: Host) {
@@ -250,21 +248,18 @@ describe("hôte du bridge (processus réel)", () => {
       return { ws, events, statuses };
     }
 
-    it("accord : la coque reçoit la demande, répond avec la clé, l'outil est relié sans fuite du secret", async () => {
+    it("accord : la coque reçoit la demande, répond avec la clé, le plugin est relié", async () => {
       const host = startHost();
       const page = await pairedPage(host);
       page.ws.send(JSON.stringify({ type: "tool.link", tool: SLACK }));
       const request = await host.waitFor("consent-request");
-      expect(request.prompt.collects).toBe("access_key");
+      expect(request.prompt.collects).toBe("none");
       expect(request.prompt.lines.join("\n")).toContain(ORIGIN);
       await expect.poll(page.statuses).toContain("awaiting_local_approval");
       host.child.send({
         type: "consent-response",
         requestId: request.requestId,
-        decision: {
-          approved: true,
-          credential: { kind: "headers", headers: { Authorization: `Bearer ${SECRET}` } },
-        },
+        decision: { approved: true },
       });
       await expect.poll(page.statuses).toContain("linked");
       expect(JSON.stringify([host.messages, page.events])).not.toContain(SECRET);

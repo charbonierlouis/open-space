@@ -62,7 +62,7 @@ export function CeoChatProvider({ children }: { children: ReactNode }) {
     [created, session, requestDispatch],
   );
 
-  // Lue à chaque envoi : la trace d'une routine dans l'historique ne part qu'à un bridge v26 ou plus.
+  // Lue à chaque envoi : la trace d'une routine dans l'historique ne part qu'à un bridge v30 ou plus.
   const negotiatedVersion = useLatest(
     bridge.status === "connected" ? bridge.negotiatedProtocolVersion : null,
   );

@@ -1,11 +1,5 @@
-import type {
-  AgentCapability,
-  ConnectorLevels,
-  SkillLevels,
-  DeliverableKind,
-  Id,
-} from "@open-space/shared/domain";
-import type { Agent, AgentChanges, AgentHire } from "../domain/agent";
+import type { AgentCapability, SkillLevels, DeliverableKind, Id } from "@open-space/shared/domain";
+import type { Agent, AgentChanges } from "../domain/agent";
 import type { AlwaysAllowed } from "./always-allow-tool";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
@@ -20,8 +14,15 @@ import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
-/** Demande de recrutement : la configuration de l'agent et le bureau où il prend place. */
-export type HireAgentRequest = AgentHire & { readonly officeId: Id };
+/**
+ * Demande de recrutement (#299) : le profil choisi, le bureau où l'agent prend place et le modèle
+ * (alias, `""` pour celui du compte). Le serveur résout le profil et construit la fiche lui-même.
+ */
+export interface HireAgentRequest {
+  readonly profileId: string;
+  readonly officeId: Id;
+  readonly model: string;
+}
 
 /**
  * Modification d'un agent : sa configuration (champs de la fiche) et, s'il change de bureau, le
@@ -172,23 +173,21 @@ export interface OrganisationApi {
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /**
    * Règle les droits d'un agent : un niveau par capacité (agent restreint seulement ; `undefined` :
-   * inchangés) et/ou un niveau par connecteur de l'entreprise (#207, tout agent sauf le CEO ; remplace
-   * l'ensemble des niveaux, `{}` revient au défaut) et/ou un niveau par skill (#209, mêmes règles,
+   * inchangés) et/ou un niveau par skill (#209, mêmes règles,
    * champ `skillLevels.<nom>`). Prend effet à la prochaine tâche. Refus :
    * `not_found`, `agent_not_restricted`, `ceo_locked`, `invalid` (champ `levels.<capacité>` ou
-   * `connectorLevels.<id>`), `unknown_reference` (connecteur inconnu).
+   * `skillLevels.<nom>`). Les connecteurs n'ont plus de niveaux (#290 : Claude Code les gère).
    */
   setAgentPermissions(
     agentId: Id,
     levels: CapabilityLevels | undefined,
-    connectorLevels?: ConnectorLevels,
     skillLevels?: SkillLevels,
   ): Promise<Result<Agent, OrganisationApiFailure>>;
   /**
    * « Toujours autoriser » (#207) : à partir de l'outil d'une demande de permission (et, pour
    * `Skill`, de la skill appelée, #209), passe en « Automatique » le droit concerné (capacité,
-   * connecteur ou skill) et rend l'agent à jour avec le droit
-   * accordé. Refus : `not_found`, `ceo_locked`, `agent_not_restricted` (capacité d'un agent non
+   * skill) et rend l'agent à jour avec le droit accordé ; un outil de connecteur Claude Code
+   * rend un droit « pour la tâche » sans toucher à l'agent (#290). Refus : `not_found`, `ceo_locked`, `agent_not_restricted` (capacité d'un agent non
    * restreint), `invalid` (web, capacité « Jamais », outil non rattachable), `unknown_reference`.
    */
   alwaysAllow(

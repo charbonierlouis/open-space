@@ -1,5 +1,5 @@
 /**
- * Tests de types du contrat des outils de session (#117). Vérifiés par le compilateur
+ * Tests de types du contrat des outils de session (#117 ; plugins et navigateur seulement depuis #290). Vérifiés par le compilateur
  * (`pnpm --filter @open-space/shared test`, qui lance `tsc --noEmit`). Un `@ts-expect-error`
  * inutile est lui-même une erreur : chaque forme interdite doit bien être refusée. Ce fichier n'est
  * exporté par aucun point d'entrée.
@@ -58,7 +58,8 @@ export type SessionToolsContractTypeTests = [
     Equal<Exclude<typeof PROTOCOL_VERSION, 1 | 2 | 3 | 4 | 5 | 6 | 7>, typeof PROTOCOL_VERSION>
   >,
   // Vocabulaire commun au catalogue du web (#116) et au bridge.
-  Expect<Equal<ToolKind, "connector" | "plugin" | "browser">>,
+  // Depuis v27 (#290), les connecteurs viennent de Claude Code : plus de sorte `connector`.
+  Expect<Equal<ToolKind, "plugin" | "browser">>,
   Expect<Equal<ToolTransport, "stdio" | "http" | "sse">>,
   Expect<Equal<(typeof TOOL_KINDS)[number], ToolKind>>,
   Expect<Equal<(typeof TOOL_TRANSPORTS)[number], ToolTransport>>,
@@ -70,8 +71,6 @@ export type SessionToolsContractTypeTests = [
       | "unlinked"
       | "changed"
       | "awaiting_local_approval"
-      | "connecting"
-      | "expired"
       | "unreachable"
       | "invalid"
       | "unsupported"
@@ -96,12 +95,7 @@ export type SessionToolsContractTypeTests = [
   Expect<Equal<typeof MAX_COMPANY_TOOLS, 50>>,
   Expect<Equal<typeof MAX_TOOL_LINK_MESSAGE_LENGTH, 200>>,
   // Référence d'outil de session : liste FERMÉE de champs, aucun secret (ni `env`, ni `headers`).
-  Expect<
-    Equal<
-      KeysOfUnion<SessionToolRef>,
-      "kind" | "id" | "name" | "transport" | "command" | "url" | "path"
-    >
-  >,
+  Expect<Equal<KeysOfUnion<SessionToolRef>, "kind" | "id" | "name" | "path">>,
   Expect<Equal<SessionToolRef["kind"], ToolKind>>,
   // `tools` facultatif : absent = aucun outil externe (affectations actuelles inchangées).
   Expect<Equal<TaskAssign["tools"], SessionToolRef[] | undefined>>,
@@ -110,23 +104,19 @@ export type SessionToolsContractTypeTests = [
   Expect<Equal<keyof ToolLinkReport, "toolId" | "status" | "message">>,
   Expect<Equal<ToolLinkReport["status"], ToolLinkStatus>>,
   // Le navigateur ne peut que DEMANDER une liaison ou un état : aucune commande d'accord. Les
-  // commandes de la découverte (#148) ne relient rien non plus : ranger un secret n'est pas relier ;
-  // la sonde d'adresse (#192) non plus.
+  // commandes de la découverte des plugins (#148) ne relient rien non plus.
   Expect<
-    Equal<
-      Extract<AppCommandType, `tool${string}`>,
-      "tool.link" | "tools.check" | "tools.discover" | "tools.store_secrets" | "tools.probe"
-    >
+    Equal<Extract<AppCommandType, `tool${string}`>, "tool.link" | "tools.check" | "tools.discover">
   >,
-  // `method` (#191, v19) : facultatif, choisit seulement entre OAuth et clé, jamais un secret.
-  Expect<Equal<keyof ToolLink, "type" | "tool" | "method">>,
+  // Plus de `method` (#290) : le bridge ne fait plus d'OAuth.
+  Expect<Equal<keyof ToolLink, "type" | "tool">>,
   Expect<Equal<ToolLink["tool"], SessionToolRef>>,
   Expect<Equal<keyof ToolsCheck, "type" | "tools">>,
   Expect<Equal<ToolsCheck["tools"], SessionToolRef[]>>,
   Expect<
     Equal<
       Extract<BridgeEventType, `tool${string}`>,
-      "tool.status" | "tools.checked" | "tools.discovered" | "tools.secrets_stored" | "tools.probed"
+      "tool.status" | "tools.checked" | "tools.discovered"
     >
   >,
   Expect<Equal<Omit<ToolStatus, "type">, ToolLinkReport>>,
@@ -135,42 +125,10 @@ export type SessionToolsContractTypeTests = [
 ];
 
 // Formes valides.
-export const stdioConnector: SessionToolRef = {
-  kind: "connector",
-  id: "github",
-  name: "GitHub",
-  transport: "stdio",
-  command: "npx -y @modelcontextprotocol/server-github@2025.4.8",
-};
-export const httpConnector: SessionToolRef = {
-  kind: "connector",
-  id: "notion",
-  name: "Notion",
-  transport: "http",
-  url: "https://mcp.notion.com/mcp",
-};
 export const plugin: SessionToolRef = { kind: "plugin", id: "revue", name: "Revue", path: "revue" };
 export const browser: SessionToolRef = { kind: "browser", id: "browser", name: "Navigateur" };
 
-// Formes interdites : champ d'un autre transport, ou champ secret.
-export const stdioWithUrl: SessionToolRef = {
-  kind: "connector",
-  id: "x",
-  name: "X",
-  transport: "stdio",
-  command: "x",
-  // @ts-expect-error une commande locale n'a pas d'URL
-  url: "https://x.example",
-};
-export const httpWithCommand: SessionToolRef = {
-  kind: "connector",
-  id: "x",
-  name: "X",
-  transport: "http",
-  url: "https://x.example",
-  // @ts-expect-error un serveur distant n'a pas de commande
-  command: "x",
-};
+// Formes interdites.
 export const pluginWithTransport: SessionToolRef = {
   kind: "plugin",
   id: "x",
@@ -181,21 +139,11 @@ export const pluginWithTransport: SessionToolRef = {
 };
 // @ts-expect-error l'identifiant du navigateur est toujours `browser`
 export const browserWithOtherId: SessionToolRef = { kind: "browser", id: "chrome", name: "Chrome" };
-export const connectorWithHeaders: SessionToolRef = {
+export const connector: SessionToolRef = {
+  // @ts-expect-error plus de connecteur dans les outils de session (#290) : Claude Code les fournit
   kind: "connector",
-  id: "x",
-  name: "X",
-  transport: "sse",
-  url: "https://x.example/sse",
-  // @ts-expect-error aucun secret sur le fil : pas d'en-têtes
-  headers: { Authorization: "Bearer x" },
-};
-export const stdioWithEnv: SessionToolRef = {
-  kind: "connector",
-  id: "x",
-  name: "X",
-  transport: "stdio",
-  command: "x",
-  // @ts-expect-error aucun secret sur le fil : pas de variables d'environnement
-  env: { TOKEN: "x" },
+  id: "notion",
+  name: "Notion",
+  transport: "http",
+  url: "https://mcp.notion.com/mcp",
 };

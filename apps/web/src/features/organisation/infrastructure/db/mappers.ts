@@ -2,11 +2,8 @@ import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import {
   DELIVERABLE_KINDS,
   DELIVERABLE_ORIGINS,
-  isConnectorLevel,
   isSkillLevel,
   isSkillName,
-  type ConnectorLevel,
-  type ConnectorLevels,
   type SkillLevel,
   type SkillLevels,
 } from "@open-space/shared/domain";
@@ -27,7 +24,7 @@ import {
   type RoutineStatus,
 } from "../../domain/routine";
 import type { Task } from "../../domain/task";
-import { TOOL_KINDS, TOOL_TRANSPORTS, type ToolRef } from "../../domain/tool";
+import { TOOL_KINDS, type ToolRef } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type {
   activityEntries,
@@ -61,6 +58,9 @@ function toAmbiance(raw: string): Ambiance {
   if (!isAmbiance(raw)) throw new Error(`Ambiance inconnue en base : « ${raw} ».`);
   return raw;
 }
+
+/** Type d'outil de l'ancien modèle (#290) : ses lignes restent en base, ignorées. */
+const LEGACY_CONNECTOR_KIND = "connector";
 
 /** Type lu en base : la contrainte CHECK le garantit ; une autre valeur est un défaut de données. */
 function toKind<T extends string>(raw: string, allowed: readonly T[], what: string): T {
@@ -121,19 +121,6 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
 });
 
 /**
- * Niveaux par connecteur lus en base (#207) : NULL ou forme inattendue = absents ; une valeur
- * inconnue est ignorée (le défaut s'applique) plutôt que de faire échouer la lecture de l'agent.
- */
-function connectorLevelsOf(raw: unknown): { connectorLevels?: ConnectorLevels } {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const levels: Record<string, ConnectorLevel> = {};
-  for (const [id, level] of Object.entries(raw)) {
-    if (isConnectorLevel(level)) levels[id] = level;
-  }
-  return Object.keys(levels).length > 0 ? { connectorLevels: levels } : {};
-}
-
-/**
  * Niveaux par skill lus en base (#209) : NULL ou forme inattendue = absents ; un nom invalide ou une
  * valeur inconnue est ignoré (le défaut s'applique) plutôt que de faire échouer la lecture.
  */
@@ -155,35 +142,30 @@ export const toAgent = (row: Row<typeof agents>): Agent => ({
   allowedTools: row.allowedTools,
   // NULL en base : agent d'avant #69, la clé reste absente (ancien comportement).
   ...(row.requestableTools !== null && { requestableTools: row.requestableTools }),
-  ...connectorLevelsOf(row.connectorLevels),
   ...skillLevelsOf(row.skillLevels),
   toolApproval: row.toolApproval as Agent["toolApproval"],
   model: row.model,
   officeId: row.officeId,
+  profileId: row.profileId,
   appearance: row.appearance,
   toolAccess: toToolAccess(row.toolAccess),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
 
-const connectorLevelsToRecord = (levels: ConnectorLevels): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(levels).filter(
-      (entry): entry is [string, ConnectorLevel] => entry[1] !== undefined,
-    ),
-  );
-
 const skillLevelsToRecord = (levels: SkillLevels): Record<string, string> =>
   Object.fromEntries(
     Object.entries(levels).filter((entry): entry is [string, SkillLevel] => entry[1] !== undefined),
   );
 
-export const fromAgent = (agent: Agent): Row<typeof agents> => ({
+/**
+ * Ligne d'écriture d'un agent. La colonne `connector_levels` (ancien modèle, #290) n'est JAMAIS écrite :
+ * absente de la ligne, elle reste intacte en base (pas de migration).
+ */
+export const fromAgent = (agent: Agent): Omit<Row<typeof agents>, "connectorLevels"> => ({
   ...agent,
   allowedTools: [...agent.allowedTools],
   requestableTools: agent.requestableTools === undefined ? null : [...agent.requestableTools],
-  connectorLevels:
-    agent.connectorLevels === undefined ? null : connectorLevelsToRecord(agent.connectorLevels),
   skillLevels: agent.skillLevels === undefined ? null : skillLevelsToRecord(agent.skillLevels),
   toolAccess: fromToolAccess(agent.toolAccess),
   createdAt: date(agent.createdAt),
@@ -445,26 +427,28 @@ export const fromCompany = (company: Company): Row<typeof companies> => ({
   updatedAt: date(company.updatedAt),
 });
 
-/** Ligne d'outil sans `company_id` : colonnes vides = champ absent (jamais `null` dans l'entité). */
-export const toTool = (row: Row<typeof companyTools>): ToolRef => ({
-  id: row.id,
-  kind: toKind(row.kind, TOOL_KINDS, "outil"),
-  name: row.name,
-  ...(row.transport !== null && {
-    transport: toKind(row.transport, TOOL_TRANSPORTS, "transport d'outil"),
-  }),
-  ...(row.url !== null && { url: row.url }),
-  ...(row.command !== null && { command: row.command }),
-  ...(row.path !== null && { path: row.path }),
-});
+/**
+ * Ligne d'outil sans `company_id` : colonnes vides = champ absent (jamais `null` dans l'entité). Une ligne
+ * `connector` laissée par l'ancien modèle (#290, sans migration) est IGNORÉE : `null`, jamais une erreur.
+ */
+export const toTool = (row: Row<typeof companyTools>): ToolRef | null => {
+  if (row.kind === LEGACY_CONNECTOR_KIND) return null;
+  return {
+    id: row.id,
+    kind: toKind(row.kind, TOOL_KINDS, "outil"),
+    name: row.name,
+    ...(row.path !== null && { path: row.path }),
+  };
+};
 
+/** Colonnes de connecteur (transport, adresse, commande) : plus écrites, laissées à `null`. */
 export const fromTool = (tool: ToolRef): Row<typeof companyTools> => ({
   id: tool.id,
   kind: tool.kind,
   name: tool.name,
-  transport: tool.transport ?? null,
-  url: tool.url ?? null,
-  command: tool.command ?? null,
+  transport: null,
+  url: null,
+  command: null,
   path: tool.path ?? null,
 });
 

@@ -58,7 +58,7 @@ export function skillNameOfToolInput(input: unknown): string | undefined {
 
 /**
  * Niveau d'une skill pour un agent (#209) : réglé sur la fiche de l'agent, une ligne par skill
- * réglée. Même vocabulaire que les connecteurs (`ConnectorLevel`) :
+ * réglée. Même vocabulaire que les capacités de la fiche (« Jamais », « Demander », « Automatique ») :
  *  - `never` : chaque appel de `Skill` pour cette skill est refusé sans demande
  *    (`SKILL_NEVER_MESSAGE` renvoyé à l'agent) ;
  *  - `ask` : chaque appel est soumis à l'utilisateur (défaut, sans réglage) ;

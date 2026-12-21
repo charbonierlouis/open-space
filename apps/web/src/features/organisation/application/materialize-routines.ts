@@ -2,9 +2,11 @@ import type { Id } from "@open-space/shared/domain";
 import {
   isRoutineRunFinished,
   planMaterialization,
+  type PreviousRunState,
   type Routine,
   type RoutineSkip,
 } from "../domain/routine";
+import type { Task } from "../domain/task";
 import type { IdGenerator, OrganisationTransaction } from "./ports";
 import { startRoutineRun } from "./routine-run";
 
@@ -47,7 +49,7 @@ export async function materializeDueRoutines(
     const routine = await tx.routines.getForUpdate(candidate.id);
     if (!routine) continue;
     const recent = await tx.tasks.listByRoutine(routine.id, RECENT_RUNS);
-    const plan = planMaterialization(routine, now, recent.every(isRoutineRunFinished));
+    const plan = planMaterialization(routine, now, await previousRunState(tx, recent));
     if (plan.routine === routine) continue;
     let skip = plan.skip;
     if (plan.run) {
@@ -68,6 +70,20 @@ export async function materializeDueRoutines(
     await tx.routines.save({ ...plan.routine, updatedAt: now } satisfies Routine);
   }
   return { created, skipped, duplicates };
+}
+
+/**
+ * État de l'exécution précédente : on regarde la plus récente non finie et son workflow actif, s'il
+ * y en a un. Lu sous le verrou de la routine, comme les tâches.
+ */
+async function previousRunState(
+  tx: OrganisationTransaction,
+  recent: readonly Task[],
+): Promise<PreviousRunState> {
+  const unfinished = recent.find((task) => !isRoutineRunFinished(task));
+  if (!unfinished) return "finished";
+  const run = await tx.workflowRuns.getActiveByTask(unfinished.id);
+  return run?.status === "paused" ? "paused" : "running";
 }
 
 /**

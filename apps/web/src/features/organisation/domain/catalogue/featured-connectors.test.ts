@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createTool } from "../tool";
-import { toolFixture } from "../../../../testing/organisation-fixtures";
+import { createClaudeConnectorDraft } from "../claude-connector-draft";
 import {
   FEATURED_CONNECTORS,
   featuredConnectorDraft,
-  featuredConnectorId,
-  isFeaturedTool,
+  featuredConnectorName,
 } from "./featured-connectors";
+
+// Connecteurs courants (#193) : depuis #290, ils ne s'ajoutent plus en un clic mais PRÉREMPLISSENT le
+// formulaire « Ajouter un connecteur » (l'ajout passe par Claude Code, après accord sur l'ordinateur).
 
 describe("FEATURED_CONNECTORS : connecteurs proposés", () => {
   it("propose Slack, Jira, GitHub et GitLab, dans cet ordre", () => {
@@ -24,23 +25,31 @@ describe("FEATURED_CONNECTORS : connecteurs proposés", () => {
     }
   });
 
-  it("chaque entrée est acceptée par createTool (https, aucun secret)", () => {
+  it("chaque entrée donne un brouillon accepté par le domaine (nom du serveur, https, aucun secret)", () => {
     for (const connector of FEATURED_CONNECTORS) {
-      const created = createTool(featuredConnectorDraft(connector));
+      const created = createClaudeConnectorDraft(featuredConnectorDraft(connector));
       expect(created.ok, connector.name).toBe(true);
-      expect(created.ok && created.value).toMatchObject({
-        id: featuredConnectorId(connector),
-        kind: "connector",
-        name: connector.name,
+      expect(created.ok && created.value).toEqual({
+        name: featuredConnectorName(connector),
         transport: "http",
         url: connector.url,
       });
     }
   });
 
-  it("les identifiants sont uniques", () => {
-    const ids = FEATURED_CONNECTORS.map(featuredConnectorId);
-    expect(new Set(ids).size).toBe(ids.length);
+  it("le nom du serveur est le slug du nom affiché", () => {
+    expect(featuredConnectorName({ name: "GitHub" })).toBe("github");
+    expect(FEATURED_CONNECTORS.map(featuredConnectorName)).toEqual([
+      "slack",
+      "jira",
+      "github",
+      "gitlab",
+    ]);
+  });
+
+  it("les noms de serveur sont uniques", () => {
+    const names = FEATURED_CONNECTORS.map(featuredConnectorName);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("chaque entrée a une phrase de description", () => {
@@ -51,25 +60,10 @@ describe("FEATURED_CONNECTORS : connecteurs proposés", () => {
 });
 
 describe("featuredConnectorDraft : une entrée sans adresse valide est refusée", () => {
-  it("une adresse vide ou en http n'est pas acceptée par createTool", () => {
+  it("une adresse vide ou en http n'est pas acceptée par le domaine", () => {
     for (const url of ["", "http://exemple.test/mcp", "pas une adresse"]) {
-      const created = createTool(featuredConnectorDraft({ name: "Test", url }));
+      const created = createClaudeConnectorDraft(featuredConnectorDraft({ name: "Test", url }));
       expect(created.ok, url).toBe(false);
     }
-  });
-});
-
-describe("isFeaturedTool : le même connecteur, pas seulement le même nom", () => {
-  const slack = FEATURED_CONNECTORS[0]!;
-  const same = toolFixture({ id: "slack", name: "Slack", transport: "http", url: slack.url });
-
-  it("un connecteur distant à la même adresse est le connecteur proposé", () => {
-    expect(isFeaturedTool(same, slack)).toBe(true);
-  });
-
-  it("même identifiant mais autre adresse, autre transport ou autre type : non", () => {
-    expect(isFeaturedTool({ ...same, url: "https://autre.example.com/mcp" }, slack)).toBe(false);
-    expect(isFeaturedTool({ ...same, transport: "sse" }, slack)).toBe(false);
-    expect(isFeaturedTool({ ...same, kind: "plugin", path: "plugins/slack" }, slack)).toBe(false);
   });
 });

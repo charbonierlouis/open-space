@@ -237,24 +237,56 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     });
   });
 
-  it("transmet à la page l'indication « clé déjà rangée » (#148)", () => {
+  it("ne transmet plus d'indication « clé déjà rangée » à la page (#290)", () => {
     const { open, ipc } = setup();
-    const { sender } = open({ ...keyPrompt, storedCredential: true });
-    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toMatchObject({ storedCredential: true });
+    const { sender } = open({ ...keyPrompt, storedCredential: true } as ConsentPrompt);
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).not.toHaveProperty("storedCredential");
   });
 
-  it("clé rangée : « - » dans le champ de clé = suppression de la clé rangée (#148)", async () => {
+  it("demande d'import depuis Claude Desktop (#358) : texte, noms de variables et question affichés, rien n'est saisi", async () => {
+    const importPrompt: ConsentPrompt = {
+      title: "Demande d'import du connecteur « youtube » de Claude Desktop vers Claude Code",
+      lines: [
+        "  Origine : http://localhost:3000",
+        "  Source : configuration de Claude Desktop",
+        "  Variables d'environnement (noms) : YOUTUBE_API_KEY",
+      ],
+      warnings: ["Les valeurs des variables seront copiées dans la configuration de Claude Code."],
+      collects: "none",
+      question: "Importer ce connecteur dans Claude Code ? (oui/non, non par défaut) : ",
+    };
     const { open, ipc } = setup();
-    const { sender, result } = open({ ...keyPrompt, storedCredential: true });
-    expect(submit(ipc, sender, { header: "", key: " - " })).toEqual({ ok: true });
-    expect(await result).toEqual({ approved: true, clearCredential: true });
+    const { sender, result } = open(importPrompt);
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toEqual({
+      title: importPrompt.title,
+      lines: importPrompt.lines,
+      warnings: importPrompt.warnings,
+      collects: "none",
+      question: importPrompt.question,
+      maxVariables: 10,
+    });
+    // Test de caractérisation : la page ne reçoit que le texte de la demande (noms de variables,
+    // jamais leurs valeurs) et rien d'autre.
+    const loaded = JSON.stringify(ipc.invoke(CONSENT_CHANNELS.load, sender));
+    expect(loaded).toContain("YOUTUBE_API_KEY");
+    expect(loaded).not.toContain("SUPER-SECRET-VALUE");
+    expect(Object.keys(ipc.invoke(CONSENT_CHANNELS.load, sender) as object).sort()).toEqual([
+      "collects",
+      "lines",
+      "maxVariables",
+      "question",
+      "title",
+      "warnings",
+    ]);
+    expect(submit(ipc, sender, {})).toEqual({ ok: true });
+    expect(await result).toEqual({ approved: true });
   });
 
-  it("variables rangées : « - » comme seul nom = suppression de la clé rangée (#148)", async () => {
+  it("« - » est une clé ordinaire, jamais un geste de suppression (#290)", async () => {
     const { open, ipc } = setup();
-    const { sender, result } = open({ ...envPrompt, storedCredential: true });
-    expect(submit(ipc, sender, { variables: [["-", ""]] })).toEqual({ ok: true });
-    expect(await result).toEqual({ approved: true, clearCredential: true });
+    const { sender, result } = open({ ...keyPrompt, storedCredential: true } as ConsentPrompt);
+    submit(ipc, sender, { header: "", key: "-" });
+    expect(await result).not.toHaveProperty("clearCredential");
   });
 
   it("sans clé rangée : « - » est une clé ordinaire", async () => {
