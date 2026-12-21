@@ -133,3 +133,56 @@ describe("FileClaudeConfigReader — lecture seule", () => {
     expect(snapshot(home)).toEqual(before);
   });
 });
+
+describe("FileClaudeConfigReader — Claude Desktop", () => {
+  const DESKTOP = () => path.join(home, "Desktop", "claude_desktop_config.json");
+  const desktopReader = () =>
+    new FileClaudeConfigReader({
+      fs: new NodeWorkspaceFileSystem(),
+      locations: { installedPlugins: PLUGINS(), desktopConfig: DESKTOP() },
+      logger,
+    });
+  const write = (text: string) => {
+    mkdirSync(path.dirname(DESKTOP()), { recursive: true });
+    writeFileSync(DESKTOP(), text);
+  };
+  const config = JSON.stringify({ mcpServers: { yt: { command: "/bin/yt" } } });
+
+  it("fichier valide : `ok` avec les déclarations", async () => {
+    write(config);
+    const r = await desktopReader().readDesktopConfig(LIMITS);
+    expect(r.state === "ok" && r.value.declarations.map((d) => d.name)).toEqual(["yt"]);
+  });
+
+  it("BOM UTF-8 toléré", async () => {
+    write(`\uFEFF${config}`);
+    expect((await desktopReader().readDesktopConfig(LIMITS)).state).toBe("ok");
+  });
+
+  it("absent, dossier, trop gros, invalide : leur état, sans extrait journalisé", async () => {
+    expect(await desktopReader().readDesktopConfig(LIMITS)).toEqual({ state: "absent" });
+    mkdirSync(DESKTOP(), { recursive: true });
+    expect(await desktopReader().readDesktopConfig(LIMITS)).toEqual({ state: "unreadable" });
+    rmSync(DESKTOP(), { recursive: true });
+    write(config);
+    expect(await desktopReader().readDesktopConfig({ maxBytes: 5 })).toEqual({
+      state: "too_large",
+    });
+    write("{ FAUX");
+    expect(await desktopReader().readDesktopConfig(LIMITS)).toEqual({ state: "invalid" });
+    write("[]");
+    expect(await desktopReader().readDesktopConfig(LIMITS)).toEqual({ state: "invalid" });
+    const logged = JSON.stringify([logger.infos, logger.errors, logger.causes]);
+    expect(logged).not.toContain("FAUX");
+    expect(logged).not.toMatch(/Unexpected|Expected|at position|is not valid/);
+  });
+
+  it("plateforme sans Claude Desktop : `unsupported`, aucun fichier lu", async () => {
+    const r = new FileClaudeConfigReader({
+      fs: new NodeWorkspaceFileSystem(),
+      locations: { installedPlugins: PLUGINS(), desktopConfig: undefined },
+      logger,
+    });
+    expect(await r.readDesktopConfig(LIMITS)).toEqual({ state: "unsupported" });
+  });
+});
