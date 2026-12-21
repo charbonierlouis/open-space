@@ -1,4 +1,4 @@
-import { MAX_DISCOVERED_TOOLS } from "@open-space/shared/domain";
+import { MAX_CLAUDE_DESKTOP_CONNECTORS } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { parseDesktopConfig } from "./parse-desktop-config";
 
@@ -68,12 +68,15 @@ describe("parseDesktopConfig", () => {
     },
   );
 
-  it("au plus MAX_DISCOVERED_TOOLS entrées, au-delà `truncated`", () => {
+  it("au plus MAX_CLAUDE_DESKTOP_CONNECTORS entrées (#358), au-delà `truncated`", () => {
     const mcpServers = Object.fromEntries(
-      Array.from({ length: MAX_DISCOVERED_TOOLS + 5 }, (_, i) => [`s${i}`, { command: "x" }]),
+      Array.from({ length: MAX_CLAUDE_DESKTOP_CONNECTORS + 5 }, (_, i) => [
+        `s${i}`,
+        { command: "x" },
+      ]),
     );
     const result = parseDesktopConfig({ mcpServers });
-    expect(result.ok && result.declarations).toHaveLength(MAX_DISCOVERED_TOOLS);
+    expect(result.ok && result.declarations).toHaveLength(MAX_CLAUDE_DESKTOP_CONNECTORS);
     expect(result.ok && result.truncated).toBe(true);
   });
 });

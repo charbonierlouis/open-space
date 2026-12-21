@@ -35,7 +35,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     expect(t.consent.asked[0]?.collects).toBe("none");
     t.consent.answer({ approved: true });
     expect(await pending).toEqual({
-      type: "desktop_connector.imported",
+      type: "connector.imported",
       requestId: "r1",
       name: "youtube",
     });
@@ -88,7 +88,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
   it("identifiant inconnu : unknown_entry, aucune invite", async () => {
     const t = await ready();
     expect(await t.run("inconnu")).toMatchObject({
-      type: "desktop_connector.import_failed",
+      type: "connector.import_failed",
       reason: "unknown_entry",
     });
     expect(t.consent.asked).toHaveLength(0);

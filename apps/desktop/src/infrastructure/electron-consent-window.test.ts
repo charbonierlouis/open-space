@@ -243,6 +243,45 @@ describe("ElectronConsentWindow : fenêtre dédiée et durcie", () => {
     expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).not.toHaveProperty("storedCredential");
   });
 
+  it("demande d'import depuis Claude Desktop (#358) : texte, noms de variables et question affichés, rien n'est saisi", async () => {
+    const importPrompt: ConsentPrompt = {
+      title: "Demande d'import du connecteur « youtube » de Claude Desktop vers Claude Code",
+      lines: [
+        "  Origine : http://localhost:3000",
+        "  Source : configuration de Claude Desktop",
+        "  Variables d'environnement (noms) : YOUTUBE_API_KEY",
+      ],
+      warnings: ["Les valeurs des variables seront copiées dans la configuration de Claude Code."],
+      collects: "none",
+      question: "Importer ce connecteur dans Claude Code ? (oui/non, non par défaut) : ",
+    };
+    const { open, ipc } = setup();
+    const { sender, result } = open(importPrompt);
+    expect(ipc.invoke(CONSENT_CHANNELS.load, sender)).toEqual({
+      title: importPrompt.title,
+      lines: importPrompt.lines,
+      warnings: importPrompt.warnings,
+      collects: "none",
+      question: importPrompt.question,
+      maxVariables: 10,
+    });
+    // Test de caractérisation : la page ne reçoit que le texte de la demande (noms de variables,
+    // jamais leurs valeurs) et rien d'autre.
+    const loaded = JSON.stringify(ipc.invoke(CONSENT_CHANNELS.load, sender));
+    expect(loaded).toContain("YOUTUBE_API_KEY");
+    expect(loaded).not.toContain("SUPER-SECRET-VALUE");
+    expect(Object.keys(ipc.invoke(CONSENT_CHANNELS.load, sender) as object).sort()).toEqual([
+      "collects",
+      "lines",
+      "maxVariables",
+      "question",
+      "title",
+      "warnings",
+    ]);
+    expect(submit(ipc, sender, {})).toEqual({ ok: true });
+    expect(await result).toEqual({ approved: true });
+  });
+
   it("« - » est une clé ordinaire, jamais un geste de suppression (#290)", async () => {
     const { open, ipc } = setup();
     const { sender, result } = open({ ...keyPrompt, storedCredential: true } as ConsentPrompt);

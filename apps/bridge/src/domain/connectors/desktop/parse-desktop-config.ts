@@ -1,4 +1,4 @@
-import { MAX_DISCOVERED_TOOLS } from "@open-space/shared/domain";
+import { MAX_CLAUDE_DESKTOP_CONNECTORS } from "@open-space/shared/domain";
 
 /** Transport d'un serveur MCP de Claude Desktop ; tout autre est `unsupported`. */
 export type DesktopTransport = "stdio" | "http" | "sse" | "unsupported";
@@ -20,7 +20,7 @@ export interface DesktopDeclaration {
 
 export interface DesktopConfig {
   declarations: DesktopDeclaration[];
-  /** Vrai si le fichier déclare plus de `MAX_DISCOVERED_TOOLS` serveurs (les suivants sont ignorés). */
+  /** Vrai si le fichier déclare plus de `MAX_CLAUDE_DESKTOP_CONNECTORS` serveurs (les suivants sont ignorés). */
   truncated: boolean;
 }
 
@@ -50,7 +50,7 @@ function transportOf(entry: Record<string, unknown>): DesktopTransport {
 /**
  * Lit le contenu JSON de `claude_desktop_config.json` : `mcpServers` absent donne une liste vide,
  * une forme inattendue donne `invalid`. Une entrée illisible ou d'un autre transport devient une
- * déclaration `unsupported` (elle reste listée, refusée). Au plus `MAX_DISCOVERED_TOOLS` entrées.
+ * déclaration `unsupported` (elle reste listée, refusée). Au plus `MAX_CLAUDE_DESKTOP_CONNECTORS` entrées.
  */
 export function parseDesktopConfig(json: unknown): ParsedDesktopConfig {
   if (!isRecord(json)) return { ok: false, reason: "invalid" };
@@ -59,7 +59,7 @@ export function parseDesktopConfig(json: unknown): ParsedDesktopConfig {
   if (!isRecord(servers)) return { ok: false, reason: "invalid" };
   const entries = Object.entries(servers);
   const declarations = entries
-    .slice(0, MAX_DISCOVERED_TOOLS)
+    .slice(0, MAX_CLAUDE_DESKTOP_CONNECTORS)
     .map(([name, raw]): DesktopDeclaration => {
       const entry = isRecord(raw) ? raw : {};
       return {
@@ -72,5 +72,5 @@ export function parseDesktopConfig(json: unknown): ParsedDesktopConfig {
         headers: stringRecord(entry.headers),
       };
     });
-  return { ok: true, declarations, truncated: entries.length > MAX_DISCOVERED_TOOLS };
+  return { ok: true, declarations, truncated: entries.length > MAX_CLAUDE_DESKTOP_CONNECTORS };
 }

@@ -1,5 +1,6 @@
 import {
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
@@ -18,4 +19,13 @@ export function supportsClaudeConnectors(negotiatedProtocolVersion: number): boo
  */
 export function supportsConnectorTrust(negotiatedProtocolVersion: number): boolean {
   return negotiatedProtocolVersion >= CONNECTOR_TRUST_PROTOCOL_VERSION;
+}
+
+/**
+ * `connectors.discover_claude_desktop` et `connector.import` (#358) n'existent que dans une session
+ * négociée à partir de la v29 : en dessous, le pair ne les connaît pas (même réponse qu'à une commande
+ * inconnue, rien n'est lu ni écrit).
+ */
+export function supportsClaudeDesktopImport(negotiatedProtocolVersion: number): boolean {
+  return negotiatedProtocolVersion >= CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION;
 }

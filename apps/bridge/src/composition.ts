@@ -57,6 +57,8 @@ import { ClaudeCodeMcpCli } from "./infrastructure/system/claude-mcp-cli";
 import type { UserMcpState } from "./infrastructure/claude-sdk/user-mcp-options";
 import { UserMcpPolicy } from "./infrastructure/claude-sdk/user-mcp-policy";
 import { TerminalClaudeConnectorLogin } from "./infrastructure/system/terminal-claude-connector-login";
+import { DiscoverDesktopConnectors } from "./application/discover-desktop-connectors";
+import { ImportDesktopConnector } from "./application/import-desktop-connector";
 import { createDiscoveryCore } from "./application/discovery-core";
 import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
 import { locateClaudeConfig } from "./infrastructure/claude-config/claude-config-locations";
@@ -450,6 +452,24 @@ export async function composeBridge(
     logger,
     pluginsRoot: config.pluginsRoot,
   });
+  // Import des connecteurs de Claude Desktop (#358) : lecture seule du fichier de Claude Desktop, accord
+  // LOCAL dans la MÊME file que l'ajout, le retrait, la liaison et la confiance (une invite à la fois).
+  const discoverClaudeDesktop = new DiscoverDesktopConnectors({
+    reader: claudeConfigReader,
+    list: listConnectors,
+    hasher: toolAdapters.hasher,
+    ids: new CryptoDiscoveryEntryIds(),
+    logger,
+  });
+  const importDesktopConnector = new ImportDesktopConnector({
+    discover: discoverClaudeDesktop,
+    list: listConnectors,
+    cli: connectorAdapters.cli,
+    consent: toolAdapters.consent,
+    resolver: toolAdapters.resolver,
+    logger,
+    ...(process.env.ComSpec === undefined ? {} : { comSpec: process.env.ComSpec }),
+  });
   const core = createSessionCore({
     authHealth: authStatus,
     tools,
@@ -513,6 +533,43 @@ export async function composeBridge(
     revealer: options.revealer ?? new SystemFileRevealer(),
     logger,
   });
+  const dispatcher = new CommandDispatcher({
+    ...core,
+    linkTool: tools.linkTool,
+    checkTools: tools.checkTools,
+    checkModels: new CheckModels(
+      options.modelCatalog ?? new ClaudeModelCatalog(undefined, undefined, claude),
+      clock,
+      logger,
+    ),
+    checkClaudeSignIn,
+    startClaudeLogin,
+    // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
+    stopBrowser: core.stopBrowser,
+    watchBrowser: core.watchBrowser,
+    unwatchBrowser: core.unwatchBrowser,
+    takeOverBrowser: core.takeOverBrowser,
+    resumeBrowser: core.resumeBrowser,
+    listProjects,
+    discoverTools: discovery.discover,
+    listConnectors,
+    addConnector,
+    loginConnector,
+    removeConnector,
+    trustConnector,
+    discoverClaudeDesktop,
+    importDesktopConnector,
+    readDeliverable,
+    revealDeliverable,
+    decideCeo,
+    chatWithCeo,
+    updateBridge: new UpdateBridge({
+      updater: options.updater,
+      launchMode,
+      runningAgents: () => core.activeCount,
+      logger,
+    }),
+  });
   live.server = await createBridgeServer(config, {
     authenticate: new AuthenticateConnection(
       pairingSecrets,
@@ -522,41 +579,7 @@ export async function composeBridge(
       core.usage,
       core.agentActions,
     ),
-    dispatcher: new CommandDispatcher({
-      ...core,
-      linkTool: tools.linkTool,
-      checkTools: tools.checkTools,
-      checkModels: new CheckModels(
-        options.modelCatalog ?? new ClaudeModelCatalog(undefined, undefined, claude),
-        clock,
-        logger,
-      ),
-      checkClaudeSignIn,
-      startClaudeLogin,
-      // Navigateur piloté (#120) : l'arrêt, les spectateurs et leur registre par connexion.
-      stopBrowser: core.stopBrowser,
-      watchBrowser: core.watchBrowser,
-      unwatchBrowser: core.unwatchBrowser,
-      takeOverBrowser: core.takeOverBrowser,
-      resumeBrowser: core.resumeBrowser,
-      listProjects,
-      discoverTools: discovery.discover,
-      listConnectors,
-      addConnector,
-      loginConnector,
-      removeConnector,
-      trustConnector,
-      readDeliverable,
-      revealDeliverable,
-      decideCeo,
-      chatWithCeo,
-      updateBridge: new UpdateBridge({
-        updater: options.updater,
-        launchMode,
-        runningAgents: () => core.activeCount,
-        logger,
-      }),
-    }),
+    dispatcher,
     launchMode,
     pairingSecrets,
     logger,
@@ -575,6 +598,8 @@ export async function composeBridge(
       chatWithCeo.release(connectionId);
       // Action d'organisation en attente : cette connexion n'est plus attendue (#212).
       core.agentActions.connectionClosed(connectionId);
+      // Découverte Claude Desktop en cours de cette connexion (#358).
+      dispatcher.release(connectionId);
     },
     shutdown: () => {
       rotation.stop();
@@ -587,6 +612,7 @@ export async function composeBridge(
       addConnector.abort();
       removeConnector.abort();
       trustConnector.abort();
+      importDesktopConnector.abort();
       return core.shutdown.execute();
     },
   });

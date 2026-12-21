@@ -210,8 +210,16 @@
  *    `autoAllowed` de `ClaudeConnector` dans `connectors.listed`. Ajout pur, négocié
  *    (`CONNECTOR_TRUST_PROTOCOL_VERSION`) : un site v27 ne reçoit pas `autoAllowed` et ne peut pas
  *    envoyer la commande ; `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v29 (#358, #355 étape 3) : import des connecteurs de Claude Desktop vers Claude Code. Commandes
+ *    `connectors.discover_claude_desktop` (sans champ) et `connector.import` `{ requestId, entryId }`,
+ *    événements `connectors.claude_desktop_discovered` (`ClaudeDesktopConnectorEntry`, état de la
+ *    source), `connector.imported` et `connector.import_failed` (`ClaudeDesktopImportFailureReason`),
+ *    tous trois à l'émetteur seul ; `connectors.listed` reste diffusé après un import réussi. Aucun
+ *    secret, chemin, argument, nom de variable ni empreinte ne transite ; seul `entryId`, identifiant
+ *    opaque, désigne une entrée. Ajout pur, négocié (`CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION`) : un
+ *    site v28 ne peut pas envoyer les commandes (`error`) ; `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -351,6 +359,13 @@ export const CLAUDE_CONNECTORS_PROTOCOL_VERSION = 27;
  * version négociée l'atteint (sinon `error` / champ retiré).
  */
 export const CONNECTOR_TRUST_PROTOCOL_VERSION = 28;
+
+/**
+ * Version du protocole qui introduit l'import des connecteurs de Claude Desktop (#358) :
+ * `connectors.discover_claude_desktop` et `connector.import` ne sont acceptées que si la version
+ * négociée l'atteint (sinon `error`, rien n'est lu ni écrit).
+ */
+export const CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

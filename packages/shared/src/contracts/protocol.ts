@@ -76,6 +76,9 @@ import type {
   ClaudeConnectorLoginFailureReason,
   ClaudeConnectorRemoveFailureReason,
   ClaudeConnectorTrustFailureReason,
+  ClaudeDesktopConnectorEntry,
+  ClaudeDesktopImportFailureReason,
+  ClaudeDesktopSourceState,
   DeliverableOrigin,
   DeliverableReadMode,
   DiscoveryRefusal,
@@ -119,6 +122,7 @@ export {
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
 } from "../domain/connection";
@@ -1146,6 +1150,37 @@ export type BridgeEvent =
    */
   | { type: "connector.trust_failed"; name: string; reason: ClaudeConnectorTrustFailureReason }
   /**
+   * Réponse à `connectors.discover_claude_desktop` (#358, v29), à l'émetteur seul, jamais diffusée ni
+   * relayée au serveur. Ne rejette jamais : une lecture impossible donne son état.
+   *  - `ok` : au plus `MAX_CLAUDE_DESKTOP_CONNECTORS` entrées (`ClaudeDesktopConnectorEntry`, sans
+   *    secret, identifiants opaques uniques) ; `truncated: true` si le fichier en déclare davantage ;
+   *  - sinon l'état de la source (`absent`, `unreadable`, `invalid`, `too_large`,
+   *    `unsupported_platform`), sans entrée.
+   * Valeurs NON fiables côté site : état hors liste ⇒ événement ignoré ; entrée incohérente ou hors
+   * bornes ⇒ ignorée ; textes affichés en texte brut.
+   */
+  | {
+      type: "connectors.claude_desktop_discovered";
+      state: "ok";
+      entries: ClaudeDesktopConnectorEntry[];
+      truncated: boolean;
+    }
+  | {
+      type: "connectors.claude_desktop_discovered";
+      state: Exclude<ClaudeDesktopSourceState, "ok">;
+    }
+  /**
+   * Réponse à `connector.import` (#358, v29), à l'émetteur seul : le connecteur `name` a été importé
+   * dans Claude Code (portée `user`). Le bridge diffuse ensuite `connectors.listed`.
+   */
+  | { type: "connector.imported"; requestId: Id; name: string }
+  /**
+   * Échec de `connector.import` (#358, v29), à l'émetteur seul : rien n'a été écrit. Raison énumérée
+   * (`ClaudeDesktopImportFailureReason`), jamais un texte. `unknown_entry` est un cas normal : le site
+   * relance la découverte.
+   */
+  | { type: "connector.import_failed"; requestId: Id; reason: ClaudeDesktopImportFailureReason }
+  /**
    * Échec de `connector.remove` (#290), à l'émetteur seul : rien n'a été modifié. Raison énumérée
    * seulement. Valeur NON fiable côté web : une raison hors union est lue `failed`.
    */
@@ -1761,6 +1796,31 @@ export type AppCommand =
    */
   | { type: "connector.trust"; name: string; trusted: boolean }
   /**
+   * Découvre les serveurs MCP déclarés par Claude Desktop (#358, v29 ; version négociée ≥
+   * `CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION`, sinon `error`), pour les importer dans Claude Code.
+   * Aucun champ (un champ inconnu ⇒ `error`) : le site ne désigne aucun fichier. Lecture seule bornée
+   * du fichier de configuration de Claude Desktop, croisée avec la dernière liste de Claude Code ;
+   * une découverte à la fois par connexion. Réponse à l'émetteur seul :
+   * `connectors.claude_desktop_discovered`.
+   */
+  | { type: "connectors.discover_claude_desktop" }
+  /**
+   * Importe une entrée découverte dans Claude Code (#358, v29 ; version négociée ≥
+   * `CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION`, sinon `error`) : `claude mcp add-json <nom> - --scope user`
+   * (configuration sur l'entrée standard). Le site ne désigne qu'un `entryId` de la dernière découverte
+   * (correspondance globale, remplacée à chaque découverte) ; pas de renommage en v29.
+   * Réponse à l'émetteur seul : `connector.imported` (puis `connectors.listed` diffusé) ou
+   * `connector.import_failed`.
+   *
+   * Contrat de sécurité (valeurs NON fiables) : `requestId` conforme à
+   * `CLAUDE_CONNECTOR_REQUEST_ID_PATTERN` et `entryId` à `CLAUDE_DESKTOP_ENTRY_ID_PATTERN`, aucun
+   * champ inconnu, sinon `error`. Le bridge relit la configuration, vérifie l'empreinte (entrée
+   * modifiée ⇒ `changed`), résout le programme, puis demande un accord LOCAL (`collects: "none"`) qui
+   * cite commande ou adresse et les NOMS des variables, jamais leurs valeurs. Demande identique
+   * pendant l'accord : résultat partagé, chaque demandeur reçoit son `requestId`.
+   */
+  | { type: "connector.import"; requestId: Id; entryId: string }
+  /**
    * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
    * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
    * le compte avec les options d'authentification des sessions, sans lancer de tâche ni consommer
@@ -1884,6 +1944,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "connector.login": true,
   "connector.remove": true,
   "connector.trust": true,
+  "connectors.discover_claude_desktop": true,
+  "connector.import": true,
   "models.check": true,
   "claude.check": true,
   "claude.login": true,
@@ -1937,6 +1999,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "connector.remove_failed": true,
   "connector.trusted": true,
   "connector.trust_failed": true,
+  "connectors.claude_desktop_discovered": true,
+  "connector.imported": true,
+  "connector.import_failed": true,
   "models.checked": true,
   "claude.checked": true,
   "claude.login_started": true,

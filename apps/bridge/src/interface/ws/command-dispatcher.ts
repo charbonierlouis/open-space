@@ -8,9 +8,12 @@ import type { AddConnector } from "../../application/add-connector";
 import type { ListConnectors } from "../../application/list-connectors";
 import type { LoginConnector } from "../../application/login-connector";
 import type { RemoveConnector } from "../../application/remove-connector";
+import type { DiscoverDesktopConnectors } from "../../application/discover-desktop-connectors";
+import type { ImportDesktopConnector } from "../../application/import-desktop-connector";
 import type { TrustConnector } from "../../application/trust-connector";
 import {
   supportsClaudeConnectors,
+  supportsClaudeDesktopImport,
   supportsConnectorTrust,
 } from "../../domain/connectors/protocol-support";
 import type { CheckClaudeSignIn, ClaudeSignInCheck } from "../../application/check-claude-sign-in";
@@ -45,6 +48,7 @@ import type { UpdateBridge } from "../../application/update-bridge";
 import type { CeoChatEvent } from "../../domain/ceo/chat/events";
 import type { BrowserAction, ParseResult, ParsedCommand } from "./command-parser";
 import { toCeoChatBridgeEvent } from "./ceo-chat-mapper";
+import { toClaudeDesktopDiscovered } from "./claude-desktop-mapper";
 import { toToolsDiscovered } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
@@ -69,6 +73,9 @@ export interface CommandDispatcherDeps {
   loginConnector: Pick<LoginConnector, "execute">;
   removeConnector: Pick<RemoveConnector, "execute">;
   trustConnector: Pick<TrustConnector, "execute">;
+  /** Import des connecteurs de Claude Desktop (#358, v29) : réponses à l'émetteur seul. */
+  discoverClaudeDesktop: Pick<DiscoverDesktopConnectors, "execute">;
+  importDesktopConnector: Pick<ImportDesktopConnector, "execute">;
   /** Modèles accessibles au compte (#125). */
   checkModels: Pick<CheckModels, "execute">;
   checkClaudeSignIn: Pick<CheckClaudeSignIn, "execute">;
@@ -110,7 +117,15 @@ export interface ConnectionContext {
  * adressées à l'émetteur seul (commande invalide, demande inconnue) passent par `reply`.
  */
 export class CommandDispatcher {
+  /** Découverte Claude Desktop en cours, par connexion (#358) : une seconde demande partage la lecture. */
+  private readonly desktopDiscoveries = new Map<string, Promise<BridgeEvent>>();
+
   constructor(private readonly deps: CommandDispatcherDeps) {}
+
+  /** La connexion est fermée : sa découverte en cours est oubliée. */
+  release(connectionId: string): void {
+    this.desktopDiscoveries.delete(connectionId);
+  }
 
   dispatch(
     parsed: ParseResult,
@@ -209,6 +224,10 @@ export class CommandDispatcher {
       case "removeConnector":
       case "trustConnector":
         this.dispatchConnectors(command, reply, context);
+        return;
+      case "discoverClaudeDesktop":
+      case "importDesktopConnector":
+        this.dispatchClaudeDesktop(command, reply, context);
         return;
       case "checkModels":
         // Asynchrone (interroge la CLI) ; ne rejette jamais : tout échec donne `unknown`. Réponse à
@@ -404,6 +423,61 @@ export class CommandDispatcher {
           );
         return;
     }
+  }
+
+  /**
+   * Import des connecteurs de Claude Desktop (#358), protocole v29. Asynchrone ; chaque réponse n'est
+   * adressée qu'à l'émetteur, et un cas d'usage qui rejette (jamais attendu) donne un état ou un échec
+   * énuméré, jamais son message. Version négociée < 29 : `error`, rien n'est lu ni écrit.
+   */
+  private dispatchClaudeDesktop(
+    command: Extract<ParsedCommand, { kind: "discoverClaudeDesktop" | "importDesktopConnector" }>,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId = command.kind === "importDesktopConnector" ? command.requestId : undefined;
+    if (!supportsClaudeDesktopImport(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      reply({
+        type: "error",
+        message: "type de commande inconnu",
+        ...(requestId === undefined ? {} : { requestId }),
+      });
+      return;
+    }
+    if (command.kind === "discoverClaudeDesktop") {
+      // Une découverte à la fois par connexion : une rafale ne relit pas le fichier (ce qui
+      // remplacerait les identifiants des autres onglets) ; chaque demandeur reçoit la même réponse.
+      const { connectionId } = context;
+      let pending = this.desktopDiscoveries.get(connectionId);
+      if (pending === undefined) {
+        const started: Promise<BridgeEvent> = this.deps.discoverClaudeDesktop
+          .execute()
+          .then((discovery): BridgeEvent => toClaudeDesktopDiscovered(discovery))
+          .catch((): BridgeEvent => ({
+            type: "connectors.claude_desktop_discovered",
+            state: "unreadable",
+          }))
+          .finally(() => {
+            if (this.desktopDiscoveries.get(connectionId) === started) {
+              this.desktopDiscoveries.delete(connectionId);
+            }
+          });
+        this.desktopDiscoveries.set(connectionId, started);
+        pending = started;
+      }
+      void pending.then(reply);
+      return;
+    }
+    void this.deps.importDesktopConnector
+      .execute({
+        requestId: command.requestId,
+        entryId: command.entryId,
+        origin: context.origin,
+      })
+      .then(reply)
+      .catch(() =>
+        reply({ type: "connector.import_failed", requestId: command.requestId, reason: "failed" }),
+      );
   }
 
   /**

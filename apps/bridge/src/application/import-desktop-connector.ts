@@ -32,9 +32,9 @@ export interface ImportDesktopConnectorRequest {
 }
 
 export type DesktopImportResult =
-  | { type: "desktop_connector.imported"; requestId: string; name: string }
+  | { type: "connector.imported"; requestId: string; name: string }
   | {
-      type: "desktop_connector.import_failed";
+      type: "connector.import_failed";
       requestId: string;
       reason: DesktopImportFailureReason;
     };
@@ -91,8 +91,8 @@ export class ImportDesktopConnector {
   }: ImportDesktopConnectorRequest): Promise<DesktopImportResult> {
     const outcome = await this.run(entryId, origin);
     return outcome.ok
-      ? { type: "desktop_connector.imported", requestId, name: outcome.name }
-      : { type: "desktop_connector.import_failed", requestId, reason: outcome.reason };
+      ? { type: "connector.imported", requestId, name: outcome.name }
+      : { type: "connector.import_failed", requestId, reason: outcome.reason };
   }
 
   /** Arrêt du bridge : l'invite affichée et celles en file sont refusées. */

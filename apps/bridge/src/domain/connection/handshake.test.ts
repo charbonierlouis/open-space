@@ -20,7 +20,7 @@ describe("negotiateProtocol : plage négociée", () => {
     expect(
       negotiateProtocol({
         protocolVersion: MIN_PROTOCOL_VERSION,
-        maxProtocolVersion: MIN_PROTOCOL_VERSION + 1,
+        maxProtocolVersion: PROTOCOL_VERSION,
       }),
     ).toEqual({ ok: true, version: PROTOCOL_VERSION });
   });
@@ -108,7 +108,7 @@ describe("decideHandshake : ordre des refus", () => {
       decideHandshake(
         hello({
           protocolVersion: MIN_PROTOCOL_VERSION,
-          maxProtocolVersion: MIN_PROTOCOL_VERSION + 1,
+          maxProtocolVersion: PROTOCOL_VERSION,
         }),
       ),
     ).toEqual({ kind: "accepted", protocolVersion: PROTOCOL_VERSION });
@@ -212,7 +212,7 @@ describe("decideHandshake : app.pair", () => {
     expect(
       pair({
         protocolVersion: MIN_PROTOCOL_VERSION,
-        maxProtocolVersion: MIN_PROTOCOL_VERSION + 1,
+        maxProtocolVersion: PROTOCOL_VERSION,
       }),
     ).toEqual({ kind: "accepted", protocolVersion: PROTOCOL_VERSION });
   });

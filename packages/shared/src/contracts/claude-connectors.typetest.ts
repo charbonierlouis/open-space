@@ -99,7 +99,7 @@ export type ClaudeConnectorsContractTypeTests = [
   // Protocole v27, rupture assumée : la plage se réduit à [27, 27] (v26 réservée à l'épopée #223,
   // jamais publiée sur `main`). Un pair plus ancien est refusé proprement (`protocol_mismatch`).
   // v28 (#297) : ajout pur (autorisation automatique), le minimum reste 27.
-  Expect<Equal<typeof PROTOCOL_VERSION, 28>>,
+  Expect<Equal<typeof PROTOCOL_VERSION, 29>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,
@@ -191,11 +191,13 @@ export type ClaudeConnectorsContractTypeTests = [
       [connector: Pick<ClaudeConnector, "status" | "transport">]
     >
   >,
-  // Cinq commandes et neuf événements, rien d'autre dans les espaces `connector(s).`.
+  // Sept commandes et douze événements (dont l'import de Claude Desktop, v29), rien d'autre dans les espaces `connector(s).`.
   Expect<
     Equal<
       Extract<AppCommandType, `connector${string}`>,
       | "connectors.list"
+      | "connectors.discover_claude_desktop"
+      | "connector.import"
       | "connector.add"
       | "connector.login"
       | "connector.remove"
@@ -214,6 +216,9 @@ export type ClaudeConnectorsContractTypeTests = [
       | "connector.remove_failed"
       | "connector.trusted"
       | "connector.trust_failed"
+      | "connectors.claude_desktop_discovered"
+      | "connector.imported"
+      | "connector.import_failed"
     >
   >,
   // Autorisation automatique (#297) : un nom, un booléen ; refus énumérés, jamais un texte.

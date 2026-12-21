@@ -451,7 +451,7 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
   `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v28 (#297, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v29 (#358, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -5259,7 +5259,8 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
 - **D5 retrait** : `connector.remove` → nom de portée `user` dans la dernière liste
   (`not_removable` sinon) → accord local (`describeRemoveConnector`, non par défaut) →
   `ClaudeMcpCli.remove` ; `not_found` de la CLI = retiré.
-- **Import depuis Claude Desktop (#355)** : voir la section « Import des connecteurs de Claude Desktop ».
+- **Import depuis Claude Desktop (#355, v29)** : voir la section « Import des connecteurs de Claude Desktop »
+  (commandes `connectors.discover_claude_desktop` et `connector.import`, protocole v29, #358).
 - **D6 connexion** : `connector.login` → nom de la dernière liste et `canLogInClaudeConnector` →
   `ClaudeConnectorLogin.start` : vrai terminal (`terminal-claude-connector-login.ts`, spike R3)
   exécutant `<binaire> mcp login <nom>`, binaire et nom passés par l'environnement (nom restreint à
@@ -5344,8 +5345,15 @@ trustSupported, bridge }`) ;
 ### Import des connecteurs de Claude Desktop (#355)
 
 Un serveur MCP déclaré dans Claude Desktop (et absent de Claude Code) est repris dans Claude Code.
-Étapes : #356 (lecture, domaine), #357 (cas d'usage, ci-dessous), #358 (branchement WebSocket, le
-protocole n'est pas modifié avant).
+Étapes : #356 (lecture, domaine), #357 (cas d'usage, ci-dessous), #358 (protocole v29 et branchement
+WebSocket, ci-dessous), #359 (site).
+
+**Langage ubiquitaire** (contexte Outils) : _source d'import Claude Desktop_ (`ClaudeDesktopSourceState`,
+le fichier de configuration de Claude Desktop) et _entrée d'import_ (`ClaudeDesktopConnectorEntry`, sans
+secret, identifiant opaque). Le préfixe `ClaudeDesktop` / `claude_desktop` est obligatoire dans le
+protocole : « desktop » seul désigne la coque de bureau d'Open Space (`apps/desktop`). Claude Desktop
+n'est qu'une source d'import ; Claude Code reste la seule source chargée (#290). Les noms internes du
+bridge (`DesktopConnectorSummary`, `domain/connectors/desktop/`) restent tels quels.
 
 - **Domaine pur** (`domain/connectors/desktop/`) : `parseDesktopConfig`, `assessDesktopConnector` /
   `assessDesktopDeclarations` (deux entrées au même nom proposé : la seconde est `duplicate_name`, motif
@@ -5363,6 +5371,37 @@ protocole n'est pas modifié avant).
   `failed`), clé de partage (origine, entrée).
 - **Secrets** : aucune valeur (variables, en-têtes, arguments) ne sort dans un résultat ou un journal ;
   les arguments ne sont montrés que dans l'accord, qui reste sur l'ordinateur.
+
+#### Protocole v29 (#358)
+
+- **Nature** : ajout pur, négocié. `PROTOCOL_VERSION` 28 → 29, `MIN_PROTOCOL_VERSION` reste 27,
+  `CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29` ; entrée v29 du journal de `connection.ts`.
+- **Shared kernel** (`shared/src/domain/claude-desktop-connectors.ts`) : `ClaudeDesktopSourceState`,
+  `ClaudeDesktopConnectorTransport` (`other` toujours refusé), `ClaudeDesktopConnectorRefusal`,
+  `ClaudeDesktopConnectorEntry`, `ClaudeDesktopImportFailureReason`, `CLAUDE_DESKTOP_ENTRY_ID_PATTERN`,
+  `MAX_CLAUDE_DESKTOP_CONNECTORS` (200), `MAX_CLAUDE_DESKTOP_SECRET_COUNT` (99).
+- **Messages** : `connectors.discover_claude_desktop` (sans champ) → `connectors.claude_desktop_discovered` ;
+  `connector.import { requestId, entryId }` → `connector.imported` / `connector.import_failed`. Tous les
+  résultats vont à l'émetteur seul ; `connectors.listed` reste diffusé après un import réussi.
+  Identifiants hors motif, champ inconnu : `error`. Version négociée < 29 : `error` pour les deux
+  commandes, rien lu ni écrit (`supportsClaudeDesktopImport`, pas d'`adaptForProtocol` : ce sont des
+  réponses). `unknown_entry` est un cas normal (le site relance la découverte) ; `duplicate_name` est un
+  motif de découverte, à la relecture il devient `not_importable`.
+- **Bridge** : `command-parser` (motifs, champs inconnus refusés), `command-dispatcher`
+  (`dispatchClaudeDesktop`), adaptateur d'interface `claude-desktop-mapper.ts` (`DesktopConnectorSummary`
+  → `ClaudeDesktopConnectorEntry` : `originalName` → `sourceName`, `proposedName` → `name`, `address` →
+  `url`, `reason` → `refusal`, `unsupported` → `other`, `null` → champ absent, `unsupported` →
+  `unsupported_platform`), composition dans la même file `SequentialConsent` que l'ajout, le retrait, la
+  liaison et la confiance. Aucun nouvel écouteur : `127.0.0.1` seulement.
+- **Ne transite jamais** : valeurs et NOMS des variables et en-têtes (seul leur nombre), arguments,
+  chemin complet, adresse non nettoyée, chemin du fichier de configuration, empreinte, sortie de la CLI,
+  messages de `JSON.parse`. Les noms de variables n'apparaissent que dans l'accord local.
+- **Coque de bureau** : la fenêtre d'accord affiche la demande d'import telle quelle (`collects: "none"`,
+  question « Importer ce connecteur dans Claude Code ? »), sans développement dédié.
+- **Site** (#359) : port `ClaudeConnectorsBridge` (`discoverClaudeDesktop()`,
+  `importFromClaudeDesktop(entryId)`), revalidation, groupe « Connecteurs de Claude Desktop » ; il n'envoie
+  les commandes qu'à un bridge ≥ 29. Valeurs NON fiables : état hors liste ⇒ ignoré, entrée incohérente ⇒
+  ignorée, texte affiché en texte brut.
 
 ### Se connecter à Claude depuis le site (#216, v25)
 
