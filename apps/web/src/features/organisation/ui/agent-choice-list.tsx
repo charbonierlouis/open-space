@@ -111,7 +111,7 @@ export function AgentChoiceList({
                 background={choice.background}
               />
               <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 block break-words text-sm font-bold">
+                <span className="line-clamp-2 block text-sm font-bold break-words">
                   {choice.name}
                   {choice.current && <span className="font-medium text-[#5B5A66]"> (actuel)</span>}
                 </span>
