@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClaudeDesktopConnectorEntry } from "@open-space/shared/domain";
-import type { DesktopListing } from "./claude-connectors-bridge";
-import { DESKTOP_IMPORT_TEXT, buildDesktopGroup } from "./claude-desktop-import-list";
+import type { ClaudeDesktopListing } from "./claude-connectors-bridge";
+import { CLAUDE_DESKTOP_IMPORT_TEXT, buildClaudeDesktopGroup } from "./claude-desktop-import-list";
 import { EMPTY_IMPORT_SELECTION, toggleEntry } from "./tool-import-list";
 
 const youtube: ClaudeDesktopConnectorEntry = {
@@ -14,14 +14,17 @@ const youtube: ClaudeDesktopConnectorEntry = {
   name: "youtube",
 };
 
-const ok = (entries: ClaudeDesktopConnectorEntry[], truncated = false): DesktopListing => ({
+const ok = (entries: ClaudeDesktopConnectorEntry[], truncated = false): ClaudeDesktopListing => ({
   state: "ok",
   entries,
   truncated,
 });
 
-const group = (desktop: DesktopListing, names: string[] = [], selection = EMPTY_IMPORT_SELECTION) =>
-  buildDesktopGroup({ desktop, connectorNames: names, selection });
+const group = (
+  desktop: ClaudeDesktopListing,
+  names: string[] = [],
+  selection = EMPTY_IMPORT_SELECTION,
+) => buildClaudeDesktopGroup({ desktop, connectorNames: names, selection });
 
 describe("groupe « Connecteurs de Claude Desktop » (#359)", () => {
   it("libellé du groupe et mention des connecteurs importés", () => {
@@ -159,6 +162,6 @@ describe("groupe « Connecteurs de Claude Desktop » (#359)", () => {
   });
 
   it("le texte exporté ne contient aucune donnée secrète", () => {
-    expect(JSON.stringify(DESKTOP_IMPORT_TEXT)).not.toMatch(/valeur|token|password/i);
+    expect(JSON.stringify(CLAUDE_DESKTOP_IMPORT_TEXT)).not.toMatch(/valeur|token|password/i);
   });
 });

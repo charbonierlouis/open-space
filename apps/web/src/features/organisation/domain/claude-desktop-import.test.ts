@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClaudeDesktopConnectorEntry } from "@open-space/shared/domain";
-import { desktopEntryAvailability } from "./claude-desktop-import";
+import { claudeDesktopEntryAvailability } from "./claude-desktop-import";
 
 const importable = (name: string): ClaudeDesktopConnectorEntry => ({
   entryId: `e-${name}`,
@@ -14,7 +14,7 @@ const importable = (name: string): ClaudeDesktopConnectorEntry => ({
 
 describe("disponibilité d'une entrée de Claude Desktop à l'import (#359)", () => {
   it("importable et absente de Claude Code : cochable", () => {
-    expect(desktopEntryAvailability(importable("youtube"), ["slack"])).toEqual({
+    expect(claudeDesktopEntryAvailability(importable("youtube"), ["slack"])).toEqual({
       selectable: true,
     });
   });
@@ -28,14 +28,14 @@ describe("disponibilité d'une entrée de Claude Desktop à l'import (#359)", ()
       importable: false,
       refusal: "unsupported_transport",
     };
-    expect(desktopEntryAvailability(refused, [])).toEqual({
+    expect(claudeDesktopEntryAvailability(refused, [])).toEqual({
       selectable: false,
       refusal: "unsupported_transport",
     });
   });
 
   it("le nom figure déjà dans Claude Code (sans casse) : non cochable, « déjà dans Claude Code »", () => {
-    expect(desktopEntryAvailability(importable("YouTube"), ["youtube"])).toEqual({
+    expect(claudeDesktopEntryAvailability(importable("YouTube"), ["youtube"])).toEqual({
       selectable: false,
       refusal: "already_in_claude_code",
     });

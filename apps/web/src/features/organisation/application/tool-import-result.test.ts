@@ -106,7 +106,11 @@ describe("importResultView : connecteurs de Claude Desktop (#359)", () => {
     ["binary_not_found", "Claude Code introuvable sur votre ordinateur", false],
     ["failed", "L'ajout a échoué", false],
     ["not_linked", "Ordinateur non relié", false],
-    ["no_answer", "Aucune réponse de l'ordinateur", false],
+    [
+      "no_answer",
+      "Aucune réponse de l'ordinateur : vérifiez la section Connecteurs de Claude Code",
+      false,
+    ],
   ] as const)("échec %s : « %s » (relance : %s)", (reason, text, retryable) => {
     const view = importResultView(empty, [
       { entryId: "yt", name: "youtube", outcome: { ok: false, reason } },

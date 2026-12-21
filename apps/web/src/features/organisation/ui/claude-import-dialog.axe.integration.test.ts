@@ -100,17 +100,17 @@ const bridge = {
   },
   subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
 };
-const desktopListeners = new Set();
-const emitDesktop = (notice) => { for (const listener of [...desktopListeners]) listener(notice); };
-const desktopBridge = {
-  discoverDesktop() { setTimeout(() => emitDesktop({ type: "desktop_discovered", discovery: scenario.desktop }), 20); return true; },
+const claudeDesktopListeners = new Set();
+const emitClaudeDesktop = (notice) => { for (const listener of [...claudeDesktopListeners]) listener(notice); };
+const claudeDesktopBridge = {
+  discoverClaudeDesktop() { setTimeout(() => emitClaudeDesktop({ type: "claude_desktop_discovered", discovery: scenario.desktop }), 20); return true; },
   list() { return true; },
-  async importFromDesktop(entryId) {
+  async importFromClaudeDesktop(entryId) {
     window.__approved = (window.__approved ?? []).concat(entryId);
     await new Promise((resolve) => setTimeout(resolve, 150));
     return { ok: true, name: "youtube" };
   },
-  subscribe(listener) { desktopListeners.add(listener); return () => desktopListeners.delete(listener); },
+  subscribe(listener) { claudeDesktopListeners.add(listener); return () => claudeDesktopListeners.delete(listener); },
 };
 const target = {
   add: async (draft) => scenario.failing.includes(draft.id) ? { message: "Le serveur a refusé cet outil." } : null,
@@ -121,7 +121,7 @@ function App() {
   return (
     <main className="p-6">
       <h1 className="text-xl font-bold">Outils de l'entreprise</h1>
-      <ClaudeImportSection access={{ available, bridge }} existing={scenario.existing} target={target} desktopAccess={scenario.desktop ? { available, bridge: desktopBridge } : undefined} />
+      <ClaudeImportSection access={{ available, bridge }} existing={scenario.existing} target={target} claudeDesktopAccess={scenario.desktop ? { available, bridge: claudeDesktopBridge } : undefined} />
     </main>
   );
 }

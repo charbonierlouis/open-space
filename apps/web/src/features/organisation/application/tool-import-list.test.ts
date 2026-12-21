@@ -189,8 +189,21 @@ describe("liste d'import avec le groupe Claude Desktop (#359)", () => {
   } as const;
   const desktop = { state: "ok", entries: [youtube], truncated: false } as const;
 
-  it("sans Claude Desktop : pas de groupe, comme avant", () => {
-    expect(build(report([ok(plugin("a"))])).desktop).toBeNull();
+  it("sans Claude Desktop : pas de groupe, et un sous-titre qui ne le mentionne pas", () => {
+    const view = build(report([ok(plugin("a"))]));
+    expect(view.desktop).toBeNull();
+    expect(view.subtitle).toBe("Plugins de Claude Code");
+    expect(view.subtitle).not.toContain("Claude Desktop");
+  });
+
+  it("avec Claude Desktop : le sous-titre cite les deux sources", () => {
+    const view = buildImportList({
+      report: report([]),
+      existing: [],
+      selection: EMPTY_IMPORT_SELECTION,
+      desktop: { state: "absent" },
+    });
+    expect(view.subtitle).toBe("Plugins de Claude Code et connecteurs de Claude Desktop");
   });
 
   it("avec Claude Desktop : le groupe est construit et ses cases comptent dans la sélection", () => {
@@ -199,7 +212,7 @@ describe("liste d'import avec le groupe Claude Desktop (#359)", () => {
       existing: [],
       selection: toggleEntry(EMPTY_IMPORT_SELECTION, "e-a"),
       desktop,
-      desktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
+      claudeDesktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
       connectorNames: [],
     });
     expect(view.desktop?.label).toBe("Connecteurs de Claude Desktop");
@@ -213,7 +226,7 @@ describe("liste d'import avec le groupe Claude Desktop (#359)", () => {
       existing: [],
       selection: EMPTY_IMPORT_SELECTION,
       desktop,
-      desktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
+      claudeDesktopSelection: toggleEntry(EMPTY_IMPORT_SELECTION, "yt"),
       connectorNames: [],
     });
     expect(view.canImport).toBe(true);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClaudeDesktopConnectorEntry } from "@open-space/shared/domain";
 import type { ConnectorImportOutcome } from "./claude-connectors-bridge";
-import { ImportDesktopConnectors } from "./import-desktop-connectors";
+import { ImportClaudeDesktopConnectors } from "./import-claude-desktop-connectors";
 import { EMPTY_IMPORT_SELECTION, toggleEntry } from "./tool-import-list";
 
 const entry = (
@@ -32,7 +32,7 @@ function fakeBridge(answers: Record<string, ConnectorImportOutcome> = {}) {
     get maxRunning() {
       return maxRunning;
     },
-    importFromDesktop: async (entryId: string): Promise<ConnectorImportOutcome> => {
+    importFromClaudeDesktop: async (entryId: string): Promise<ConnectorImportOutcome> => {
       calls.push(entryId);
       running += 1;
       maxRunning = Math.max(maxRunning, running);
@@ -46,7 +46,7 @@ function fakeBridge(answers: Record<string, ConnectorImportOutcome> = {}) {
 describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
   it("n'importe que les entrées cochées, dans l'ordre de la liste, sans chevauchement", async () => {
     const bridge = fakeBridge();
-    const rows = await new ImportDesktopConnectors({ bridge }).execute({
+    const rows = await new ImportClaudeDesktopConnectors({ bridge }).execute({
       entries: [entry("a"), entry("b"), entry("c")],
       connectorNames: [],
       selection: select("e-c", "e-a"),
@@ -61,7 +61,7 @@ describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
 
   it("annonce chaque entrée avant d'attendre l'accord, puis rien à la fin", async () => {
     const waiting: (string | null)[] = [];
-    await new ImportDesktopConnectors({ bridge: fakeBridge() }).execute({
+    await new ImportClaudeDesktopConnectors({ bridge: fakeBridge() }).execute({
       entries: [entry("a"), entry("b")],
       connectorNames: [],
       selection: select("e-a", "e-b"),
@@ -72,7 +72,7 @@ describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
 
   it("un refus n'arrête pas les suivantes ; chaque résultat est gardé", async () => {
     const bridge = fakeBridge({ "e-a": { ok: false, reason: "declined" } });
-    const rows = await new ImportDesktopConnectors({ bridge }).execute({
+    const rows = await new ImportClaudeDesktopConnectors({ bridge }).execute({
       entries: [entry("a"), entry("b")],
       connectorNames: [],
       selection: select("e-a", "e-b"),
@@ -85,7 +85,7 @@ describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
 
   it("une entrée non importable ou déjà dans Claude Code n'est jamais envoyée, même cochée", async () => {
     const bridge = fakeBridge();
-    const rows = await new ImportDesktopConnectors({ bridge }).execute({
+    const rows = await new ImportClaudeDesktopConnectors({ bridge }).execute({
       entries: [
         entry("a"),
         entry("b", { importable: false, refusal: "duplicate_name" } as never),
@@ -99,7 +99,7 @@ describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
   });
 
   it("une entrée refusée sans nom est nommée par son nom d'origine dans les résultats", async () => {
-    const rows = await new ImportDesktopConnectors({
+    const rows = await new ImportClaudeDesktopConnectors({
       bridge: fakeBridge({ "e-a": { ok: false, reason: "unknown_entry" } }),
     }).execute({
       entries: [entry("a", { sourceName: "Origine" })],
@@ -109,9 +109,36 @@ describe("import des connecteurs de Claude Desktop, un par un (#359)", () => {
     expect(rows[0]).toMatchObject({ name: "a" });
   });
 
+  it("annulé (fenêtre fermée) : aucune entrée suivante n'est envoyée", async () => {
+    const bridge = fakeBridge();
+    const controller = new AbortController();
+    const rows = await new ImportClaudeDesktopConnectors({ bridge }).execute({
+      entries: [entry("a"), entry("b"), entry("c")],
+      connectorNames: [],
+      selection: select("e-a", "e-b", "e-c"),
+      signal: controller.signal,
+      onWaiting: (name) => {
+        if (name === "a") controller.abort();
+      },
+    });
+    expect(bridge.calls).toEqual(["e-a"]);
+    expect(rows.map((r) => r.entryId)).toEqual(["e-a"]);
+  });
+
+  it("déjà annulé : rien n'est envoyé", async () => {
+    const bridge = fakeBridge();
+    await new ImportClaudeDesktopConnectors({ bridge }).execute({
+      entries: [entry("a")],
+      connectorNames: [],
+      selection: select("e-a"),
+      signal: AbortSignal.abort(),
+    });
+    expect(bridge.calls).toEqual([]);
+  });
+
   it("sans sélection : rien n'est envoyé", async () => {
     const bridge = fakeBridge();
-    const rows = await new ImportDesktopConnectors({ bridge }).execute({
+    const rows = await new ImportClaudeDesktopConnectors({ bridge }).execute({
       entries: [entry("a")],
       connectorNames: [],
       selection: EMPTY_IMPORT_SELECTION,

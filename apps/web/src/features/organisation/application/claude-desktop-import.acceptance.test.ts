@@ -8,10 +8,10 @@ import {
 import type {
   ClaudeConnectorsBridge,
   ConnectorImportOutcome,
-  DesktopDiscovery,
+  ClaudeDesktopDiscovery,
 } from "./claude-connectors-bridge";
-import { buildDesktopGroup } from "./claude-desktop-import-list";
-import { ImportDesktopConnectors } from "./import-desktop-connectors";
+import { buildClaudeDesktopGroup } from "./claude-desktop-import-list";
+import { ImportClaudeDesktopConnectors } from "./import-claude-desktop-connectors";
 import { applyImportFlow, startImportFlow } from "./tool-import-flow";
 
 /**
@@ -33,9 +33,9 @@ class FakeBridge {
   connectors: ClaudeConnector[] = [];
   readonly listeners = new Set<(list: readonly ClaudeConnector[]) => void>();
   readonly approvals: string[] = [];
-  discovery: DesktopDiscovery = { state: "ok", entries: [youtube], truncated: false };
+  discovery: ClaudeDesktopDiscovery = { state: "ok", entries: [youtube], truncated: false };
 
-  async importFromDesktop(entryId: string): Promise<ConnectorImportOutcome> {
+  async importFromClaudeDesktop(entryId: string): Promise<ConnectorImportOutcome> {
     const entry =
       this.discovery.state === "ok" && this.discovery.entries.find((e) => e.entryId === entryId);
     if (!entry || !entry.importable) return { ok: false, reason: "unknown_entry" };
@@ -71,30 +71,33 @@ describe("acceptation #359 : importer youtube depuis Claude Desktop", () => {
       type: "discovered",
       report: { sources: [], entries: [], truncated: false },
     });
-    flow = applyImportFlow(flow, { type: "desktop_discovered", discovery: bridge.discovery });
+    flow = applyImportFlow(flow, {
+      type: "claude_desktop_discovered",
+      discovery: bridge.discovery,
+    });
     if (flow.phase !== "ready" || flow.desktop?.state !== "ok") throw new Error("liste attendue");
 
-    const group = buildDesktopGroup({
+    const group = buildClaudeDesktopGroup({
       desktop: flow.desktop,
       connectorNames: [],
-      selection: flow.desktopSelection!,
+      selection: flow.claudeDesktopSelection!,
     });
     expect(group.entries[0]).toMatchObject({
       name: "youtube",
       secretsNote: "2 secrets repris de Claude Desktop, jamais affichés",
     });
 
-    flow = applyImportFlow(flow, { type: "desktop_toggle", entryId: "yt" });
+    flow = applyImportFlow(flow, { type: "claude_desktop_toggle", entryId: "yt" });
     if (flow.phase !== "ready") throw new Error("prêt attendu");
     const importing = applyImportFlow(flow, { type: "importing" });
     if (importing.phase !== "importing") throw new Error("import attendu");
     const announced: (string | null)[] = [];
-    const rows = await new ImportDesktopConnectors({
-      bridge: bridge as unknown as Pick<ClaudeConnectorsBridge, "importFromDesktop">,
+    const rows = await new ImportClaudeDesktopConnectors({
+      bridge: bridge as unknown as Pick<ClaudeConnectorsBridge, "importFromClaudeDesktop">,
     }).execute({
       entries: importing.desktop?.state === "ok" ? importing.desktop.entries : [],
       connectorNames: [],
-      selection: importing.desktopSelection!,
+      selection: importing.claudeDesktopSelection!,
       onWaiting: (name) => announced.push(name),
     });
 

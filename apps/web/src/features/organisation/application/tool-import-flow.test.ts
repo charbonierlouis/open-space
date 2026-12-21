@@ -99,7 +99,10 @@ describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
   });
 
   it("la découverte arrive avant ou après les plugins : même état prêt", () => {
-    const first = applyImportFlow(withDesktop(), { type: "desktop_discovered", discovery: found });
+    const first = applyImportFlow(withDesktop(), {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
     expect(first).toMatchObject({ phase: "loading", desktop: found });
     const afterPlugins = applyImportFlow(first, { type: "discovered", report });
     expect(afterPlugins).toMatchObject({ phase: "ready", report, desktop: found });
@@ -107,7 +110,7 @@ describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
     const plugins = applyImportFlow(withDesktop(), { type: "discovered", report });
     expect(plugins).toMatchObject({ phase: "ready", desktop: { state: "pending" } });
     expect(
-      applyImportFlow(plugins, { type: "desktop_discovered", discovery: found }),
+      applyImportFlow(plugins, { type: "claude_desktop_discovered", discovery: found }),
     ).toMatchObject({
       phase: "ready",
       desktop: found,
@@ -116,30 +119,37 @@ describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
 
   it("une découverte reçue sans demande (fermée) ou sans Claude Desktop est ignorée", () => {
     expect(
-      applyImportFlow(INITIAL_IMPORT_FLOW, { type: "desktop_discovered", discovery: found }),
+      applyImportFlow(INITIAL_IMPORT_FLOW, { type: "claude_desktop_discovered", discovery: found }),
     ).toBe(INITIAL_IMPORT_FLOW);
     const plain = ready();
-    expect(applyImportFlow(plain, { type: "desktop_discovered", discovery: found })).toBe(plain);
+    expect(applyImportFlow(plain, { type: "claude_desktop_discovered", discovery: found })).toBe(
+      plain,
+    );
   });
 
   it("une nouvelle découverte repart d'une sélection vide", () => {
     const base = applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: found,
     });
-    const checked = applyImportFlow(base, { type: "desktop_toggle", entryId: "yt" });
-    expect(checked.phase === "ready" && checked.desktopSelection?.checked.has("yt")).toBe(true);
-    const again = applyImportFlow(checked, { type: "desktop_discovered", discovery: found });
-    expect(again.phase === "ready" && again.desktopSelection?.checked.size).toBe(0);
+    const checked = applyImportFlow(base, { type: "claude_desktop_toggle", entryId: "yt" });
+    expect(checked.phase === "ready" && checked.claudeDesktopSelection?.checked.has("yt")).toBe(
+      true,
+    );
+    const again = applyImportFlow(checked, { type: "claude_desktop_discovered", discovery: found });
+    expect(again.phase === "ready" && again.claudeDesktopSelection?.checked.size).toBe(0);
   });
 
   it("sans réponse de Claude Desktop : « no_answer » seulement s'il attendait encore", () => {
     const waiting = applyImportFlow(withDesktop(), { type: "discovered", report });
-    expect(applyImportFlow(waiting, { type: "desktop_timeout" })).toMatchObject({
+    expect(applyImportFlow(waiting, { type: "claude_desktop_timeout" })).toMatchObject({
       desktop: { state: "no_answer" },
     });
-    const answered = applyImportFlow(waiting, { type: "desktop_discovered", discovery: found });
-    expect(applyImportFlow(answered, { type: "desktop_timeout" })).toBe(answered);
+    const answered = applyImportFlow(waiting, {
+      type: "claude_desktop_discovered",
+      discovery: found,
+    });
+    expect(applyImportFlow(answered, { type: "claude_desktop_timeout" })).toBe(answered);
   });
 
   it("les noms des connecteurs de Claude Code sont mémorisés", () => {
@@ -154,14 +164,16 @@ describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
 
   it("l'entrée est figée pendant l'import ; l'attente de l'accord est suivie par nom", () => {
     const base = applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: found,
     });
     const importing = applyImportFlow(base, { type: "importing" });
-    expect(applyImportFlow(importing, { type: "desktop_toggle", entryId: "yt" })).toBe(importing);
-    const waiting = applyImportFlow(importing, { type: "desktop_waiting", name: "youtube" });
+    expect(applyImportFlow(importing, { type: "claude_desktop_toggle", entryId: "yt" })).toBe(
+      importing,
+    );
+    const waiting = applyImportFlow(importing, { type: "claude_desktop_waiting", name: "youtube" });
     expect(waiting).toMatchObject({ phase: "importing", waiting: "youtube" });
-    const cleared = applyImportFlow(waiting, { type: "desktop_waiting", name: null });
+    const cleared = applyImportFlow(waiting, { type: "claude_desktop_waiting", name: null });
     expect(cleared).not.toHaveProperty("waiting");
   });
 
@@ -171,7 +183,7 @@ describe("flux de la boîte d'import avec Claude Desktop (#359)", () => {
     ] as const;
     const importing = applyImportFlow(
       applyImportFlow(applyImportFlow(withDesktop(), { type: "discovered", report }), {
-        type: "desktop_discovered",
+        type: "claude_desktop_discovered",
         discovery: found,
       }),
       { type: "importing" },

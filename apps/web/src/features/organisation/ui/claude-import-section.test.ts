@@ -39,7 +39,9 @@ describe("bouton « Importer depuis Claude » avec Claude Desktop (#359)", () =>
         access: { available, bridge },
         existing: [],
         target,
-        ...(desktop && { desktopAccess: { available: desktop.available, bridge: connectors } }),
+        ...(desktop && {
+          claudeDesktopAccess: { available: desktop.available, bridge: connectors },
+        }),
       }),
     );
 

@@ -66,7 +66,7 @@ const notice = (message: ChannelMessage): ConnectorsNotice | null => toConnector
 describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
   it("un état ok : les entrées valides, recopiées champ par champ", () => {
     expect(notice(discovered())).toEqual({
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: { state: "ok", entries: [youtube, remote], truncated: false },
     });
   });
@@ -84,7 +84,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
     (state) => {
       expect(
         notice({ type: "connectors.claude_desktop_discovered", state, entries: [youtube] }),
-      ).toEqual({ type: "desktop_discovered", discovery: { state } });
+      ).toEqual({ type: "claude_desktop_discovered", discovery: { state } });
     },
   );
 
@@ -121,7 +121,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
   it.each(dropped)("entrée incohérente ignorée, liste marquée incomplète : %s", (_label, entry) => {
     const result = notice(discovered({ entries: [entry, remote] }));
     expect(result).toEqual({
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: { state: "ok", entries: [remote], truncated: true },
     });
   });
@@ -136,7 +136,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
       refusal: "unsupported_transport",
     };
     expect(notice(discovered({ entries: [other] }))).toEqual({
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: { state: "ok", entries: [other], truncated: false },
     });
   });
@@ -144,7 +144,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
   it("un programme ou une adresse hors bornes est omis, pas l'entrée", () => {
     const result = notice(
       discovered({ entries: [{ ...youtube, program: "x".repeat(101) }] }),
-    ) as Extract<ConnectorsNotice, { type: "desktop_discovered" }>;
+    ) as Extract<ConnectorsNotice, { type: "claude_desktop_discovered" }>;
     const { discovery } = result;
     expect(discovery.state === "ok" && discovery.entries[0]).toMatchObject({
       entryId: youtube.entryId,
@@ -157,7 +157,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
       discovered({ entries: [youtube, { ...remote, entryId: youtube.entryId }] }),
     );
     expect(result).toEqual({
-      type: "desktop_discovered",
+      type: "claude_desktop_discovered",
       discovery: { state: "ok", entries: [youtube], truncated: true },
     });
   });
@@ -170,7 +170,7 @@ describe("connectors.claude_desktop_discovered : revalidation (#359)", () => {
     }));
     const result = notice(discovered({ entries: many })) as Extract<
       ConnectorsNotice,
-      { type: "desktop_discovered" }
+      { type: "claude_desktop_discovered" }
     >;
     expect(result.discovery.state === "ok" && result.discovery.entries).toHaveLength(
       MAX_CLAUDE_DESKTOP_CONNECTORS,
@@ -198,11 +198,11 @@ describe("BridgeClaudeConnectors : import depuis Claude Desktop (#359)", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("discoverDesktop : connectors.discover_claude_desktop, sans champ ; false si rien n'est parti", () => {
-    expect(bridge.discoverDesktop()).toBe(true);
+  it("discoverClaudeDesktop : connectors.discover_claude_desktop, sans champ ; false si rien n'est parti", () => {
+    expect(bridge.discoverClaudeDesktop()).toBe(true);
     expect(channel.posted).toEqual([{ type: "connectors.discover_claude_desktop" }]);
     channel.open = false;
-    expect(bridge.discoverDesktop()).toBe(false);
+    expect(bridge.discoverClaudeDesktop()).toBe(false);
   });
 
   it("la découverte arrive à l'abonné ; une relecture rejouée est ignorée", () => {
@@ -213,14 +213,14 @@ describe("BridgeClaudeConnectors : import depuis Claude Desktop (#359)", () => {
     channel.receive(discovered());
     expect(seen).toEqual([
       {
-        type: "desktop_discovered",
+        type: "claude_desktop_discovered",
         discovery: { state: "ok", entries: [youtube, remote], truncated: false },
       },
     ]);
   });
 
-  it("importFromDesktop : connector.import avec requestId et entryId, résolu par connector.imported", async () => {
-    const outcome = bridge.importFromDesktop("AbC_123-xyz");
+  it("importFromClaudeDesktop : connector.import avec requestId et entryId, résolu par connector.imported", async () => {
+    const outcome = bridge.importFromClaudeDesktop("AbC_123-xyz");
     expect(channel.posted).toEqual([
       { type: "connector.import", requestId: "req-1", entryId: "AbC_123-xyz" },
     ]);
@@ -230,7 +230,7 @@ describe("BridgeClaudeConnectors : import depuis Claude Desktop (#359)", () => {
   });
 
   it("une réponse d'une autre demande est ignorée", async () => {
-    const outcome = bridge.importFromDesktop("e1");
+    const outcome = bridge.importFromClaudeDesktop("e1");
     channel.receive({ type: "connector.imported", requestId: "autre", name: "x" });
     expect(channel.listenerCount).toBe(1);
     channel.receive({ type: "connector.import_failed", requestId: "req-1", reason: "declined" });
@@ -249,19 +249,19 @@ describe("BridgeClaudeConnectors : import depuis Claude Desktop (#359)", () => {
     "timeout",
     "failed",
   ])("la raison %s est transmise telle quelle", async (reason) => {
-    const outcome = bridge.importFromDesktop("e1");
+    const outcome = bridge.importFromClaudeDesktop("e1");
     channel.receive({ type: "connector.import_failed", requestId: "req-1", reason });
     await expect(outcome).resolves.toEqual({ ok: false, reason });
   });
 
   it("une raison hors liste est lue « failed »", async () => {
-    const outcome = bridge.importFromDesktop("e1");
+    const outcome = bridge.importFromClaudeDesktop("e1");
     channel.receive({ type: "connector.import_failed", requestId: "req-1", reason: "<script>" });
     await expect(outcome).resolves.toEqual({ ok: false, reason: "failed" });
   });
 
   it("connector.imported au nom invalide : ignoré ; la demande attend jusqu'au délai", async () => {
-    const outcome = bridge.importFromDesktop("e1");
+    const outcome = bridge.importFromClaudeDesktop("e1");
     channel.receive({ type: "connector.imported", requestId: "req-1", name: " " });
     await vi.advanceTimersByTimeAsync(180_000);
     await expect(outcome).resolves.toEqual({ ok: false, reason: "no_answer" });
@@ -269,15 +269,15 @@ describe("BridgeClaudeConnectors : import depuis Claude Desktop (#359)", () => {
 
   it("rien n'est parti : not_linked ; lien perdu : not_linked ; erreur du bridge : failed", async () => {
     channel.open = false;
-    await expect(bridge.importFromDesktop("e1")).resolves.toEqual({
+    await expect(bridge.importFromClaudeDesktop("e1")).resolves.toEqual({
       ok: false,
       reason: "not_linked",
     });
     channel.open = true;
-    const lost = bridge.importFromDesktop("e1");
+    const lost = bridge.importFromClaudeDesktop("e1");
     channel.unlink();
     await expect(lost).resolves.toEqual({ ok: false, reason: "not_linked" });
-    const refused = bridge.importFromDesktop("e1");
+    const refused = bridge.importFromClaudeDesktop("e1");
     channel.receive({ type: "error", requestId: "req-3", message: "nope" });
     await expect(refused).resolves.toEqual({ ok: false, reason: "failed" });
   });

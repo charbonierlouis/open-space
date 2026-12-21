@@ -87,7 +87,12 @@ describe("importAnnouncement : Claude Desktop (#359)", () => {
     expect(importAnnouncement({ ...base, desktop: found })).toBe(
       "2 plugins trouvés, 1 connecteur de Claude Desktop trouvé",
     );
-    expect(importAnnouncement({ ...base, desktop: { state: "absent" } })).toBe("2 plugins trouvés");
+    expect(importAnnouncement({ ...base, desktop: { state: "absent" } })).toBe(
+      "2 plugins trouvés. Claude Desktop introuvable sur cet ordinateur",
+    );
+    expect(importAnnouncement({ ...base, desktop: { state: "invalid" } })).toBe(
+      "2 plugins trouvés. Configuration de Claude Desktop invalide",
+    );
     expect(
       importAnnouncement({ ...base, desktop: { state: "ok", entries: [], truncated: false } }),
     ).toBe("2 plugins trouvés");
