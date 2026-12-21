@@ -51,7 +51,7 @@ export function RoutineEditorDialog({
   onClose,
 }: {
   editing: RoutineListing | null;
-  agents: readonly { id: Id; name: string; officeId: Id }[];
+  agents: readonly { id: Id; name: string; role: string; officeId: Id }[];
   workflows: readonly { id: string; name: string }[];
   offices: readonly { id: Id; name: string; kind: string }[];
   timeZone: string;

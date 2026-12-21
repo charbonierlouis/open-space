@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
-import { agentChoices, assignPrompt, firstChoice, moveChoice } from "./task-assign-view";
+import {
+  SEARCH_THRESHOLD,
+  agentChoices,
+  agentLabel,
+  assignPrompt,
+  filterAgentChoices,
+  firstChoice,
+  moveChoice,
+} from "./task-assign-view";
 
 const rose = agentFixture({
   id: "rose",
@@ -143,5 +151,64 @@ describe("navigation au clavier dans le choix de l'agent", () => {
   it("autres touches ou liste vide : aucun mouvement", () => {
     expect(moveChoice({ index: 1, count: 3, key: "a" })).toBeNull();
     expect(moveChoice({ index: 0, count: 0, key: "ArrowDown" })).toBeNull();
+  });
+});
+
+describe("rôle de l'agent dans les choix", () => {
+  it("remonte le rôle de chaque agent, sans espaces autour", () => {
+    const [first] = agentChoices({
+      task: idea,
+      agents: [agentFixture({ id: "z", name: "Zoé", officeId: "a", role: "  Développeuse " })],
+      tasks: [idea],
+      permissions: [],
+    });
+    expect(first?.role).toBe("Développeuse");
+  });
+
+  it("garde un agent occupé dans la liste, avec son rôle", () => {
+    expect(choices()[1]).toMatchObject({ name: "Camille", role: "Développeuse", busy: true });
+  });
+});
+
+describe("agentLabel : « Nom · Rôle · Bureau »", () => {
+  it("assemble le nom, le rôle et le bureau", () => {
+    expect(agentLabel({ name: "Léa", role: "Rédactrice" })).toBe("Léa · Rédactrice");
+    expect(agentLabel({ name: "Léa", role: "Rédactrice" }, { office: "Studio" })).toBe(
+      "Léa · Rédactrice · Studio",
+    );
+  });
+
+  it("omet un rôle vide, sans séparateur orphelin ni « undefined »", () => {
+    expect(agentLabel({ name: "Léa", role: "  " })).toBe("Léa");
+    expect(agentLabel({ name: "Léa", role: "" }, { office: "Studio" })).toBe("Léa · Studio");
+  });
+});
+
+describe("filterAgentChoices : nom ou rôle, sans accents ni majuscules", () => {
+  const list = [
+    { name: "Léa", role: "Développeuse" },
+    { name: "Devon", role: "Comptable" },
+    { name: "Sam", role: "Designer" },
+    { name: "Noé", role: "" },
+  ];
+
+  it("trouve par le rôle, accents ignorés", () => {
+    expect(filterAgentChoices(list, "developp").map((c) => c.name)).toEqual(["Léa"]);
+  });
+
+  it("trouve par le nom ou le rôle : « dev »", () => {
+    expect(filterAgentChoices(list, "DEV").map((c) => c.name)).toEqual(["Léa", "Devon"]);
+  });
+
+  it("une recherche vide garde tout le monde, dans l'ordre", () => {
+    expect(filterAgentChoices(list, "  ")).toEqual(list);
+  });
+
+  it("aucune correspondance : liste vide", () => {
+    expect(filterAgentChoices(list, "zzz")).toEqual([]);
+  });
+
+  it("le champ de recherche apparaît à partir de 8 agents", () => {
+    expect(SEARCH_THRESHOLD).toBe(8);
   });
 });

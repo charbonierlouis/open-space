@@ -7,6 +7,7 @@ import { MAX_CHAT_TITLE_LENGTH } from "../domain/ceo-chat";
 import type { ConversationMessage } from "../domain/conversation";
 import { CheckIcon } from "@/shared/ui/icons";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { agentLabel } from "./task-assign-view";
 import {
   proposalCorrections,
   type ProposalCardView,
@@ -120,7 +121,7 @@ function EditForm({
         >
           {team.map((member) => (
             <option key={member.agentId} value={member.agentId}>
-              {`${member.name} (${member.role}) · ${member.officeName}`}
+              {agentLabel(member, { office: member.officeName })}
             </option>
           ))}
         </select>

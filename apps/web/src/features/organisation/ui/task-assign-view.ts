@@ -2,12 +2,15 @@ import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
 import type { TaskView } from "../domain/task";
+import { foldForSearch } from "@/shared/text/fold-for-search";
 import { avatarBackground } from "./office-cards-view";
 
 /** Un agent proposé dans « À qui la confier ? », avec sa disponibilité en mots simples. */
 export interface AgentChoice {
   readonly agentId: Id;
   readonly name: string;
+  /** Rôle de l'agent ; vide : la ligne n'est pas affichée. */
+  readonly role: string;
   readonly initial: string;
   readonly color: string;
   readonly background: string;
@@ -52,6 +55,7 @@ export function agentChoices(input: {
     .map((agent) => ({
       agentId: agent.id,
       name: agent.name,
+      role: agent.role.trim(),
       initial: agent.name.trim().charAt(0).toLocaleUpperCase("fr") || "?",
       color: agent.appearance.color,
       background: avatarBackground(agent.appearance.color),
@@ -114,4 +118,34 @@ export function moveChoice({
     default:
       return null;
   }
+}
+
+/** À partir de ce nombre d'agents, la liste propose un champ « Rechercher un agent ». */
+export const SEARCH_THRESHOLD = 8;
+
+/**
+ * Libellé unique d'un agent : « Nom · Rôle » (ou « Nom · Rôle · Bureau »). Un rôle ou un bureau vide
+ * est omis, sans séparateur orphelin.
+ */
+export function agentLabel(
+  agent: { readonly name: string; readonly role: string },
+  options: { readonly office?: string } = {},
+): string {
+  return [agent.name, agent.role, options.office]
+    .map((part) => part?.trim() ?? "")
+    .filter((part) => part !== "")
+    .join(" · ");
+}
+
+/** Les choix dont le nom ou le rôle contient la recherche (accents et majuscules ignorés). */
+export function filterAgentChoices<T extends Pick<AgentChoice, "name" | "role">>(
+  choices: readonly T[],
+  query: string,
+): T[] {
+  const wanted = foldForSearch(query);
+  if (wanted === "") return [...choices];
+  return choices.filter(
+    (choice) =>
+      foldForSearch(choice.name).includes(wanted) || foldForSearch(choice.role).includes(wanted),
+  );
 }

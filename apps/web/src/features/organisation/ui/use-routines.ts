@@ -72,7 +72,12 @@ export function useRoutines() {
       Object.values(agentsByOffice)
         .flat()
         .filter((agent) => agent.kind !== "ceo" && agent.officeId !== null)
-        .map((agent) => ({ id: agent.id, name: agent.name, officeId: agent.officeId as Id })),
+        .map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          role: agent.role,
+          officeId: agent.officeId as Id,
+        })),
     [agentsByOffice],
   );
   const ceoOfficeId = useMemo(
