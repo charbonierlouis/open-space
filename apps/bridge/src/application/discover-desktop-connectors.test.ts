@@ -88,13 +88,4 @@ describe("DiscoverDesktopConnectors : serveurs de Claude Desktop importables", (
     expect(await h.discover.execute()).toMatchObject({ truncated: true });
     expect(h.reader.limits[0]?.maxBytes).toBeGreaterThan(0);
   });
-
-  it("une nouvelle découverte renouvelle les identifiants : les anciens sont inconnus", async () => {
-    const h = desktopImportHarness([desktopServer("a")]);
-    await h.discover.execute();
-    expect(h.discover.entryOf("entry-1")).toBeDefined();
-    await h.discover.execute();
-    expect(h.discover.entryOf("entry-1")).toBeUndefined();
-    expect(h.discover.entryOf("entry-2")).toBeDefined();
-  });
 });

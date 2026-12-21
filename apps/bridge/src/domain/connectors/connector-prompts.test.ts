@@ -4,6 +4,7 @@ import {
   describeAddConnector,
   describeImportDesktopConnector,
   describeRemoveConnector,
+  stdioCommandDetails,
 } from "./connector-prompts";
 
 const stdio = {
@@ -100,7 +101,7 @@ describe("describeImportDesktopConnector : accord local d'un import depuis Claud
       ...base,
       transport: "stdio",
       program: "C:\\bin\\youtube-mcp.exe",
-      argumentCount: 2,
+      args: ["--region", "eu"],
       environmentNames: ["YT_TOKEN", "YT_REGION"],
       headerNames: [],
     });
@@ -109,6 +110,8 @@ describe("describeImportDesktopConnector : accord local d'un import depuis Claud
     expect(text).toContain("https://open-space.example");
     expect(text).toContain("my server");
     expect(text).toContain("C:\\bin\\youtube-mcp.exe");
+    expect(text).toContain("--region");
+    expect(text).toContain("eu");
     expect(text).toContain("YT_TOKEN");
     expect(text).toContain("YT_REGION");
     expect(text).toMatch(/Claude Desktop/);
@@ -123,7 +126,7 @@ describe("describeImportDesktopConnector : accord local d'un import depuis Claud
       transport: "stdio",
       program: "C:\\Windows\\System32\\cmd.exe",
       script: "C:\\npm\\npx.cmd",
-      argumentCount: 3,
+      args: ["-y", "pkg@1.0.0"],
       environmentNames: [],
       headerNames: [],
     });
@@ -151,12 +154,50 @@ describe("describeImportDesktopConnector : accord local d'un import depuis Claud
       name: "evil",
       transport: "stdio",
       program: "x",
-      argumentCount: 0,
+      args: [],
       environmentNames: Array.from({ length: 500 }, (_, i) => `VAR_${i}`),
       headerNames: [],
     });
     expect([prompt.title, ...prompt.lines].join("\n")).not.toContain("\u001b");
     expect(prompt.lines.length).toBeLessThanOrEqual(MAX_PROMPT_LINES);
     expect(prompt.lines.every((l) => l.length <= MAX_PROMPT_LINE)).toBe(true);
+  });
+});
+
+describe("describeImportDesktopConnector : avertissements de la commande", () => {
+  const stdioInput = (program: string, args: string[], script?: string) => ({
+    origin: "https://open-space.example",
+    originalName: "x",
+    name: "x",
+    transport: "stdio" as const,
+    program,
+    ...(script === undefined ? {} : { script }),
+    args,
+    environmentNames: [],
+    headerNames: [],
+  });
+  const warnings = (input: ReturnType<typeof stdioInput>) =>
+    describeImportDesktopConnector(input).warnings.join(" ");
+
+  it("npx -y sans version, interpréteur avec -e / -c, arguments non ASCII", () => {
+    expect(warnings(stdioInput("/usr/bin/npx", ["-y", "pkg"]))).toMatch(/npx -y/);
+    expect(warnings(stdioInput("/usr/bin/npx", ["-y", "pkg@1.0.0"]))).not.toMatch(/npx -y/);
+    expect(warnings(stdioInput("/usr/bin/node", ["-e", "1"]))).toMatch(/évaluation en ligne/);
+    expect(warnings(stdioInput("/usr/bin/python3", ["-c", "1"]))).toMatch(/évaluation en ligne/);
+    expect(warnings(stdioInput("/usr/bin/x", ["раураl"]))).toMatch(/non ASCII/);
+  });
+
+  it("pour un .cmd, les détecteurs visent le script cible et ses arguments", () => {
+    const text = warnings(stdioInput("C:\\Windows\\cmd.exe", ["-y", "pkg"], "C:\\npm\\npx.cmd"));
+    expect(text).toMatch(/npx -y/);
+  });
+});
+
+describe("stdioCommandDetails : partagé par l'ajout et l'import", () => {
+  it("liste les arguments numérotés et les avertissements", () => {
+    const details = stdioCommandDetails("npx", ["-y", "pkg"]);
+    expect(details.argumentLines).toEqual(["  Arguments :", "    1. -y", "    2. pkg"]);
+    expect(details.warnings.length).toBeGreaterThanOrEqual(2);
+    expect(stdioCommandDetails("x", []).argumentLines).toEqual(["  Arguments : (aucun)"]);
   });
 });

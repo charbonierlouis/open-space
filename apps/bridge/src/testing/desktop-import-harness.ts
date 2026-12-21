@@ -9,6 +9,7 @@ import { FakeLogger } from "./fake-logger";
 import { FakeHasher, FakeLocalConsent, FakeProgramResolver } from "./fake-tool-ports";
 import { RecordingEventPublisher } from "./recording-event-publisher";
 
+export const COM_SPEC = "C:\\Windows\\System32\\cmd.exe";
 export const ORIGIN = "https://open-space.example";
 
 /** Déclaration d'un serveur de Claude Desktop (stdio, chemin absolu) ; `over` change ce qu'il faut. */
@@ -48,7 +49,7 @@ export function desktopImportHarness(
   });
   const consent = new FakeLocalConsent();
   const cli = new FakeClaudeMcpCli();
-  const resolver = new FakeProgramResolver(programs);
+  const resolver = new FakeProgramResolver(programs).addFile("C:\\bin\\youtube-mcp.exe", COM_SPEC);
   const importer = new ImportDesktopConnector({
     discover,
     list,
@@ -56,7 +57,7 @@ export function desktopImportHarness(
     consent,
     resolver,
     logger,
-    comSpec: "C:\\Windows\\System32\\cmd.exe",
+    comSpec: COM_SPEC,
   });
   return { reader, catalog, logger, list, discover, consent, cli, resolver, importer };
 }

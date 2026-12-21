@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { desktopImportHarness, desktopServer, ORIGIN } from "../testing/desktop-import-harness";
+import {
+  COM_SPEC,
+  desktopImportHarness,
+  desktopServer,
+  ORIGIN,
+} from "../testing/desktop-import-harness";
 import type { RawMcpServer } from "../domain/connectors/connector-catalog";
+import { MAX_PENDING_CONNECTOR_REQUESTS } from "./add-connector";
 import { ClaudeMcpCliError } from "./ports/claude-mcp-cli";
 
 const SECRET = "sk-secret-123";
@@ -24,7 +30,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
   it("accord : ajoute à Claude Code la configuration complète (variables comprises)", async () => {
     const t = await ready();
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     expect(t.consent.asked).toHaveLength(1);
     expect(t.consent.asked[0]?.collects).toBe("none");
     t.consent.answer({ approved: true });
@@ -47,31 +53,31 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     expect(t.catalog.reads).toBe(2);
   });
 
-  it("aucune valeur secrète dans l'accord, le résultat ni les journaux", async () => {
+  it("aucune valeur secrète d'environnement dans l'accord, le résultat ni les journaux ; arguments montrés dans l'accord seul", async () => {
     const t = await ready([
       desktopServer("youtube", { env: { YT_TOKEN: SECRET }, args: ["--key", ARG_SECRET] }),
     ]);
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     const prompt = JSON.stringify(t.consent.asked);
     t.consent.answer({ approved: true });
     const result = JSON.stringify(await pending);
     const logs = t.logger.infos.concat(t.logger.errors).join("\n");
-    for (const text of [prompt, result, logs]) {
-      expect(text).not.toContain(SECRET);
-      expect(text).not.toContain(ARG_SECRET);
-    }
+    for (const text of [prompt, result, logs]) expect(text).not.toContain(SECRET);
+    // Les arguments sont montrés dans l'accord (local), jamais dans le résultat ni les journaux.
+    expect(prompt).toContain(ARG_SECRET);
+    for (const text of [result, logs]) expect(text).not.toContain(ARG_SECRET);
     expect(prompt).toContain("YT_TOKEN");
   });
 
   it("refus, délai, absence d'invite : aucune écriture", async () => {
     const t = await ready();
     let pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: false });
     expect(await pending).toMatchObject({ reason: "declined" });
     pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: false, reason: "timeout" });
     expect(await pending).toMatchObject({ reason: "timeout" });
     t.consent.interactive = false;
@@ -136,7 +142,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
       uvx: "/usr/bin/uvx",
     });
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     await pending;
     expect(t.cli.added[0]?.configuration).toMatchObject({ command: "/usr/bin/uvx", args: ["srv"] });
@@ -155,7 +161,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
       },
     );
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     await pending;
     expect(t.cli.added[0]?.configuration).toMatchObject({
@@ -170,7 +176,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
       npm: "C:\\npm\\npm.cmd",
     });
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     await pending;
     expect(t.cli.added[0]?.configuration).toMatchObject({
@@ -194,8 +200,9 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
         cmd: "C:\\Windows\\System32\\cmd.exe",
       },
     );
+    t.resolver.addFile("C:\\tools\\run.cmd");
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     await pending;
     expect(t.cli.added[0]?.configuration).toMatchObject({
@@ -214,7 +221,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
       }),
     ]);
     const pending = t.run();
-    await vi_tick();
+    await flushPromises();
     expect(JSON.stringify(t.consent.asked)).not.toContain(SECRET);
     t.consent.answer({ approved: true });
     await pending;
@@ -229,12 +236,12 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     const t = await ready();
     t.cli.addError = new ClaudeMcpCliError("binary_not_found");
     let pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     expect(await pending).toMatchObject({ reason: "binary_not_found" });
     t.cli.addError = new Error(`échec ${SECRET}`);
     pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.answer({ approved: true });
     expect(await pending).toMatchObject({ reason: "failed" });
     expect(t.logger.infos.concat(t.logger.errors).join("\n")).not.toContain(SECRET);
@@ -243,11 +250,11 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
   it("saisie locale qui échoue : failed ; arrêt du bridge : refus", async () => {
     const t = await ready();
     let pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.consent.fail(new Error("terminal fermé"));
     expect(await pending).toMatchObject({ reason: "failed" });
     pending = t.run();
-    await vi_tick();
+    await flushPromises();
     t.importer.abort();
     expect(await pending).toMatchObject({ reason: "declined" });
   });
@@ -256,7 +263,7 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     const t = await ready();
     const a = t.run(undefined, "r1");
     const b = t.run(undefined, "r2");
-    await vi_tick();
+    await flushPromises();
     expect(t.consent.asked).toHaveLength(1);
     t.consent.answer({ approved: true });
     expect(await a).toMatchObject({ requestId: "r1", name: "youtube" });
@@ -265,7 +272,59 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
   });
 });
 
+describe("ImportDesktopConnector : programme existant, file d'accords, identifiants", () => {
+  it("chemin absolu inexistant : program_not_found, aucun accord", async () => {
+    const t = await ready([desktopServer("a", { command: "C:\\absent\\x.exe" })]);
+    expect(await t.run()).toMatchObject({ reason: "program_not_found" });
+    expect(t.consent.asked).toHaveLength(0);
+  });
+
+  it("chemin absolu vers un .cmd inexistant : program_not_found", async () => {
+    const t = await ready([desktopServer("a", { command: "C:\\absent\\run.cmd" })]);
+    expect(await t.run()).toMatchObject({ reason: "program_not_found" });
+    expect(t.consent.asked).toHaveLength(0);
+  });
+
+  it("ComSpec inexistant (cmd hors du PATH) : program_not_found", async () => {
+    const t = await ready([desktopServer("a", { command: "npm" })], [], {
+      npm: "C:\\npm\\npm.cmd",
+    });
+    t.resolver.files.delete(COM_SPEC);
+    expect(await t.run()).toMatchObject({ reason: "program_not_found" });
+    expect(t.consent.asked).toHaveLength(0);
+  });
+
+  it("file des accords pleine : failed, sans accord supplémentaire", async () => {
+    const names = Array.from({ length: MAX_PENDING_CONNECTOR_REQUESTS + 1 }, (_, i) => `s${i}`);
+    const t = await ready(names.map((n) => desktopServer(n)));
+    const started = names.slice(0, MAX_PENDING_CONNECTOR_REQUESTS).map((_, i) => t.run(t.id(i)));
+    await flushPromises();
+    expect(t.consent.asked).toHaveLength(MAX_PENDING_CONNECTOR_REQUESTS);
+    expect(await t.run(t.id(MAX_PENDING_CONNECTOR_REQUESTS))).toMatchObject({ reason: "failed" });
+    expect(t.consent.asked).toHaveLength(MAX_PENDING_CONNECTOR_REQUESTS);
+    t.importer.abort();
+    await Promise.all(started);
+  });
+
+  it("identifiant d'une découverte précédente : unknown_entry", async () => {
+    const t = await ready();
+    const old = t.id();
+    await t.discover.execute();
+    expect(await t.run(old)).toMatchObject({ reason: "unknown_entry" });
+  });
+
+  it("la même entrée demandée par deux origines ne partage pas l'accord", async () => {
+    const t = await ready();
+    const a = t.importer.execute({ requestId: "r1", entryId: t.id(), origin: "https://a.example" });
+    const b = t.importer.execute({ requestId: "r2", entryId: t.id(), origin: "https://b.example" });
+    await flushPromises();
+    expect(t.consent.asked).toHaveLength(2);
+    t.importer.abort();
+    await Promise.all([a, b]);
+  });
+});
+
 /** Laisse les promesses en attente avancer (lectures asynchrones avant l'invite). */
-const vi_tick = async (): Promise<void> => {
+async function flushPromises(): Promise<void> {
   for (let i = 0; i < 50; i += 1) await Promise.resolve();
-};
+}
