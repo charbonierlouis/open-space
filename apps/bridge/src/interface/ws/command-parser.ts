@@ -118,6 +118,7 @@ export type ParsedCommand =
   | { kind: "loginConnector"; name: string }
   /** Retrait d'un connecteur de Claude Code (#290). */
   | { kind: "removeConnector"; requestId: Id; name: string }
+  | { kind: "trustConnector"; name: string; trusted: boolean }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
@@ -1071,6 +1072,17 @@ export function parseAppCommand(raw: string): ParseResult {
         command: { kind: "removeConnector", requestId: data.requestId, name: data.name },
       };
     }
+    case "connector.trust":
+      if (!isClaudeConnectorName(data.name)) {
+        return { ok: false, error: "connector.trust : name invalide" };
+      }
+      if (typeof data.trusted !== "boolean") {
+        return { ok: false, error: "connector.trust : trusted invalide" };
+      }
+      return {
+        ok: true,
+        command: { kind: "trustConnector", name: data.name, trusted: data.trusted },
+      };
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":

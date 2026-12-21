@@ -3,6 +3,7 @@ import {
   CLAUDE_CONNECTOR_ADD_FAILURE_REASONS,
   CLAUDE_CONNECTOR_LOGIN_FAILURE_REASONS,
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS,
+  CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS,
   MAX_CLAUDE_CONNECTOR_NAME_LENGTH,
   MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
   MAX_CLAUDE_CONNECTORS,
@@ -310,5 +311,63 @@ describe("événements de réponse aux commandes (#290)", () => {
     expect(
       parse({ type: "connector.login_failed", name: "a".repeat(101), reason: "failed" }),
     ).toBeNull();
+  });
+});
+
+describe("autorisation automatique d'un connecteur (#297, v28)", () => {
+  it("les types sont déclarés dans la liste exhaustive des événements", () => {
+    expect(BRIDGE_EVENT_TYPES).toContain("connector.trusted");
+    expect(BRIDGE_EVENT_TYPES).toContain("connector.trust_failed");
+  });
+
+  it("connectors.listed : autoAllowed booléen conservé, absent s'il manque (liste d'un bridge v27)", () => {
+    const event = listed([
+      userHttp({ autoAllowed: true }),
+      userStdio({ autoAllowed: false }),
+      claudeai({ autoAllowed: true }),
+    ]);
+    expect(parse(event)).toEqual(event);
+    const old = listed([userHttp()]);
+    expect(parse(old)).toEqual(old);
+  });
+
+  it("autoAllowed non booléen : ignoré, le connecteur reste listé", () => {
+    const parsed = parse(listed([userHttp({ autoAllowed: "oui" })])) as {
+      connectors: Json[];
+    } | null;
+    expect(parsed?.connectors).toHaveLength(1);
+    expect(parsed?.connectors[0]).not.toHaveProperty("autoAllowed");
+  });
+
+  it("un connecteur géré n'est jamais lu « autorisé »", () => {
+    const parsed = parse(listed([managed({ autoAllowed: true })])) as {
+      connectors: Json[];
+    } | null;
+    expect(parsed?.connectors[0]?.autoAllowed).toBe(false);
+  });
+
+  it("connector.trusted : nom valide et booléen exigés, rien d'autre recopié", () => {
+    expect(parse({ type: "connector.trusted", name: "figma", trusted: true, secret: "x" })).toEqual(
+      { type: "connector.trusted", name: "figma", trusted: true },
+    );
+    expect(parse({ type: "connector.trusted", name: "figma", trusted: "oui" })).toBeNull();
+    expect(parse({ type: "connector.trusted", name: " figma", trusted: true })).toBeNull();
+  });
+
+  it.each(CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS)(
+    "connector.trust_failed (%s) passe tel quel",
+    (reason) => {
+      const event = { type: "connector.trust_failed", name: "figma", reason };
+      expect(parse(event)).toEqual(event);
+    },
+  );
+
+  it("connector.trust_failed : raison hors union lue « failed », nom invalide rejeté", () => {
+    expect(parse({ type: "connector.trust_failed", name: "figma", reason: "boom" })).toEqual({
+      type: "connector.trust_failed",
+      name: "figma",
+      reason: "failed",
+    });
+    expect(parse({ type: "connector.trust_failed", name: "", reason: "not_found" })).toBeNull();
   });
 });

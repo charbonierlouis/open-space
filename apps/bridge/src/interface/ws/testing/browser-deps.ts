@@ -51,7 +51,7 @@ export const inertDiscoveryDeps: Pick<CommandDispatcherDeps, "discoverTools"> = 
 /** Connecteurs Claude Code (#290) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
 export const inertConnectorDeps: Pick<
   CommandDispatcherDeps,
-  "listConnectors" | "addConnector" | "loginConnector" | "removeConnector"
+  "listConnectors" | "addConnector" | "loginConnector" | "removeConnector" | "trustConnector"
 > = {
   listConnectors: { execute: () => Promise.resolve({ state: "unavailable" }) },
   addConnector: {
@@ -64,6 +64,10 @@ export const inertConnectorDeps: Pick<
   removeConnector: {
     execute: ({ requestId }) =>
       Promise.resolve({ type: "connector.remove_failed", requestId, reason: "failed" }),
+  },
+  trustConnector: {
+    execute: ({ name }) =>
+      Promise.resolve({ type: "connector.trust_failed", name, reason: "failed" }),
   },
 };
 

@@ -3,6 +3,7 @@ import {
   CLAUDE_CONNECTOR_ADD_FAILURE_REASONS,
   CLAUDE_CONNECTOR_LOGIN_FAILURE_REASONS,
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS,
+  CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS,
   CLAUDE_CONNECTOR_REQUEST_ID_PATTERN,
   CLAUDE_CONNECTOR_SCOPES,
   CLAUDE_CONNECTOR_STATUSES,
@@ -69,6 +70,16 @@ const REMOTE_TRANSPORTS: readonly ClaudeConnectorTransport[] = ["http", "sse"];
 
 /** Un connecteur listé (valeur non fiable) recopié champ par champ, ou `null` s'il est incohérent. */
 function sanitizeConnector(value: unknown): ClaudeConnector | null {
+  const connector = sanitizeConnectorFields(value);
+  if (connector === null || !isObject(value)) return connector;
+  // `autoAllowed` (#297, v28) : booléen seulement, absent d'un bridge v27 ; jamais vrai pour un
+  // connecteur géré (posé par l'administrateur, jamais autorisé d'office).
+  const { autoAllowed } = value;
+  if (typeof autoAllowed !== "boolean") return connector;
+  return { ...connector, autoAllowed: autoAllowed && connector.scope !== "managed" };
+}
+
+function sanitizeConnectorFields(value: unknown): ClaudeConnector | null {
   if (!isObject(value)) return null;
   const { name, scope, status, transport, removable } = value;
   if (!isClaudeConnectorName(name)) return null;
@@ -160,6 +171,18 @@ export function sanitizeConnectorReply(
             type,
             requestId,
             reason: isOneOf(reason, CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS) ? reason : "failed",
+          }
+        : null;
+    case "connector.trusted":
+      return isClaudeConnectorName(name) && typeof fields.trusted === "boolean"
+        ? { type, name, trusted: fields.trusted }
+        : null;
+    case "connector.trust_failed":
+      return isClaudeConnectorName(name)
+        ? {
+            type,
+            name,
+            reason: isOneOf(reason, CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS) ? reason : "failed",
           }
         : null;
     case "connector.login_started":

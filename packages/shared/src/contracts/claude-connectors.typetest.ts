@@ -98,7 +98,8 @@ type RemovedDomainValues =
 export type ClaudeConnectorsContractTypeTests = [
   // Protocole v27, rupture assumée : la plage se réduit à [27, 27] (v26 réservée à l'épopée #223,
   // jamais publiée sur `main`). Un pair plus ancien est refusé proprement (`protocol_mismatch`).
-  Expect<Equal<typeof PROTOCOL_VERSION, 27>>,
+  // v28 (#297) : ajout pur (autorisation automatique), le minimum reste 27.
+  Expect<Equal<typeof PROTOCOL_VERSION, 28>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,
@@ -116,7 +117,7 @@ export type ClaudeConnectorsContractTypeTests = [
   Expect<
     Equal<
       KeysOfUnion<ClaudeConnector>,
-      "name" | "scope" | "status" | "transport" | "url" | "program" | "removable"
+      "name" | "scope" | "status" | "transport" | "url" | "program" | "removable" | "autoAllowed"
     >
   >,
   Expect<Equal<ClaudeConnector["scope"], ClaudeConnectorScope>>,
@@ -190,11 +191,15 @@ export type ClaudeConnectorsContractTypeTests = [
       [connector: Pick<ClaudeConnector, "status" | "transport">]
     >
   >,
-  // Quatre commandes et sept événements, rien d'autre dans les espaces `connector(s).`.
+  // Cinq commandes et neuf événements, rien d'autre dans les espaces `connector(s).`.
   Expect<
     Equal<
       Extract<AppCommandType, `connector${string}`>,
-      "connectors.list" | "connector.add" | "connector.login" | "connector.remove"
+      | "connectors.list"
+      | "connector.add"
+      | "connector.login"
+      | "connector.remove"
+      | "connector.trust"
     >
   >,
   Expect<
@@ -207,8 +212,22 @@ export type ClaudeConnectorsContractTypeTests = [
       | "connector.login_failed"
       | "connector.removed"
       | "connector.remove_failed"
+      | "connector.trusted"
+      | "connector.trust_failed"
     >
   >,
+  // Autorisation automatique (#297) : un nom, un booléen ; refus énumérés, jamais un texte.
+  Expect<Equal<Extract<AppCommand, { type: "connector.trust" }>["trusted"], boolean>>,
+  Expect<
+    Equal<keyof Extract<AppCommand, { type: "connector.trust" }>, "type" | "name" | "trusted">
+  >,
+  Expect<
+    Equal<
+      Extract<BridgeEvent, { type: "connector.trust_failed" }>["reason"],
+      "not_found" | "consent_refused" | "not_allowed" | "failed"
+    >
+  >,
+  Expect<Equal<ClaudeConnector["autoAllowed"], boolean | undefined>>,
   // Commandes : le site ne désigne qu'un nom (de la dernière liste) ou un brouillon sans secret.
   Expect<Equal<keyof ConnectorsList, "type" | "refresh">>,
   Expect<Equal<ConnectorsList["refresh"], true | undefined>>,

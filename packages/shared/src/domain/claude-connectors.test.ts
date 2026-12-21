@@ -6,6 +6,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS,
+  CONNECTOR_TRUST_PROTOCOL_VERSION,
   CLAUDE_CONNECTOR_ADD_FAILURE_REASONS,
   CLAUDE_CONNECTOR_LOGIN_FAILURE_REASONS,
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS,
@@ -26,11 +28,27 @@ import {
 
 describe("version du protocole (#290)", () => {
   it("v27 : rupture assumée, le minimum monte à la nouvelle version", () => {
-    expect(PROTOCOL_VERSION).toBe(27);
     expect(CLAUDE_CONNECTORS_PROTOCOL_VERSION).toBe(27);
     expect(MIN_PROTOCOL_VERSION).toBe(27);
     // La v26 n'existe pas sur `main` : réservée par la branche d'épopée #223, jamais publiée.
     expect(CLAUDE_CONNECTORS_PROTOCOL_VERSION).toBe(CLAUDE_LOGIN_PROTOCOL_VERSION + 2);
+  });
+
+  it("v28 (#297) : ajout pur, le minimum reste 27", () => {
+    expect(PROTOCOL_VERSION).toBe(28);
+    expect(CONNECTOR_TRUST_PROTOCOL_VERSION).toBe(28);
+    expect(MIN_PROTOCOL_VERSION).toBe(27);
+  });
+});
+
+describe("raisons d'échec de connector.trust (#297)", () => {
+  it("not_found, consent_refused, not_allowed, et failed pour un disque en échec", () => {
+    expect(CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS).toEqual([
+      "not_found",
+      "consent_refused",
+      "not_allowed",
+      "failed",
+    ]);
   });
 });
 

@@ -1,5 +1,8 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
-import { CLAUDE_USAGE_PROTOCOL_VERSION } from "@open-space/shared/domain";
+import {
+  CLAUDE_USAGE_PROTOCOL_VERSION,
+  CONNECTOR_TRUST_PROTOCOL_VERSION,
+} from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { adaptForProtocol } from "./protocol-compat";
 
@@ -50,5 +53,54 @@ describe("adaptForProtocol (#15)", () => {
   it("tout autre événement passe tel quel", () => {
     const other: BridgeEvent = { type: "bridge.heartbeat", timestamp: 1 };
     expect(adaptForProtocol(other, OLD)).toBe(other);
+  });
+});
+
+describe("adaptForProtocol — autoAllowed (#297, v28)", () => {
+  const listed: BridgeEvent = {
+    type: "connectors.listed",
+    state: "ok",
+    truncated: false,
+    connectors: [
+      {
+        name: "figma",
+        status: "connected",
+        scope: "user",
+        removable: true,
+        transport: "http",
+        url: "https://mcp.example.com/mcp",
+        autoAllowed: true,
+      },
+      {
+        name: "claude.ai Figma",
+        status: "connected",
+        scope: "claudeai",
+        removable: false,
+        transport: "claudeai",
+        autoAllowed: false,
+      },
+    ],
+  };
+
+  it("v28 : la liste est envoyée telle quelle", () => {
+    expect(adaptForProtocol(listed, CONNECTOR_TRUST_PROTOCOL_VERSION)).toBe(listed);
+  });
+
+  it("v27 : autoAllowed est retiré de chaque connecteur, le reste est intact, l'original aussi", () => {
+    const adapted = adaptForProtocol(listed, CONNECTOR_TRUST_PROTOCOL_VERSION - 1);
+    expect(JSON.stringify(adapted)).not.toContain("autoAllowed");
+    expect(adapted).toMatchObject({
+      type: "connectors.listed",
+      connectors: [
+        { name: "figma", url: "https://mcp.example.com/mcp" },
+        { name: "claude.ai Figma" },
+      ],
+    });
+    expect(JSON.stringify(listed)).toContain("autoAllowed");
+  });
+
+  it("v27 : la liste indisponible et les autres événements passent inchangés", () => {
+    const unavailable: BridgeEvent = { type: "connectors.listed", state: "unavailable" };
+    expect(adaptForProtocol(unavailable, CONNECTOR_TRUST_PROTOCOL_VERSION - 1)).toBe(unavailable);
   });
 });

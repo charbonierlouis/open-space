@@ -75,6 +75,7 @@ import type {
   ClaudeConnectorDraft,
   ClaudeConnectorLoginFailureReason,
   ClaudeConnectorRemoveFailureReason,
+  ClaudeConnectorTrustFailureReason,
   DeliverableOrigin,
   DeliverableReadMode,
   DiscoveryRefusal,
@@ -1135,6 +1136,16 @@ export type BridgeEvent =
    */
   | { type: "connector.removed"; requestId: Id; name: string }
   /**
+   * Réponse à `connector.trust` (#297, v28), à l'émetteur seul : l'autorisation automatique de `name`
+   * vaut désormais `trusted`. Le bridge diffuse ensuite `connectors.listed` (champ `autoAllowed`).
+   */
+  | { type: "connector.trusted"; name: string; trusted: boolean }
+  /**
+   * Échec de `connector.trust` (#297, v28), à l'émetteur seul : rien n'a changé. Raison énumérée
+   * (`ClaudeConnectorTrustFailureReason`), jamais un texte.
+   */
+  | { type: "connector.trust_failed"; name: string; reason: ClaudeConnectorTrustFailureReason }
+  /**
    * Échec de `connector.remove` (#290), à l'émetteur seul : rien n'a été modifié. Raison énumérée
    * seulement. Valeur NON fiable côté web : une raison hors union est lue `failed`.
    */
@@ -1734,6 +1745,22 @@ export type AppCommand =
    */
   | { type: "connector.remove"; requestId: Id; name: string }
   /**
+   * Autorise (`trusted: true`) ou cesse d'autoriser (`false`) AUTOMATIQUEMENT un connecteur (#297,
+   * v28 ; version négociée ≥ `CONNECTOR_TRUST_PROTOCOL_VERSION`, sinon `error`) : les agents
+   * appellent alors ses outils sans demande, écriture chez le service comprise, dans toutes leurs
+   * tâches. Le réglage vit sur l'ordinateur, jamais sur le site.
+   * Réponse à l'émetteur seul : `connector.trusted` (puis `connectors.listed` diffusé) ou
+   * `connector.trust_failed`.
+   *
+   * Contrat de sécurité (valeurs NON fiables) : `name` conforme à `isClaudeConnectorName` et
+   * `trusted` booléen, sinon `error`. Nom présent dans la DERNIÈRE liste du bridge, sinon
+   * `not_found` ; portée `managed`, sinon `not_allowed`. L'ACTIVATION exige un accord LOCAL (file
+   * des accords, comme l'ajout et le retrait) citant le nom et la source du connecteur ; refus,
+   * délai dépassé ou absence d'accord affichable ⇒ `consent_refused`, rien ne change. La
+   * DÉSACTIVATION n'en demande aucun.
+   */
+  | { type: "connector.trust"; name: string; trusted: boolean }
+  /**
    * Demande les modèles accessibles au compte Claude de l'ordinateur (#125), à l'ouverture d'un
    * choix de modèle ; réponse `models.checked` à l'émetteur seul. Sans champ : le bridge interroge
    * le compte avec les options d'authentification des sessions, sans lancer de tâche ni consommer
@@ -1856,6 +1883,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "connector.add": true,
   "connector.login": true,
   "connector.remove": true,
+  "connector.trust": true,
   "models.check": true,
   "claude.check": true,
   "claude.login": true,
@@ -1907,6 +1935,8 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "connector.login_failed": true,
   "connector.removed": true,
   "connector.remove_failed": true,
+  "connector.trusted": true,
+  "connector.trust_failed": true,
   "models.checked": true,
   "claude.checked": true,
   "claude.login_started": true,

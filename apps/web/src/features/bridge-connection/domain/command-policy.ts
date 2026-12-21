@@ -2,6 +2,7 @@ import {
   CEO_CHAT_PROTOCOL_VERSION,
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
+  CONNECTOR_TRUST_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
@@ -17,6 +18,7 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "connector.add": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   "connector.login": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   "connector.remove": CLAUDE_CONNECTORS_PROTOCOL_VERSION,
+  "connector.trust": CONNECTOR_TRUST_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
 };
 
@@ -48,6 +50,14 @@ export function isToolDiscoveryAvailable(state: {
  */
 export function supportsClaudeConnectors(negotiatedVersion: number | null): boolean {
   return (negotiatedVersion ?? 0) >= CLAUDE_CONNECTORS_PROTOCOL_VERSION;
+}
+
+/**
+ * L'autorisation automatique d'un connecteur (#297) — commande `connector.trust` et champ
+ * `autoAllowed` — n'est proposée qu'à un bridge qui la connaît (v28) ; sans version négociée, rien.
+ */
+export function supportsConnectorTrust(negotiatedVersion: number | null): boolean {
+  return (negotiatedVersion ?? 0) >= CONNECTOR_TRUST_PROTOCOL_VERSION;
 }
 
 /** Les connecteurs de Claude Code sont gérables si l'ordinateur est relié ET la version négociée les connaît. */
