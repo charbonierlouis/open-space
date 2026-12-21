@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PROMPT_LINE, MAX_PROMPT_LINES, MAX_PROMPT_TITLE } from "../tools/link-prompt";
-import { describeAddConnector, describeRemoveConnector } from "./connector-prompts";
+import {
+  describeAddConnector,
+  describeImportDesktopConnector,
+  describeRemoveConnector,
+} from "./connector-prompts";
 
 const stdio = {
   name: "github",
@@ -81,5 +85,78 @@ describe("describeRemoveConnector : accord local d'un retrait", () => {
     expect(prompt.title).not.toContain("\u202e");
     expect(prompt.title).not.toContain("\u0007");
     expect(prompt.title).toContain("[U+202E]");
+  });
+});
+
+describe("describeImportDesktopConnector : accord local d'un import depuis Claude Desktop", () => {
+  const base = {
+    origin: "https://open-space.example",
+    originalName: "my server",
+    name: "my-server",
+  };
+
+  it("commande locale : noms, programme résolu, nombre d'arguments, noms des variables, sans saisie", () => {
+    const prompt = describeImportDesktopConnector({
+      ...base,
+      transport: "stdio",
+      program: "C:\\bin\\youtube-mcp.exe",
+      argumentCount: 2,
+      environmentNames: ["YT_TOKEN", "YT_REGION"],
+      headerNames: [],
+    });
+    const text = [prompt.title, ...prompt.lines, ...prompt.warnings].join("\n");
+    expect(prompt.title).toContain("my-server");
+    expect(text).toContain("https://open-space.example");
+    expect(text).toContain("my server");
+    expect(text).toContain("C:\\bin\\youtube-mcp.exe");
+    expect(text).toContain("YT_TOKEN");
+    expect(text).toContain("YT_REGION");
+    expect(text).toMatch(/Claude Desktop/);
+    expect(prompt.warnings.join(" ")).toMatch(/s'exécutera sur cet ordinateur/);
+    expect(prompt.collects).toBe("none");
+    expect(prompt.question).toMatch(/Importer/);
+  });
+
+  it("lancement d'un script Windows : le script cible est affiché", () => {
+    const prompt = describeImportDesktopConnector({
+      ...base,
+      transport: "stdio",
+      program: "C:\\Windows\\System32\\cmd.exe",
+      script: "C:\\npm\\npx.cmd",
+      argumentCount: 3,
+      environmentNames: [],
+      headerNames: [],
+    });
+    expect(prompt.lines.join("\n")).toContain("C:\\npm\\npx.cmd");
+  });
+
+  it("serveur distant : adresse et noms des en-têtes seulement", () => {
+    const prompt = describeImportDesktopConnector({
+      ...base,
+      transport: "http",
+      address: "https://mcp.example.com/mcp",
+      environmentNames: [],
+      headerNames: ["Authorization"],
+    });
+    const text = prompt.lines.join("\n");
+    expect(text).toContain("https://mcp.example.com/mcp");
+    expect(text).toContain("Authorization");
+    expect(prompt.collects).toBe("none");
+  });
+
+  it("neutralise les caractères de contrôle d'un nom hostile et borne le texte", () => {
+    const prompt = describeImportDesktopConnector({
+      ...base,
+      originalName: "evil\u001b[2J\nname",
+      name: "evil",
+      transport: "stdio",
+      program: "x",
+      argumentCount: 0,
+      environmentNames: Array.from({ length: 500 }, (_, i) => `VAR_${i}`),
+      headerNames: [],
+    });
+    expect([prompt.title, ...prompt.lines].join("\n")).not.toContain("\u001b");
+    expect(prompt.lines.length).toBeLessThanOrEqual(MAX_PROMPT_LINES);
+    expect(prompt.lines.every((l) => l.length <= MAX_PROMPT_LINE)).toBe(true);
   });
 });
