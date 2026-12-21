@@ -27,11 +27,14 @@ export function ShopCatalogue({
   onHire,
   hireButtonId,
   customProfiles,
+  hiredIds,
   customError,
   onRetryCustom,
   onCreate,
   createButtonId,
 }: {
+  /** Profils déjà embauchés (#300) : badge « Déjà embauché » et embauche désactivée. */
+  hiredIds: ReadonlySet<string>;
   /** Profils créés par l'utilisateur (« Mes agents »). */
   customProfiles: readonly RecruitmentProfile[];
   /** Lecture de « Mes agents » en échec : message et « Réessayer » au lieu d'une liste vide muette. */
@@ -48,7 +51,7 @@ export function ShopCatalogue({
   hireButtonId: (profileId: string) => string;
 }) {
   const uid = useId();
-  const cards = shopCards([...RECRUITMENT_CATALOGUE, ...customProfiles]);
+  const cards = shopCards([...RECRUITMENT_CATALOGUE, ...customProfiles], hiredIds);
   const sections = splitSections(cards, filter);
   const shownCount = sections.mine.length + sections.catalogue.length;
   const showMine = showCreateCard(filter);
@@ -190,6 +193,11 @@ function ShopCardItem({
               Créé par vous
             </p>
           )}
+          {card.hired && (
+            <p className="mb-1 ml-1 inline-block rounded-full bg-[#E4E4EB] px-2 py-0.5 text-[11px] font-bold text-[#3F3E4A] first:ml-0">
+              Déjà embauché
+            </p>
+          )}
           <h3 id={`${uid}-${card.id}`} className="text-[17px] font-bold">
             {card.name}
           </h3>
@@ -199,12 +207,26 @@ function ShopCardItem({
         <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
           <CapabilityList sections={card.permissions} />
         </div>
+        {card.hiredReason !== null && (
+          <p id={`${uid}-${card.id}-hired`} className="sr-only">
+            {card.hiredReason}
+          </p>
+        )}
+        {/* aria-disabled (et non disabled) : le bouton reste atteignable au clavier et sa raison est annoncée. */}
         <button
           type="button"
           id={hireButtonId(card.id)}
           aria-label={`Embaucher ${card.name}`}
-          onClick={() => onHire(card.id)}
-          className={`min-h-11 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+          aria-disabled={card.hired || undefined}
+          aria-describedby={card.hired ? `${uid}-${card.id}-hired` : undefined}
+          onClick={() => {
+            if (!card.hired) onHire(card.id);
+          }}
+          className={`min-h-11 rounded-2xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
+            card.hired
+              ? "cursor-not-allowed bg-[#E4E4EB] text-[#3F3E4A]"
+              : "bg-[#4F46E5] text-white hover:bg-[#4338CA]"
+          }`}
         >
           Embaucher<span className="max-sm:hidden"> {card.name}</span>
         </button>

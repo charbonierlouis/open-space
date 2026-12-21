@@ -32,6 +32,15 @@ describe("describeHireFailure", () => {
       "Plein.",
     );
   });
+  it("explique clairement qu'un profil est déjà embauché et que la liste est à jour", () => {
+    const message = describeHireFailure({
+      kind: "rejected",
+      code: "profile_already_hired",
+      message: "Ce profil est déjà embauché dans votre entreprise.",
+    });
+    expect(message).toMatch(/déjà embauché/);
+    expect(message).toMatch(/liste.*à jour/);
+  });
   it("explique un échec « indisponible » sans affirmer que rien n'a été fait", () => {
     const message = describeHireFailure({ kind: "unavailable" });
     expect(message).toMatch(/Données indisponibles/);

@@ -22,7 +22,9 @@ export async function attemptHire(
 export function describeHireFailure(failure: HireFromCatalogueFailure): string {
   switch (failure.kind) {
     case "rejected":
-      return failure.message;
+      return failure.code === "profile_already_hired"
+        ? "Ce profil est déjà embauché dans votre entreprise (peut-être depuis un autre onglet) : la liste est à jour, retournez à la boutique."
+        : failure.message;
     case "not_ready":
       return `${UNAVAILABLE_TITLE} : réessayez quand la liste est chargée.`;
     case "unknown_profile":

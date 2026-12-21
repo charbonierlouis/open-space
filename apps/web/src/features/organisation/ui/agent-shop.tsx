@@ -12,7 +12,13 @@ import { useOrganisation } from "./organisation-provider";
 import { agencyAvailability, shopScreen } from "./recruitment-view";
 import { ShopCatalogue } from "./shop-catalogue";
 import { useCustomProfiles } from "./use-custom-profiles";
-import { INITIAL_SHOP_TAB, SHOP_TABS, type ShopFilter, type ShopTab } from "./shop-view";
+import {
+  INITIAL_SHOP_TAB,
+  SHOP_TABS,
+  hiredProfileIds,
+  type ShopFilter,
+  type ShopTab,
+} from "./shop-view";
 import { moveChoice } from "./task-assign-view";
 import { WorkflowsWindow } from "./workflows-window";
 
@@ -28,7 +34,7 @@ function AgentsTab({
   onBuild: () => void;
   onHired: (agent: Agent, officeId: Id) => void;
 }) {
-  const { status, reload, hiring } = useOrganisation();
+  const { status, reload, hiring, agentsByOffice } = useOrganisation();
   const uid = useId();
   const [step, setStep] = useState<string | null>(null);
   const [filter, setFilter] = useState<ShopFilter>("all");
@@ -89,6 +95,7 @@ function AgentsTab({
           onFilterChange={setFilter}
           hireButtonId={buttonId}
           customProfiles={custom.profiles}
+          hiredIds={hiredProfileIds(Object.values(agentsByOffice).flat())}
           customError={custom.list.status === "error" ? custom.list : null}
           onRetryCustom={custom.retry}
           createButtonId={createButtonId}
