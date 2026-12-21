@@ -57,6 +57,8 @@ import { ClaudeCodeMcpCli } from "./infrastructure/system/claude-mcp-cli";
 import type { UserMcpState } from "./infrastructure/claude-sdk/user-mcp-options";
 import { UserMcpPolicy } from "./infrastructure/claude-sdk/user-mcp-policy";
 import { TerminalClaudeConnectorLogin } from "./infrastructure/system/terminal-claude-connector-login";
+import { DiscoverDesktopConnectors } from "./application/discover-desktop-connectors";
+import { ImportDesktopConnector } from "./application/import-desktop-connector";
 import { createDiscoveryCore } from "./application/discovery-core";
 import type { ClaudeConfigReader } from "./application/ports/claude-config-reader";
 import { locateClaudeConfig } from "./infrastructure/claude-config/claude-config-locations";
@@ -450,6 +452,24 @@ export async function composeBridge(
     logger,
     pluginsRoot: config.pluginsRoot,
   });
+  // Import des connecteurs de Claude Desktop (#358) : lecture seule du fichier de Claude Desktop, accord
+  // LOCAL dans la MÊME file que l'ajout, le retrait, la liaison et la confiance (une invite à la fois).
+  const discoverClaudeDesktop = new DiscoverDesktopConnectors({
+    reader: claudeConfigReader,
+    list: listConnectors,
+    hasher: toolAdapters.hasher,
+    ids: new CryptoDiscoveryEntryIds(),
+    logger,
+  });
+  const importDesktopConnector = new ImportDesktopConnector({
+    discover: discoverClaudeDesktop,
+    list: listConnectors,
+    cli: connectorAdapters.cli,
+    consent: toolAdapters.consent,
+    resolver: toolAdapters.resolver,
+    logger,
+    ...(process.env.ComSpec === undefined ? {} : { comSpec: process.env.ComSpec }),
+  });
   const core = createSessionCore({
     authHealth: authStatus,
     tools,
@@ -546,6 +566,8 @@ export async function composeBridge(
       loginConnector,
       removeConnector,
       trustConnector,
+      discoverClaudeDesktop,
+      importDesktopConnector,
       readDeliverable,
       revealDeliverable,
       decideCeo,
@@ -587,6 +609,7 @@ export async function composeBridge(
       addConnector.abort();
       removeConnector.abort();
       trustConnector.abort();
+      importDesktopConnector.abort();
       return core.shutdown.execute();
     },
   });

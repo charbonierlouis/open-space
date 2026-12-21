@@ -23,13 +23,13 @@ import type {
   PROTOCOL_VERSION,
 } from "../domain";
 import type { CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION as CONTRACT_CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION } from "./protocol";
-import {
+import type {
   APP_COMMAND_TYPES,
   BRIDGE_EVENT_TYPES,
-  type AppCommand,
-  type AppCommandType,
-  type BridgeEvent,
-  type BridgeEventType,
+  AppCommand,
+  AppCommandType,
+  BridgeEvent,
+  BridgeEventType,
 } from "./protocol";
 
 type Equal<A, B> =
@@ -150,12 +150,12 @@ export type ClaudeDesktopConnectorsTypeTests = [
 ];
 
 // Un type d'entrée « other » n'est jamais importable.
-// @ts-expect-error `other` est toujours refusé
 export const importableOther: OtherEntry = {
   entryId: "a",
   sourceName: "x",
   secretCount: 0,
   transport: "other",
+  // @ts-expect-error `other` est toujours refusé
   importable: true,
   name: "x",
 };

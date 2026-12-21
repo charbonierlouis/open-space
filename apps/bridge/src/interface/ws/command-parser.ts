@@ -34,6 +34,7 @@ import {
   TOOL_NAME_PATTERN,
   MAX_AGENT_TOOL_NAME_LENGTH,
   CLAUDE_CONNECTOR_REQUEST_ID_PATTERN,
+  CLAUDE_DESKTOP_ENTRY_ID_PATTERN,
   isClaudeConnectorName,
   isSkillLevel,
   isSkillName,
@@ -119,6 +120,10 @@ export type ParsedCommand =
   /** Retrait d'un connecteur de Claude Code (#290). */
   | { kind: "removeConnector"; requestId: Id; name: string }
   | { kind: "trustConnector"; name: string; trusted: boolean }
+  /** Découverte des serveurs de Claude Desktop (#358) : aucun champ lu, le site ne désigne aucun fichier. */
+  | { kind: "discoverClaudeDesktop" }
+  /** Import d'une entrée découverte (#358) : identifiants conformes, jugés ensuite contre la dernière découverte. */
+  | { kind: "importDesktopConnector"; requestId: Id; entryId: string }
   /** Modèles accessibles au compte (#125) : aucun champ lu. */
   | { kind: "checkModels" }
   | { kind: "checkClaudeSignIn" }
@@ -1083,6 +1088,34 @@ export function parseAppCommand(raw: string): ParseResult {
         ok: true,
         command: { kind: "trustConnector", name: data.name, trusted: data.trusted },
       };
+    case "connectors.discover_claude_desktop":
+      // Aucun champ : un champ inconnu est refusé. Le refus sous la v29 est fait par le dispatcher.
+      if (Object.keys(data).length > 1) {
+        return { ok: false, error: "connectors.discover_claude_desktop : champ inconnu" };
+      }
+      return { ok: true, command: { kind: "discoverClaudeDesktop" } };
+    case "connector.import": {
+      if (Object.keys(data).some((key) => !["type", "requestId", "entryId"].includes(key))) {
+        return { ok: false, error: "connector.import : champ inconnu" };
+      }
+      if (
+        typeof data.requestId !== "string" ||
+        !CLAUDE_CONNECTOR_REQUEST_ID_PATTERN.test(data.requestId)
+      ) {
+        return { ok: false, error: "connector.import : requestId invalide" };
+      }
+      if (typeof data.entryId !== "string" || !CLAUDE_DESKTOP_ENTRY_ID_PATTERN.test(data.entryId)) {
+        return { ok: false, error: "connector.import : entryId invalide" };
+      }
+      return {
+        ok: true,
+        command: {
+          kind: "importDesktopConnector",
+          requestId: data.requestId,
+          entryId: data.entryId,
+        },
+      };
+    }
     case "browser.watch":
     case "browser.unwatch":
     case "browser.stop":

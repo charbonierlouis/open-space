@@ -71,6 +71,8 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
       },
     },
     trustConnector: inertConnectorDeps.trustConnector,
+    discoverClaudeDesktop: inertConnectorDeps.discoverClaudeDesktop,
+    importDesktopConnector: inertConnectorDeps.importDesktopConnector,
     ...over,
   });
   const dispatch = (command: object, protocolVersion = PROTOCOL_VERSION) =>

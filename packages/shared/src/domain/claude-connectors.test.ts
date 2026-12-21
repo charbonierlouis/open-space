@@ -35,7 +35,7 @@ describe("version du protocole (#290)", () => {
   });
 
   it("v28 (#297) : ajout pur, le minimum reste 27", () => {
-    expect(PROTOCOL_VERSION).toBe(28);
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(28);
     expect(CONNECTOR_TRUST_PROTOCOL_VERSION).toBe(28);
     expect(MIN_PROTOCOL_VERSION).toBe(27);
   });

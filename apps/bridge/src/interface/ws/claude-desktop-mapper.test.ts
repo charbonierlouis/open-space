@@ -60,7 +60,7 @@ describe("toClaudeDesktopDiscovered (#358)", () => {
         }),
       ]),
     );
-    const mapped = (event as { entries: Record<string, unknown>[] }).entries[0]!;
+    const mapped = (event as unknown as { entries: Record<string, unknown>[] }).entries[0]!;
     expect(mapped).toMatchObject({ importable: false, refusal: "invalid_name" });
     expect("name" in mapped).toBe(false);
     expect("program" in mapped).toBe(false);
