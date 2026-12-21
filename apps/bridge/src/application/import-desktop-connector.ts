@@ -127,12 +127,9 @@ export class ImportDesktopConnector {
       launch = resolution.launch;
     }
     if (!consent.interactive) return { ok: false, reason: "no_local_approval" };
-    const configuration = configurationOf(
-      declaration,
-      assessment.transport,
-      launch,
-      assessment.url,
-    );
+    // Déjà jugée par l'évaluation (`invalid_url`) : https ou hôte local, sans caractère de contrôle.
+    const originalUrl = typeof declaration.url === "string" ? declaration.url : undefined;
+    const configuration = configurationOf(declaration, assessment.transport, launch, originalUrl);
     if (configuration === undefined) return { ok: false, reason: "not_importable" };
     let decision;
     try {
@@ -150,6 +147,11 @@ export class ImportDesktopConnector {
                 ...(launch.script === undefined ? {} : { script: launch.script }),
               }),
           ...(assessment.url === undefined ? {} : { address: assessment.url }),
+          // Adresse d'origine différente de l'adresse nettoyée : reprise telle quelle, non affichée.
+          fullAddressKept:
+            assessment.url !== undefined &&
+            originalUrl !== undefined &&
+            originalUrl !== assessment.url,
           environmentNames: Object.keys(declaration.env),
           headerNames: Object.keys(declaration.headers),
         }),
@@ -231,7 +233,11 @@ export class ImportDesktopConnector {
   }
 }
 
-/** Configuration à passer à `claude mcp add-json` : variables et en-têtes repris du fichier. */
+/**
+ * Configuration à passer à `claude mcp add-json` : variables, en-têtes et adresse D'ORIGINE repris du
+ * fichier (l'adresse nettoyée ne sert qu'à l'affichage et au WebSocket ; elle perdrait le jeton).
+ * Elle ne sort pas de l'ordinateur (entrée standard de la CLI).
+ */
 function configurationOf(
   declaration: DesktopDeclaration,
   transport: "stdio" | "http" | "sse",

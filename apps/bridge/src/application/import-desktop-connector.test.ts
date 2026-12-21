@@ -232,6 +232,47 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
     });
   });
 
+  it.each([
+    ["jeton en requête", "https://exemple.test/mcp?token=abc123"],
+    ["identifiants user:pass@", "https://user:pass123@exemple.test/mcp"],
+    ["fragment", "https://exemple.test/mcp#frag789"],
+  ])(
+    "serveur distant avec %s : l'adresse d'origine exacte est envoyée à la CLI, jamais montrée ni journalisée",
+    async (_label, url) => {
+      const t = await ready([
+        desktopServer("remote", { transport: "http", command: undefined, url }),
+      ]);
+      const pending = t.run();
+      await flushPromises();
+      const prompt = JSON.stringify(t.consent.asked);
+      expect(prompt).toContain(
+        "l'adresse complète (avec ses paramètres) est reprise de Claude Desktop, non affichée",
+      );
+      t.consent.answer({ approved: true });
+      const result = JSON.stringify(await pending);
+      expect(t.cli.added[0]?.configuration).toEqual({ type: "http", url });
+      const logs = t.logger.infos.concat(t.logger.errors).join("\n");
+      for (const secret of ["abc123", "pass123", "frag789"]) {
+        for (const text of [prompt, result, logs]) expect(text).not.toContain(secret);
+      }
+    },
+  );
+
+  it("adresse sans partie retirée : pas d'avertissement d'adresse complète", async () => {
+    const t = await ready([
+      desktopServer("remote", {
+        transport: "http",
+        command: undefined,
+        url: "https://mcp.example.com/mcp",
+      }),
+    ]);
+    const pending = t.run();
+    await flushPromises();
+    expect(JSON.stringify(t.consent.asked)).not.toContain("adresse complète");
+    t.consent.answer({ approved: false });
+    await pending;
+  });
+
   it("erreurs de la CLI : raison énumérée, jamais le message", async () => {
     const t = await ready();
     t.cli.addError = new ClaudeMcpCliError("binary_not_found");
