@@ -28,6 +28,7 @@ describe("état des connecteurs de Claude Code", () => {
       refreshing: false,
       working: [],
       adding: false,
+      trusting: {},
       notice: null,
     });
   });
@@ -58,6 +59,7 @@ describe("état des connecteurs de Claude Code", () => {
       refreshing: false,
       working: [],
       adding: false,
+      trusting: {},
       notice: { kind: "unlinked" },
     });
   });
@@ -153,5 +155,56 @@ describe("état des connecteurs de Claude Code", () => {
     const snapshot = JSON.stringify(before);
     applyConnectorsEvent(before, { type: "remove_started", name: "slack" });
     expect(JSON.stringify(before)).toBe(snapshot);
+  });
+});
+
+describe("autorisation automatique d'un connecteur (#298)", () => {
+  it("une demande en cours est suivie par nom, avec son sens, et rien n'est annoncé", () => {
+    const state = run([{ type: "trust_started", name: "slack", trusted: true }]);
+    expect(state.trusting).toEqual({ slack: true });
+    expect(state.notice).toBeNull();
+  });
+
+  it("réussie : la demande se termine et le résultat est annoncé, la liste n'est pas touchée", () => {
+    const base = run([
+      { type: "listed", list },
+      { type: "trust_started", name: "slack", trusted: true },
+    ]);
+    const done = applyConnectorsEvent(base, {
+      type: "trust_done",
+      name: "slack",
+      trusted: true,
+      outcome: { ok: true, name: "slack", trusted: true },
+    });
+    expect(done.trusting).toEqual({});
+    expect(done.notice).toEqual({ kind: "trusted", name: "slack", trusted: true });
+    expect(done.list).toEqual(list);
+  });
+
+  it("refusée : rien ne change, la raison est annoncée", () => {
+    const state = run([
+      { type: "trust_started", name: "slack", trusted: true },
+      {
+        type: "trust_done",
+        name: "slack",
+        trusted: true,
+        outcome: { ok: false, reason: "consent_refused" },
+      },
+    ]);
+    expect(state.trusting).toEqual({});
+    expect(state.notice).toEqual({
+      kind: "trust_failed",
+      name: "slack",
+      trusted: true,
+      reason: "consent_refused",
+    });
+  });
+
+  it("la perte du lien efface les demandes en cours", () => {
+    const state = run([
+      { type: "trust_started", name: "slack", trusted: true },
+      { type: "unlinked" },
+    ]);
+    expect(state.trusting).toEqual({});
   });
 });

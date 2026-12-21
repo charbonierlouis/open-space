@@ -5304,8 +5304,14 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
     `not_found`, rien d'écrit). Désactivation = aucun accord, idempotente. `ListConnectors` renseigne
     `autoAllowed` (empreintes gardées en mémoire, jamais envoyées) et rediffuse la liste si une
     empreinte change hors d'Open Space.
-  - **À venir (#298)** : interrupteur dans la fenêtre Outils et « Toujours autoriser ce connecteur »
-    dans la demande de permission.
+  - **Interface (#298)** : interrupteur « Autoriser automatiquement » par connecteur (rôle `switch`,
+    avertissement et état en toutes lettres, masqué sous v28, désactivé avec sa raison pour un
+    connecteur géré) ; bouton « Toujours autoriser ce connecteur » dans la demande de permission
+    (`connector-trust-flow.ts` : la réponse `allow` ne part qu'APRÈS l'accord local) ; mention
+    « Accordé automatiquement » sur l'appel d'outil du fil, relevée à l'arrivée de l'appel
+    (`LiveSessions`, règle `autoAllowedServers`). `connector.trust` n'ayant pas de `requestId`, la
+    réponse se reconnaît à son nom de connecteur. Le lien outil ↔ connecteur (`mcp__<serveur>__`) répète
+    la normalisation du bridge dans `organisation/domain/connector-trust.ts`.
 - **Web, Organisation** :
   - domaine : `claude-connector-draft.ts` (`createClaudeConnectorDraft`, mêmes règles que le
     bridge) ; outils de l'entreprise réduits à `plugin` | `browser` ; `Agent` sans `connectorLevels` ;
@@ -5315,7 +5321,8 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
     `PermissionChange = { levels?, skillLevels? }` ;
   - infrastructure : adapter `BridgeClaudeConnectors` (couche anti-corruption sur la connexion au
     bridge, événements revalidés) ; composé par `ui/compose-claude-connectors.ts` et fourni aux
-    écrans par `src/app` (`live-work-provider.tsx`, `ClaudeConnectorsAccess { available, bridge }`) ;
+    écrans par `src/app` (`live-work-provider.tsx`, `ClaudeConnectorsAccess { available,
+trustSupported, bridge }`) ;
   - présentation : section « Connecteurs de Claude Code » de la fenêtre Outils (portée, badge d'état,
     « Se connecter », « Retirer », mention claude.ai, lecture seule `managed`, « Ajouter un
     connecteur » sans champ secret) ; plus de connecteur dans les accès en cascade ni sur la fiche ;

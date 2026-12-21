@@ -110,6 +110,8 @@ describe("ligne d'un connecteur", () => {
       login: null,
       remove: { label: "Retirer", accessibleLabel: "Retirer slack", disabled: false },
       note: null,
+      autoAllow: null,
+      awaitingConsent: false,
     });
   });
 
@@ -350,5 +352,98 @@ describe("formulaire « Ajouter un connecteur »", () => {
       url: "https://mcp.slack.com/mcp",
       command: "",
     });
+  });
+});
+
+describe("interrupteur « Autoriser automatiquement » (#298)", () => {
+  const trusted: ClaudeConnector = { ...slack, autoAllowed: true };
+
+  it("masqué quand la version négociée ne connaît pas l'autorisation (inférieure à 28)", () => {
+    expect(connectorRowView(slack, false).autoAllow).toBeNull();
+    expect(connectorRowView(slack, false, { trustSupported: false }).autoAllow).toBeNull();
+  });
+
+  it("reflète autoAllowed : absent ou faux = désactivé, vrai = activé, avec un état en toutes lettres", () => {
+    const off = connectorRowView(slack, false, { trustSupported: true }).autoAllow;
+    const on = connectorRowView(trusted, false, { trustSupported: true }).autoAllow;
+    expect(off).toMatchObject({ checked: false, stateLabel: "Désactivé", disabled: false });
+    expect(on).toMatchObject({ checked: true, stateLabel: "Activé", disabled: false });
+  });
+
+  it("nomme le connecteur et porte l'avertissement", () => {
+    expect(connectorRowView(slack, false, { trustSupported: true }).autoAllow).toMatchObject({
+      label: "Autoriser automatiquement",
+      accessibleLabel: "Autoriser automatiquement slack",
+      warning: "Les agents agiront sans vous demander, y compris pour modifier.",
+    });
+  });
+
+  it("un connecteur géré : désactivé, éteint, avec la raison", () => {
+    expect(
+      connectorRowView({ ...corporate, autoAllowed: true }, false, { trustSupported: true })
+        .autoAllow,
+    ).toMatchObject({
+      checked: false,
+      disabled: true,
+      reason: "Géré par votre organisation : son autorisation ne peut pas être modifiée ici.",
+    });
+  });
+
+  it("un connecteur claude.ai peut être autorisé", () => {
+    expect(connectorRowView(figma, false, { trustSupported: true }).autoAllow).toMatchObject({
+      disabled: false,
+      reason: null,
+    });
+  });
+
+  it("pendant une demande : désactivé, et « Confirmez sur votre ordinateur » seulement pour une activation", () => {
+    const activating = connectorRowView(slack, false, { trustSupported: true, trusting: true });
+    expect(activating.autoAllow?.disabled).toBe(true);
+    expect(activating.awaitingConsent).toBe(true);
+    const deactivating = connectorRowView(trusted, false, {
+      trustSupported: true,
+      trusting: false,
+    });
+    expect(deactivating.autoAllow?.disabled).toBe(true);
+    expect(deactivating.awaitingConsent).toBe(false);
+  });
+
+  it("la section suit l'état : demandes en cours et version prise en charge", () => {
+    const state = {
+      ...READY([slack, { ...trusted, name: "notion" }]),
+      trusting: { slack: true },
+    };
+    const view = claudeConnectorsView(state, { available: true, trustSupported: true });
+    expect(view.kind === "ready" && view.rows.map((row) => row.autoAllow?.disabled)).toEqual([
+      true,
+      false,
+    ]);
+    const old = claudeConnectorsView(READY([slack]), { available: true });
+    expect(old.kind === "ready" && old.rows[0]?.autoAllow).toBeNull();
+  });
+
+  it("annonces : activé, désactivé, et chaque raison d'échec en français, sans toucher à rien", () => {
+    const text = (notice: Parameters<typeof connectorNoticeView>[0]) => connectorNoticeView(notice);
+    expect(text({ kind: "trusted", name: "slack", trusted: true })).toEqual({
+      tone: "ok",
+      text: "Les agents utilisent désormais slack sans demander.",
+    });
+    expect(text({ kind: "trusted", name: "slack", trusted: false })).toEqual({
+      tone: "ok",
+      text: "Les agents demanderont de nouveau avant d'utiliser slack.",
+    });
+    const failed = (
+      reason:
+        "consent_refused" | "not_found" | "not_allowed" | "failed" | "no_answer" | "not_linked",
+    ) => text({ kind: "trust_failed", name: "slack", trusted: true, reason });
+    expect(failed("consent_refused")).toEqual({
+      tone: "error",
+      text: "Autorisation de slack refusée sur votre ordinateur : rien n'a été modifié.",
+    });
+    expect(failed("not_found").text).toContain("actualisez la liste");
+    expect(failed("not_allowed").text).toContain("organisation");
+    expect(failed("failed").text).toContain("réessayez");
+    expect(failed("no_answer").text).toContain("n'a pas répondu");
+    expect(failed("not_linked").text).toContain("Reliez votre ordinateur");
   });
 });

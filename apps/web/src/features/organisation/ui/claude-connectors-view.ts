@@ -2,7 +2,9 @@ import {
   canLogInClaudeConnector,
   type ClaudeConnector,
   type ClaudeConnectorStatus,
+  type ClaudeConnectorTrustFailureReason,
 } from "@open-space/shared/domain";
+import type { ConnectorLinkFailure } from "../application/claude-connectors-bridge";
 import type { ConnectorNotice, ConnectorsState } from "../application/claude-connectors-state";
 import { createClaudeConnectorDraft } from "../domain/claude-connector-draft";
 import type { ConnectorDraftInput } from "../domain/claude-connector-draft";
@@ -24,6 +26,10 @@ export const CONNECTORS_TEXT = {
   approval: "L'ajout et le retrait se confirment sur votre ordinateur.",
   claudeAi: "À retirer depuis claude.ai",
   managed: "Lecture seule : géré par votre organisation",
+  autoAllowLabel: "Autoriser automatiquement",
+  autoAllowWarning: "Les agents agiront sans vous demander, y compris pour modifier.",
+  autoAllowManaged: "Géré par votre organisation : son autorisation ne peut pas être modifiée ici.",
+  awaitingConsent: "Confirmez sur votre ordinateur…",
 } as const;
 
 const SCOPE_LABELS = {
@@ -49,6 +55,22 @@ export interface ConnectorButtonView {
   readonly disabled: boolean;
 }
 
+/** Interrupteur « Autoriser automatiquement » d'un connecteur (#298). */
+export interface ConnectorAutoAllowView {
+  readonly checked: boolean;
+  /** Pendant une demande, ou pour un connecteur géré. */
+  readonly disabled: boolean;
+  readonly label: string;
+  /** Nom lu par un lecteur d'écran : l'interrupteur nomme le connecteur. */
+  readonly accessibleLabel: string;
+  /** L'état en toutes lettres : jamais porté par la couleur seule. */
+  readonly stateLabel: "Activé" | "Désactivé";
+  /** Ce que cela implique ; lu avec l'interrupteur. */
+  readonly warning: string;
+  /** Pourquoi il est désactivé (connecteur géré), sinon `null`. */
+  readonly reason: string | null;
+}
+
 export interface ConnectorRowView {
   readonly name: string;
   readonly initial: string;
@@ -61,6 +83,10 @@ export interface ConnectorRowView {
   readonly remove: ConnectorButtonView | null;
   /** Mention à la place du bouton « Retirer » (claude.ai, géré). */
   readonly note: string | null;
+  /** `null` : version négociée inférieure à 28, l'interrupteur n'est pas proposé. */
+  readonly autoAllow: ConnectorAutoAllowView | null;
+  /** L'accord se donne sur l'ordinateur (activation en cours, ou autre opération en attente d'accord). */
+  readonly awaitingConsent: boolean;
 }
 
 /** Initiale sûre : première lettre ou chiffre du nom (un nom commençant par `<` ne donne pas `<`). */
@@ -78,7 +104,30 @@ function detailOf(connector: ClaudeConnector): string | null {
   }
 }
 
-export function connectorRowView(connector: ClaudeConnector, working: boolean): ConnectorRowView {
+function autoAllowView(connector: ClaudeConnector, busy: boolean): ConnectorAutoAllowView {
+  const managed = connector.scope === "managed";
+  const checked = !managed && connector.autoAllowed === true;
+  return {
+    checked,
+    disabled: managed || busy,
+    label: CONNECTORS_TEXT.autoAllowLabel,
+    accessibleLabel: `${CONNECTORS_TEXT.autoAllowLabel} ${connector.name}`,
+    stateLabel: checked ? "Activé" : "Désactivé",
+    warning: CONNECTORS_TEXT.autoAllowWarning,
+    reason: managed ? CONNECTORS_TEXT.autoAllowManaged : null,
+  };
+}
+
+export function connectorRowView(
+  connector: ClaudeConnector,
+  working: boolean,
+  options: {
+    readonly trustSupported?: boolean;
+    /** Demande d'autorisation en cours : l'état voulu ; `undefined` si aucune. */
+    readonly trusting?: boolean;
+  } = {},
+): ConnectorRowView {
+  const { trustSupported = false, trusting } = options;
   const status = STATUS_VIEWS[connector.status];
   const button = (label: string, verb: string): ConnectorButtonView => ({
     label,
@@ -107,6 +156,8 @@ export function connectorRowView(connector: ClaudeConnector, working: boolean): 
       : null,
     remove: connector.removable ? button("Retirer", "Retirer") : null,
     note,
+    autoAllow: trustSupported ? autoAllowView(connector, working || trusting !== undefined) : null,
+    awaitingConsent: working || trusting === true,
   };
 }
 
@@ -124,7 +175,7 @@ export type ClaudeConnectorsSectionView =
 /** Ce que la section affiche : l'état de la liste, selon que l'ordinateur est relié ou non. */
 export function claudeConnectorsView(
   state: ConnectorsState,
-  access: { readonly available: boolean },
+  access: { readonly available: boolean; readonly trustSupported?: boolean },
 ): ClaudeConnectorsSectionView {
   if (!access.available) return { kind: "not_linked", message: CONNECTORS_TEXT.notLinked };
   const { list } = state;
@@ -135,7 +186,10 @@ export function claudeConnectorsView(
   return {
     kind: "ready",
     rows: list.connectors.map((connector) =>
-      connectorRowView(connector, state.working.includes(connector.name)),
+      connectorRowView(connector, state.working.includes(connector.name), {
+        trustSupported: access.trustSupported === true,
+        trusting: state.trusting[connector.name],
+      }),
     ),
     empty: list.connectors.length === 0 ? CONNECTORS_TEXT.empty : null,
     truncatedNote: list.truncated ? CONNECTORS_TEXT.truncated : null,
@@ -154,6 +208,27 @@ const NO_APPROVAL =
 const NO_ANSWER = "L'ordinateur n'a pas répondu : vérifiez qu'il est relié, puis réessayez.";
 const TIMEOUT = "L'accord n'a pas été donné à temps : réessayez.";
 
+/** Pourquoi une autorisation automatique n'a pas abouti, en français ; rien n'a été modifié. */
+export function describeTrustFailure(
+  reason: ClaudeConnectorTrustFailureReason | ConnectorLinkFailure,
+  name: string,
+): string {
+  switch (reason) {
+    case "consent_refused":
+      return `Autorisation de ${name} refusée sur votre ordinateur : rien n'a été modifié.`;
+    case "not_found":
+      return `${name} n'est plus dans Claude Code : actualisez la liste.`;
+    case "not_allowed":
+      return `${name} est géré par votre organisation : son autorisation ne peut pas être modifiée ici.`;
+    case "no_answer":
+      return NO_ANSWER;
+    case "not_linked":
+      return NOT_LINKED;
+    case "failed":
+      return `L'autorisation de ${name} n'a pas pu être enregistrée : réessayez.`;
+  }
+}
+
 /** Annonce du dernier résultat, en français ; le nom d'un connecteur est inséré tel quel (texte). */
 export function connectorNoticeView(notice: ConnectorNotice): ConnectorNoticeView {
   const error = (text: string): ConnectorNoticeView => ({ tone: "error", text });
@@ -169,6 +244,14 @@ export function connectorNoticeView(notice: ConnectorNotice): ConnectorNoticeVie
       );
     case "unlinked":
       return error(NOT_LINKED);
+    case "trusted":
+      return ok(
+        notice.trusted
+          ? `Les agents utilisent désormais ${notice.name} sans demander.`
+          : `Les agents demanderont de nouveau avant d'utiliser ${notice.name}.`,
+      );
+    case "trust_failed":
+      return error(describeTrustFailure(notice.reason, notice.name));
     case "add_failed":
       switch (notice.reason) {
         case "declined":

@@ -125,6 +125,14 @@ describe("étape de workflow dans « En direct » (#75)", () => {
   });
 });
 
+describe("journalLine : accordé automatiquement (#298)", () => {
+  it("ajoute la mention « accordé automatiquement » à l'appel d'outil marqué, et seulement à lui", () => {
+    const entry: JournalEntry = { id: 1, at: 0, kind: "other", autoAllowed: true };
+    expect(journalLine(entry).note).toBe("Accordé automatiquement");
+    expect(journalLine({ ...entry, autoAllowed: undefined }).note).toBeUndefined();
+  });
+});
+
 describe("journalLine", () => {
   const e = (over: Partial<JournalEntry>): JournalEntry => ({
     id: 1,

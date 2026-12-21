@@ -48,6 +48,7 @@ const bridge = {
   },
   add: async (draft) => { window.__ADDED__.push(draft); return { ok: true, name: draft.name }; },
   remove: async (name) => ({ ok: true, name }),
+  trust: async (name, trusted) => ({ ok: true, name, trusted }),
   login: () => true,
   subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
 };
@@ -56,7 +57,7 @@ function App() {
     <main className="p-6">
       <h1 className="text-2xl font-bold">Réglages</h1>
       <h2 className="text-xl font-bold">Outils de l'entreprise</h2>
-      <ClaudeConnectorsSection access={{ available: scenario.available, bridge }} search={search} />
+      <ClaudeConnectorsSection access={{ available: scenario.available, trustSupported: true, bridge }} search={search} />
     </main>
   );
 }

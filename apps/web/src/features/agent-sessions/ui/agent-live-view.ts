@@ -200,7 +200,12 @@ export interface JournalLine {
   /** Chemin, commande ou message : à afficher en texte brut. */
   readonly detail?: string;
   readonly outcomeLabel?: string;
+  /** Mention sur l'appel d'un outil accordé automatiquement (#298). */
+  readonly note?: string;
 }
+
+/** Mention de l'appel d'un outil d'un connecteur autorisé automatiquement (#298). */
+export const AUTO_ALLOWED_NOTE = "Accordé automatiquement";
 
 /** Une entrée du journal, en mots simples. */
 export function journalLine(entry: JournalEntry): JournalLine {
@@ -226,7 +231,12 @@ export function journalLine(entry: JournalEntry): JournalLine {
       };
     }
     default:
-      return { kind, title: TOOL_TITLES[kind], ...withDetail };
+      return {
+        kind,
+        title: TOOL_TITLES[kind],
+        ...withDetail,
+        ...(entry.autoAllowed === true ? { note: AUTO_ALLOWED_NOTE } : {}),
+      };
   }
 }
 

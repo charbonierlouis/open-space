@@ -286,3 +286,73 @@ describe("toConnectorsNotice : valeurs non fiables", () => {
     expect(toConnectorsNotice({ type: "connector.login_started", name: "a\u0007b" })).toBeNull();
   });
 });
+
+describe("BridgeClaudeConnectors : autorisation automatique (#298)", () => {
+  let channel: FakeChannel;
+  let bridge: BridgeClaudeConnectors;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    channel = new FakeChannel();
+    bridge = new BridgeClaudeConnectors(channel);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("trust : envoie connector.trust avec le nom et l'état voulu, puis rend connector.trusted", async () => {
+    const outcome = bridge.trust("slack", true);
+    expect(channel.posted).toEqual([{ type: "connector.trust", name: "slack", trusted: true }]);
+    channel.receive({ type: "connector.trusted", name: "slack", trusted: true });
+    expect(await outcome).toEqual({ ok: true, name: "slack", trusted: true });
+    expect(channel.listenerCount).toBe(0);
+  });
+
+  it("trust : une réponse concernant un autre connecteur ou rejouée est ignorée", async () => {
+    const outcome = bridge.trust("slack", true);
+    channel.receive({ type: "connector.trusted", name: "notion", trusted: true });
+    channel.receive({ type: "connector.trusted", name: "slack", trusted: true }, true);
+    expect(channel.listenerCount).toBe(1);
+    channel.receive({ type: "connector.trust_failed", name: "slack", reason: "consent_refused" });
+    expect(await outcome).toEqual({ ok: false, reason: "consent_refused" });
+  });
+
+  it("trust : une raison inconnue devient failed", async () => {
+    const outcome = bridge.trust("slack", true);
+    channel.receive({ type: "connector.trust_failed", name: "slack", reason: "boom" });
+    expect(await outcome).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("trust : not_linked quand rien n'est parti, no_answer sans réponse dans le délai", async () => {
+    channel.open = false;
+    expect(await bridge.trust("slack", true)).toEqual({ ok: false, reason: "not_linked" });
+    channel.open = true;
+    const outcome = bridge.trust("slack", true);
+    await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS);
+    expect(await outcome).toEqual({ ok: false, reason: "no_answer" });
+    expect(channel.listenerCount).toBe(0);
+  });
+
+  it("la liste garde autoAllowed (booléen seul), jamais vrai pour un connecteur géré", () => {
+    const notice = toConnectorsNotice({
+      type: "connectors.listed",
+      state: "ok",
+      truncated: false,
+      connectors: [
+        { ...slack, autoAllowed: true },
+        { ...slack, name: "notion", autoAllowed: "oui" },
+        {
+          name: "corp",
+          scope: "managed",
+          removable: false,
+          transport: "http",
+          url: "https://corp.example/mcp",
+          status: "connected",
+          autoAllowed: true,
+        },
+      ],
+    });
+    expect(notice).toMatchObject({ type: "listed", list: { state: "ok" } });
+    const connectors =
+      notice?.type === "listed" && notice.list.state === "ok" ? notice.list.connectors : [];
+    expect(connectors.map((c) => c.autoAllowed)).toEqual([true, undefined, false]);
+  });
+});

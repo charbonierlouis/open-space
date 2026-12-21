@@ -91,7 +91,11 @@ y a accès. Depuis la fenêtre « Outils » du site :
   suivant. Le réglage reste sur l'ordinateur (`connector-trust.json`, droits 0600), lié au connecteur
   tel qu'il est configuré : un connecteur retiré, modifié ou de même nom d'une autre source ne le
   conserve pas. Les connecteurs gérés par l'organisation ne peuvent pas l'être. Un site plus ancien
-  (v27) ne voit pas le réglage.
+  (v27) ne voit pas le réglage. Depuis le site (#298) : interrupteur « Autoriser automatiquement » sur
+  chaque connecteur (Réglages → Outils de l'entreprise), ou bouton « Toujours autoriser ce connecteur »
+  dans la demande de permission ; dans les deux cas, « Confirmez sur votre ordinateur » s'affiche
+  jusqu'à l'accord, et un refus ne change rien. Les appels ainsi accordés portent la mention
+  « Accordé automatiquement » dans le fil de la tâche.
 
 Le binaire utilisé est celui du bridge (celui de l'app de bureau, sinon celui du SDK) : pas besoin de
 `claude` dans le `PATH`. Détail : `docs/architecture.md`, § « Connecteurs : Claude Code seule
