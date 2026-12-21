@@ -29,8 +29,8 @@ const PARIS = "Europe/Paris";
 // Jeudi 10 décembre 2026, 11:00 à Paris.
 const NOW = Date.UTC(2026, 11, 10, 10, 0);
 const agents = [
-  { id: "agent-1", name: "Rose", officeId: "office-1" },
-  { id: "agent-2", name: "Basile", officeId: "office-2" },
+  { id: "agent-1", name: "Rose", role: "Développeuse", officeId: "office-1" },
+  { id: "agent-2", name: "Basile", role: "Designer", officeId: "office-2" },
 ];
 const context = (override: Partial<RoutineFormContext> = {}): RoutineFormContext => ({
   now: NOW,
@@ -520,16 +520,16 @@ describe("withScheduleKind : changer de planning", () => {
 
 describe("« Confier à » : les agents du bureau, puis le CEO et les workflows", () => {
   const people = [
-    { id: "agent-1", name: "Rose", officeId: "office-1" },
-    { id: "agent-2", name: "Basile", officeId: "office-2" },
-    { id: "agent-3", name: "Camille", officeId: "office-1" },
+    { id: "agent-1", name: "Rose", role: "Développeuse", officeId: "office-1" },
+    { id: "agent-2", name: "Basile", role: "Designer", officeId: "office-2" },
+    { id: "agent-3", name: "Camille", role: "", officeId: "office-1" },
   ];
   const flows = [{ id: "dev", name: "Développement relu" }];
 
   it("propose d'abord les agents du bureau choisi, puis le CEO, puis les workflows", () => {
     const options = assigneeOptions(form({ officeId: "office-1" }), people, flows, true);
     expect(options).toEqual([
-      { value: "agent:agent-1", label: "Rose" },
+      { value: "agent:agent-1", label: "Rose · Développeuse" },
       { value: "agent:agent-3", label: "Camille" },
       { value: "ceo", label: "Le CEO" },
       { value: "workflow:dev", label: "Workflow : Développement relu" },

@@ -9,7 +9,7 @@ import { saveRoutine, routineFailureMessage } from "./routine-save";
 const NOW = Date.UTC(2026, 11, 10, 10, 0);
 const context = (existing: RoutineFormContext["existing"] = null): RoutineFormContext => ({
   now: NOW,
-  agents: [{ id: "agent-1", name: "Rose", officeId: "office-1" }],
+  agents: [{ id: "agent-1", name: "Rose", role: "Développeuse", officeId: "office-1" }],
   ceoOfficeId: null,
   existing,
 });

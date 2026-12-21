@@ -26,6 +26,7 @@ import {
   zonedParts,
 } from "../domain/routine-time";
 import { displaySummary, runLabel } from "./routine-format";
+import { agentLabel } from "./task-assign-view";
 
 // Modèle de vue du formulaire d'une routine (#122) : la saisie (chaînes de champs) est traduite en
 // demande, puis vérifiée par les fonctions du domaine (`createRoutine`, `reviseRoutine`) — aucune
@@ -104,7 +105,12 @@ export interface RoutineFormValues {
 /** Ce que le formulaire sait du reste de l'entreprise et de l'instant présent. */
 export interface RoutineFormContext {
   readonly now: number;
-  readonly agents: readonly { readonly id: Id; readonly name: string; readonly officeId: Id }[];
+  readonly agents: readonly {
+    readonly id: Id;
+    readonly name: string;
+    readonly role: string;
+    readonly officeId: Id;
+  }[];
   /** Bureau du CEO, quand il existe. */
   readonly ceoOfficeId: Id | null;
   /** La routine modifiée ; `null` pour une création. */
@@ -512,7 +518,7 @@ export function assigneeOptions(
   return [
     ...agents
       .filter((agent) => agent.officeId === values.officeId)
-      .map((agent) => ({ value: `agent:${agent.id}`, label: agent.name })),
+      .map((agent) => ({ value: `agent:${agent.id}`, label: agentLabel(agent) })),
     ...(hasCeo ? [{ value: "ceo", label: "Le CEO" }] : []),
     ...workflows.map((workflow) => ({
       value: `workflow:${workflow.id}`,

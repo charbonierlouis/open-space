@@ -1,4 +1,5 @@
 import type { Id, ToolApprovalPolicy } from "@open-space/shared/domain";
+import { foldForSearch } from "@/shared/text/fold-for-search";
 import { isUnrestrictedAgent, type Agent } from "../domain/agent";
 import { capabilityLevelsOf } from "../domain/tool-policy";
 import type { Office } from "../domain/office";
@@ -55,17 +56,12 @@ export function teamBadge(agent: Agent): string {
   return approvalBadge(agent.toolApproval);
 }
 
-/** Minuscules sans accents, pour chercher « eloise » et trouver « Éloïse ». */
-function searchable(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr").trim();
-}
-
 function matches(agent: Agent, query: string): boolean {
-  const wanted = searchable(query);
+  const wanted = foldForSearch(query);
   return (
     wanted === "" ||
-    searchable(agent.name).includes(wanted) ||
-    searchable(agent.role).includes(wanted)
+    foldForSearch(agent.name).includes(wanted) ||
+    foldForSearch(agent.role).includes(wanted)
   );
 }
 
@@ -90,7 +86,7 @@ export function teamGroups(
   agentsByOffice: Roster,
   filter: TeamFilter,
 ): TeamGroupView[] {
-  const searching = searchable(filter.query) !== "";
+  const searching = foldForSearch(filter.query) !== "";
   return offices
     .filter((office) => filter.officeId === null || office.id === filter.officeId)
     .map((office) => {
