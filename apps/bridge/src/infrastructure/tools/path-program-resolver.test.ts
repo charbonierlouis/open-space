@@ -58,3 +58,14 @@ describe("PathProgramResolver", () => {
     expect(new PathProgramResolver(path.join(root, "a")).resolve(name)).toBeNull();
   });
 });
+
+describe("PathProgramResolver.isExecutableFile", () => {
+  it("vrai pour un fichier exécutable absolu, faux pour un absent, un dossier ou un chemin relatif", () => {
+    const file = exe(path.join(root, "bin"), "outil");
+    const resolver = new PathProgramResolver("");
+    expect(resolver.isExecutableFile(file)).toBe(true);
+    expect(resolver.isExecutableFile(path.join(root, "bin", "absent"))).toBe(false);
+    expect(resolver.isExecutableFile(path.join(root, "bin"))).toBe(false);
+    expect(resolver.isExecutableFile("bin/outil")).toBe(false);
+  });
+});

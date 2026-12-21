@@ -84,11 +84,6 @@ export class DiscoverDesktopConnectors {
     return { state: "ok", entries, truncated };
   }
 
-  /** (Nom, empreinte) retenus pour un identifiant de la DERNIÈRE découverte. */
-  entryOf(entryId: string): { name: string; fingerprint: string } | undefined {
-    return this.known.get(entryId);
-  }
-
   /**
    * Relit le fichier et revérifie l'entrée : identifiant connu, déclaration toujours présente et
    * inchangée (empreinte), importable (nom libre dans Claude Code, pas un doublon).

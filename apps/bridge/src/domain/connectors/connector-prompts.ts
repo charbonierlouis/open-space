@@ -53,34 +53,54 @@ export interface AddConnectorPromptInput {
   resolvedProgram?: string;
 }
 
+export interface StdioCommandDetails {
+  /** Lignes « Arguments » (neutralisées, numérotées). */
+  argumentLines: string[];
+  /** Avertissements : exécution locale, `npx -y` sans version, évaluation en ligne, non ASCII. */
+  warnings: string[];
+}
+
+/**
+ * Arguments affichés et avertissements d'une commande locale : partagé par l'accord d'ajout et celui
+ * d'import. `program` est le programme réellement visé (pour un `.cmd`, le script cible).
+ */
+export function stdioCommandDetails(program: string, args: readonly string[]): StdioCommandDetails {
+  const warnings = ["Cette commande s'exécutera sur cet ordinateur avec vos droits."];
+  if (isUnpinnedNpx(program, args)) {
+    warnings.push(
+      "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
+    );
+  }
+  if (isInlineEvaluation(program, args)) {
+    warnings.push(
+      "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
+    );
+  }
+  if (args.some((arg) => NON_ASCII.test(arg))) {
+    warnings.push(
+      "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
+    );
+  }
+  return {
+    argumentLines:
+      args.length > 0
+        ? ["  Arguments :", ...args.map((arg, i) => `    ${i + 1}. ${safe(arg)}`)]
+        : ["  Arguments : (aucun)"],
+    warnings,
+  };
+}
+
 function describeDraft(input: AddConnectorPromptInput): { lines: string[]; warnings: string[] } {
   const { draft } = input;
   if (draft.transport === "stdio") {
-    const warnings = ["Cette commande s'exécutera sur cet ordinateur avec vos droits."];
-    if (isUnpinnedNpx(draft.program, draft.args)) {
-      warnings.push(
-        "« npx -y » sans version fixée : le code téléchargé et exécuté peut changer à chaque lancement.",
-      );
-    }
-    if (isInlineEvaluation(draft.program, draft.args)) {
-      warnings.push(
-        "Interpréteur avec évaluation en ligne (-e, -c) : le code passé en argument s'exécute tel quel.",
-      );
-    }
-    if (draft.args.some((arg) => NON_ASCII.test(arg))) {
-      warnings.push(
-        "Des arguments contiennent des caractères non ASCII (ils peuvent imiter d'autres lettres).",
-      );
-    }
+    const { argumentLines, warnings } = stdioCommandDetails(draft.program, draft.args);
     return {
       lines: [
         `  Programme : ${safe(draft.program)}`,
         ...(input.resolvedProgram === undefined
           ? []
           : [`  Chemin résolu : ${safe(input.resolvedProgram)}`]),
-        ...(draft.args.length > 0
-          ? ["  Arguments :", ...draft.args.map((arg, i) => `    ${i + 1}. ${safe(arg)}`)]
-          : ["  Arguments : (aucun)"]),
+        ...argumentLines,
       ],
       warnings,
     };
@@ -136,8 +156,8 @@ export interface ImportDesktopConnectorPromptInput {
   /** Programme à lancer (chemin résolu) ; avec `script`, c'est `cmd` et `script` la cible. */
   program?: string;
   script?: string;
-  /** Nombre d'arguments : leurs valeurs peuvent être des secrets et ne sont jamais affichées. */
-  argumentCount?: number;
+  /** Arguments du programme (ou du script cible) : montrés dans l'accord, qui reste sur l'ordinateur. */
+  args?: readonly string[];
   /** Adresse nettoyée d'un serveur distant. */
   address?: string;
   /** NOMS des variables et des en-têtes repris : jamais leurs valeurs. */
@@ -154,18 +174,22 @@ export function describeImportDesktopConnector(
 ): LinkPrompt {
   const names = (label: string, list: readonly string[]): string[] =>
     list.length === 0 ? [] : [`  ${label} : ${list.map(safe).join(", ")}`];
-  const target =
+  const details =
     input.transport === "stdio"
-      ? [
+      ? stdioCommandDetails(input.script ?? input.program ?? "", input.args ?? [])
+      : undefined;
+  const target =
+    details === undefined
+      ? [`  Adresse (${input.transport}) : ${safe(input.address ?? "")}`]
+      : [
           `  Programme : ${safe(input.program ?? "")}`,
           ...(input.script === undefined ? [] : [`  Script lancé : ${safe(input.script)}`]),
-          `  Arguments : ${input.argumentCount ?? 0} (valeurs non affichées)`,
-        ]
-      : [`  Adresse (${input.transport}) : ${safe(input.address ?? "")}`];
+          ...details.argumentLines,
+        ];
   const warnings =
-    input.transport === "stdio"
-      ? ["Cette commande s'exécutera sur cet ordinateur avec vos droits."]
-      : ["Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte."];
+    details === undefined
+      ? ["Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte."]
+      : [...details.warnings];
   warnings.push(
     "La configuration, secrets compris, est copiée depuis Claude Desktop vers celle de Claude Code.",
   );

@@ -6,14 +6,12 @@ import {
 } from "../domain/connectors/desktop/assess-desktop-connector";
 import type { DesktopDeclaration } from "../domain/connectors/desktop/parse-desktop-config";
 import type { DesktopEntryRefusal, DiscoverDesktopConnectors } from "./discover-desktop-connectors";
+import { MAX_PENDING_CONNECTOR_REQUESTS } from "./add-connector";
 import type { ListConnectors } from "./list-connectors";
 import { ClaudeMcpCliError, type ClaudeMcpCli } from "./ports/claude-mcp-cli";
 import type { LocalConsent } from "./ports/local-consent";
 import type { Logger } from "./ports/logger";
 import type { ProgramResolver } from "./ports/program-resolver";
-
-/** Imports en attente d'une réponse locale (celui qui est affiché compris). */
-export const MAX_PENDING_DESKTOP_IMPORTS = 5;
 
 /** Pourquoi un import n'a pas eu lieu. */
 export type DesktopImportFailureReason =
@@ -60,8 +58,8 @@ interface ResolvedLaunch {
   command: string;
   args: string[];
   script?: string;
-  /** Nombre d'arguments du serveur (hors `/c` et script) : affiché sans les valeurs. */
-  argumentCount: number;
+  /** Arguments du serveur (hors `/c` et script) : montrés dans l'accord local seulement. */
+  serverArgs: string[];
 }
 
 type LaunchResolution =
@@ -103,15 +101,17 @@ export class ImportDesktopConnector {
   }
 
   private run(entryId: string, origin: string): Promise<Outcome> {
-    const shared = this.pending.get(entryId);
+    // Même origine ET même entrée : deux origines ne partagent pas un accord.
+    const key = `${origin}\u0000${entryId}`;
+    const shared = this.pending.get(key);
     if (shared) return shared;
-    if (this.pending.size >= MAX_PENDING_DESKTOP_IMPORTS) {
+    if (this.pending.size >= MAX_PENDING_CONNECTOR_REQUESTS) {
       return Promise.resolve({ ok: false, reason: "failed" });
     }
     const started = this.prepareAndImport(entryId, origin).finally(() => {
-      this.pending.delete(entryId);
+      this.pending.delete(key);
     });
-    this.pending.set(entryId, started);
+    this.pending.set(key, started);
     return started;
   }
 
@@ -146,7 +146,7 @@ export class ImportDesktopConnector {
             ? {}
             : {
                 program: launch.command,
-                argumentCount: launch.argumentCount,
+                args: launch.serverArgs,
                 ...(launch.script === undefined ? {} : { script: launch.script }),
               }),
           ...(assessment.url === undefined ? {} : { address: assessment.url }),
@@ -181,7 +181,10 @@ export class ImportDesktopConnector {
 
   /** `cmd` : dans le `PATH`, sinon `%ComSpec%`. */
   private resolveCmd(): string | null {
-    return this.deps.resolver.resolve("cmd") ?? this.deps.comSpec ?? null;
+    const { resolver, comSpec } = this.deps;
+    const found = resolver.resolve("cmd");
+    if (found !== null) return found;
+    return comSpec !== undefined && resolver.isExecutableFile(comSpec) ? comSpec : null;
   }
 
   /** Programme résolu ; un `.cmd` / `.bat` (dont un nom nu résolu en `.cmd`) est lancé par `cmd /c`. */
@@ -194,7 +197,7 @@ export class ImportDesktopConnector {
       if (cmd === null) return { ok: false, reason: "program_not_found" };
       return {
         ok: true,
-        launch: { command: cmd, args: wrapped.args, script, argumentCount: args.length },
+        launch: { command: cmd, args: wrapped.args, script, serverArgs: [...args] },
       };
     };
     if (launch.script !== undefined) {
@@ -202,16 +205,20 @@ export class ImportDesktopConnector {
       const args = launch.args.slice(2);
       const script =
         launch.script.kind === "absolute"
-          ? launch.script.command
+          ? resolver.isExecutableFile(launch.script.command)
+            ? launch.script.command
+            : null
           : resolver.resolve(launch.script.command);
       return script === null
         ? { ok: false, reason: "program_not_found" }
         : wrapScript(script, args);
     }
     if (launch.kind === "absolute") {
+      if (!resolver.isExecutableFile(launch.command))
+        return { ok: false, reason: "program_not_found" };
       return {
         ok: true,
-        launch: { command: launch.command, args: launch.args, argumentCount: launch.args.length },
+        launch: { command: launch.command, args: launch.args, serverArgs: [...launch.args] },
       };
     }
     const resolved = resolver.resolve(launch.command);
@@ -219,7 +226,7 @@ export class ImportDesktopConnector {
     if (SCRIPT_WINDOWS.test(resolved)) return wrapScript(resolved, launch.args);
     return {
       ok: true,
-      launch: { command: resolved, args: launch.args, argumentCount: launch.args.length },
+      launch: { command: resolved, args: launch.args, serverArgs: [...launch.args] },
     };
   }
 }
