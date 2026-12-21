@@ -258,8 +258,11 @@ describe("ClaudeCeoChatResponder", () => {
   it("un abandon en cours de route est relayé à l'AbortController du SDK", async () => {
     const abort = new AbortController();
     let sdkAbort: AbortController | undefined;
+    let sdkCalled!: () => void;
+    const called = new Promise<void>((resolve) => (sdkCalled = resolve));
     const queryFn: QueryFn = (params) => {
       sdkAbort = params.options?.abortController;
+      sdkCalled();
       async function* gen() {
         await new Promise((resolve) => setTimeout(resolve, 5));
         yield success() as unknown as SDKMessage;
@@ -271,8 +274,8 @@ describe("ClaudeCeoChatResponder", () => {
       recorder().hooks,
       abort.signal,
     );
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    // Attendre l'appel réel au SDK (précédé d'un mkdtemp sur disque) plutôt qu'un délai fixe.
+    await called;
     abort.abort();
     expect(sdkAbort?.signal.aborted).toBe(true);
     await running.catch(() => undefined);

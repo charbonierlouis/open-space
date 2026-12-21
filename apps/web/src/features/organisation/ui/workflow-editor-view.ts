@@ -338,3 +338,16 @@ export function validateEditor(form: EditorForm, isAgent: AgentCheck): EditorVal
   const field = "field" in checked.error ? checked.error.field : undefined;
   return { draft: null, error: locateError(form, { field, message }) };
 }
+
+/**
+ * Ce que le schéma en direct dessine (#322) : le brouillon en cours, dans l'ordre de la liste (la première
+ * étape est le départ). Le nom a un repli tant qu'il n'est pas saisi, pour que la phrase lue par les
+ * lecteurs d'écran reste complète.
+ */
+export const liveSchemaSource = (
+  form: EditorForm,
+): Pick<Workflow, "name" | "steps" | "startStepId"> => ({
+  name: form.name.trim() || "nouveau workflow",
+  steps: form.steps,
+  startStepId: form.steps[0]?.id ?? "",
+});
