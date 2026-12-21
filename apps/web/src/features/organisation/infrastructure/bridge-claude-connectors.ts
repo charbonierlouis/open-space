@@ -4,6 +4,7 @@ import {
   CLAUDE_CONNECTOR_REMOVE_FAILURE_REASONS,
   CLAUDE_CONNECTOR_SCOPES,
   CLAUDE_CONNECTOR_STATUSES,
+  CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS,
   CLAUDE_CONNECTOR_TRANSPORTS,
   MAX_CLAUDE_CONNECTORS,
   MAX_CLAUDE_CONNECTOR_PROGRAM_LENGTH,
@@ -18,6 +19,7 @@ import type {
   ClaudeConnectorsList,
   ConnectorAddOutcome,
   ConnectorRemoveOutcome,
+  ConnectorTrustOutcome,
   ConnectorsNotice,
 } from "../application/claude-connectors-bridge";
 import type { ChannelLike, ChannelMessage } from "./bridge-task-execution-link";
@@ -60,7 +62,14 @@ function toConnector(value: unknown): ClaudeConnector | null {
   if (!isOneOf(transport, CLAUDE_CONNECTOR_TRANSPORTS)) return null;
   if (removable !== (scope === "user")) return null;
   if ((scope === "claudeai") !== (transport === "claudeai")) return null;
-  const base = { name, status };
+  // `autoAllowed` (#297, v28) : booléen seulement, jamais vrai pour un connecteur géré ; absent d'un bridge v27.
+  const base = {
+    name,
+    status,
+    ...(typeof value.autoAllowed === "boolean" && {
+      autoAllowed: value.autoAllowed && scope !== "managed",
+    }),
+  };
   if (scope === "claudeai") {
     return { ...base, scope, removable: false, transport: "claudeai" };
   }
@@ -187,6 +196,25 @@ export class BridgeClaudeConnectors implements ClaudeConnectorsBridge {
     );
   }
 
+  /** `connector.trust` ne porte pas d'identifiant de demande : la réponse se reconnaît à son nom. */
+  trust(name: string, trusted: boolean): Promise<ConnectorTrustOutcome> {
+    return this.request<ConnectorTrustOutcome>(
+      () => ({ type: "connector.trust", name, trusted }),
+      (m, settle) => {
+        if (m.name !== name) return;
+        if (m.type === "connector.trusted" && typeof m.trusted === "boolean") {
+          settle({ ok: true, name, trusted: m.trusted });
+        } else if (m.type === "connector.trust_failed") {
+          const reason = isOneOf(m.reason, CLAUDE_CONNECTOR_TRUST_FAILURE_REASONS)
+            ? m.reason
+            : "failed";
+          settle({ ok: false, reason });
+        }
+      },
+      (m) => m.type === "connector.trusted" || m.type === "connector.trust_failed",
+    );
+  }
+
   subscribe(listener: (notice: ConnectorsNotice) => void): () => void {
     return this.channel.subscribe((signal) => {
       if (signal.type === "unlinked") return listener({ type: "unlinked" });
@@ -201,6 +229,8 @@ export class BridgeClaudeConnectors implements ClaudeConnectorsBridge {
   private request<T extends { ok: boolean }>(
     message: (requestId: string) => ChannelMessage,
     onAnswer: (m: ChannelMessage, settle: Settle<T>) => void,
+    /** Reconnaît une réponse sans `requestId` (`connector.trust`) ; par défaut, l'identifiant de demande. */
+    isAnswer?: (m: ChannelMessage) => boolean,
   ): Promise<T> {
     const requestId = this.newRequestId();
     const failure = (reason: string) => ({ ok: false, reason }) as unknown as T;
@@ -214,7 +244,8 @@ export class BridgeClaudeConnectors implements ClaudeConnectorsBridge {
       };
       unsubscribe = this.channel.subscribe((signal) => {
         if (signal.type === "unlinked") return settle(failure("not_linked"));
-        if (signal.replayed || signal.message.requestId !== requestId) return;
+        if (signal.replayed) return;
+        if (isAnswer ? !isAnswer(signal.message) : signal.message.requestId !== requestId) return;
         if (signal.message.type === "error") return settle(failure("failed"));
         onAnswer(signal.message, settle);
       });

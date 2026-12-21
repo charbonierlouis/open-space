@@ -11,6 +11,7 @@ import { alwaysAllowOffer } from "@/features/agent-sessions/ui/always-allow-view
 import { PermissionsLayer as AgentPermissionsLayer } from "@/features/agent-sessions/ui/permissions-layer";
 import { useLiveWork } from "../live-work-provider";
 import { alwaysAllowAdapter, grantAgentOf } from "./always-allow-composition";
+import { connectorTrustOffer, trustAdapter } from "./connector-trust-composition";
 
 const UNKNOWN = { initial: "?", color: "#5B5A66", background: "#F4F4F5" };
 
@@ -25,7 +26,7 @@ export function PermissionsLayer({
   blocked: boolean;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
-  const { permissions, answerPermission, skillLevelsSupported } = useLiveWork();
+  const { permissions, answerPermission, skillLevelsSupported, connectorTrust } = useLiveWork();
   const organisation = useOrganisation();
   const { offices, agentsByOffice } = organisation;
 
@@ -83,6 +84,14 @@ export function PermissionsLayer({
           skillLevelsSupported,
         })
       }
+      connectorTrustOffer={(request) =>
+        connectorTrustOffer({
+          tool: request.tool,
+          connectors: connectorTrust.connectors,
+          supported: connectorTrust.supported,
+        })
+      }
+      trustConnector={trustAdapter(connectorTrust.trust)}
       alwaysAllow={(agentId, tool, skill) =>
         alwaysAllowAdapter(organisation, find(agentId)?.agent.name ?? "L'agent")(
           agentId,

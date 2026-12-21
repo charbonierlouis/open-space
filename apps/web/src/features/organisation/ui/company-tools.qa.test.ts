@@ -22,7 +22,7 @@ const html = (available: boolean) =>
     createElement(CompanyToolsEditor, {
       tools: [],
       links: { bridgeLinked: available, reports: {} },
-      claudeConnectors: { available, bridge },
+      claudeConnectors: { available, trustSupported: false, bridge },
       onAdd: async () => null,
       onRemove: async () => null,
     }),

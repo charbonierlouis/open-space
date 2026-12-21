@@ -2,12 +2,14 @@ import type {
   ClaudeConnectorAddFailureReason,
   ClaudeConnectorLoginFailureReason,
   ClaudeConnectorRemoveFailureReason,
+  ClaudeConnectorTrustFailureReason,
 } from "@open-space/shared/domain";
 import type {
   ClaudeConnectorsList,
   ConnectorAddOutcome,
   ConnectorLinkFailure,
   ConnectorRemoveOutcome,
+  ConnectorTrustOutcome,
 } from "./claude-connectors-bridge";
 
 /** Dernier résultat à annoncer à l'utilisateur ; le texte français est l'affaire de la présentation. */
@@ -29,6 +31,14 @@ export type ConnectorNotice =
       readonly name: string;
       readonly reason: ClaudeConnectorLoginFailureReason;
     }
+  /** Autorisation automatique accordée (`trusted: true`) ou retirée (`false`). */
+  | { readonly kind: "trusted"; readonly name: string; readonly trusted: boolean }
+  | {
+      readonly kind: "trust_failed";
+      readonly name: string;
+      readonly trusted: boolean;
+      readonly reason: ClaudeConnectorTrustFailureReason | ConnectorLinkFailure;
+    }
   /** L'ordinateur n'est plus relié : rien n'est parti, ou le lien s'est perdu. */
   | { readonly kind: "unlinked" };
 
@@ -40,6 +50,8 @@ export interface ConnectorsState {
   /** Noms des connecteurs dont une connexion ou un retrait est en cours. */
   readonly working: readonly string[];
   readonly adding: boolean;
+  /** Demandes d'autorisation automatique en cours : nom → état voulu (`true` : accord sur l'ordinateur attendu). */
+  readonly trusting: Readonly<Record<string, boolean>>;
   readonly notice: ConnectorNotice | null;
 }
 
@@ -64,6 +76,13 @@ export type ConnectorsEvent =
     }
   /** La demande de connexion n'est pas partie (ordinateur non relié). */
   | { readonly type: "login_not_sent"; readonly name: string }
+  | { readonly type: "trust_started"; readonly name: string; readonly trusted: boolean }
+  | {
+      readonly type: "trust_done";
+      readonly name: string;
+      readonly trusted: boolean;
+      readonly outcome: ConnectorTrustOutcome;
+    }
   | { readonly type: "notice_dismissed" };
 
 export const INITIAL_CONNECTORS_STATE: ConnectorsState = {
@@ -71,6 +90,7 @@ export const INITIAL_CONNECTORS_STATE: ConnectorsState = {
   refreshing: false,
   working: [],
   adding: false,
+  trusting: {},
   notice: null,
 };
 
@@ -127,6 +147,25 @@ export function applyConnectorsEvent(
       };
     case "login_not_sent":
       return { ...state, working: stop(state.working, event.name), notice: { kind: "unlinked" } };
+    case "trust_started":
+      return { ...state, trusting: { ...state.trusting, [event.name]: event.trusted } };
+    case "trust_done": {
+      const trusting = Object.fromEntries(
+        Object.entries(state.trusting).filter(([name]) => name !== event.name),
+      );
+      return {
+        ...state,
+        trusting,
+        notice: event.outcome.ok
+          ? { kind: "trusted", name: event.name, trusted: event.outcome.trusted }
+          : {
+              kind: "trust_failed",
+              name: event.name,
+              trusted: event.trusted,
+              reason: event.outcome.reason,
+            },
+      };
+    }
     case "notice_dismissed":
       return { ...state, notice: null };
   }

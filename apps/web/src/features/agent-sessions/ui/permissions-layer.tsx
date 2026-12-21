@@ -15,6 +15,11 @@ import {
   type Focus,
 } from "./permission-queue";
 import { alwaysAllowAndAnswer, type AlwaysAllowResult } from "./always-allow-flow";
+import {
+  trustConnectorAndAnswer,
+  type ConnectorTrustOffer,
+  type ConnectorTrustResult,
+} from "./connector-trust-flow";
 import type { AlwaysAllowOffer } from "./always-allow-view";
 import { permissionView, type Requester } from "./permission-view";
 import { FOCUS_RING, RequestBody } from "./permission-request-body";
@@ -55,6 +60,8 @@ export function PermissionsLayer({
   fallbackFocusRef,
   alwaysAllowOffer,
   alwaysAllow,
+  connectorTrustOffer,
+  trustConnector,
 }: {
   blocked: boolean;
   permissions: readonly PermissionRequest[];
@@ -70,6 +77,10 @@ export function PermissionsLayer({
   alwaysAllowOffer?: (request: PermissionRequest) => AlwaysAllowOffer | null;
   /** Enregistre ce droit pour l'agent ; la réponse `allow` n'est envoyée qu'après son succès. */
   alwaysAllow?: (agentId: string, tool: string, skill?: string) => Promise<AlwaysAllowResult>;
+  /** « Toujours autoriser ce connecteur » (#298) pour cette demande, ou `null` (version < 28, connecteur géré ou déjà autorisé). */
+  connectorTrustOffer?: (request: PermissionRequest) => ConnectorTrustOffer | null;
+  /** Demande l'autorisation automatique du connecteur (accord sur l'ordinateur) ; la réponse `allow` n'est envoyée qu'après son succès. */
+  trustConnector?: (connector: string) => Promise<ConnectorTrustResult>;
 }) {
   const now = useNow();
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
@@ -79,6 +90,8 @@ export function PermissionsLayer({
   // « Toujours autoriser » (#207) : enregistrement en cours, erreur laissée dans la fenêtre, et résultat
   // annoncé aux lecteurs d'écran (région hors de la fenêtre : elle survit à sa fermeture).
   const [granting, setGranting] = useState(false);
+  // Accord local attendu (#298) : le bouton « Toujours autoriser ce connecteur » a été pressé.
+  const [awaitingConsent, setAwaitingConsent] = useState(false);
   const [grantFailure, setGrantFailure] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const triggerRef = useRef<Trigger | null>(null);
@@ -152,6 +165,39 @@ export function PermissionsLayer({
   };
 
   const offer = current && !current.gone ? (alwaysAllowOffer?.(current.request) ?? null) : null;
+
+  const connectorOffer =
+    current && !current.gone ? (connectorTrustOffer?.(current.request) ?? null) : null;
+
+  const trustThisConnector = async () => {
+    if (!current || current.gone || !connectorOffer || !trustConnector || granting) return;
+    const { requestId } = current.request;
+    setGranting(true);
+    setAwaitingConsent(true);
+    setGrantFailure(null);
+    try {
+      const outcome = await trustConnectorAndAnswer({
+        offer: connectorOffer,
+        trust: trustConnector,
+        answer: () => answerPermission(requestId, { allow: true }),
+        stillPending: () =>
+          latestPending.current.some((request) => request.requestId === requestId),
+      });
+      if (outcome.status === "failed" || outcome.status === "not_sent") {
+        setAnnouncement("");
+        setGrantFailure(outcome.announcement);
+        return;
+      }
+      setAnnouncement(outcome.announcement);
+      if (outcome.status === "done") {
+        setNote("");
+        setOpen(focusAfterAnswer(latestPending.current, requestId, current.index));
+      }
+    } finally {
+      setAwaitingConsent(false);
+      setGranting(false);
+    }
+  };
 
   const grant = async () => {
     if (!current || current.gone || !offer || !alwaysAllow || granting) return;
@@ -295,6 +341,16 @@ export function PermissionsLayer({
                 {grantFailure}
               </p>
             )}
+            {awaitingConsent && (
+              <p role="status" className="text-sm font-bold text-[#78350F]">
+                Confirmez sur votre ordinateur…
+              </p>
+            )}
+            {connectorOffer && (
+              <p id="connector-trust-hint" className="text-sm text-[#5B5A66]">
+                {connectorOffer.hint}
+              </p>
+            )}
             {offer && (
               <p id="always-allow-hint" className="text-sm text-[#5B5A66]">
                 {offer.hint}
@@ -311,6 +367,17 @@ export function PermissionsLayer({
                 >
                   Refuser
                 </button>
+                {connectorOffer && trustConnector && (
+                  <button
+                    type="button"
+                    disabled={!view || granting}
+                    aria-describedby="connector-trust-hint"
+                    onClick={() => void trustThisConnector()}
+                    className={`min-h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  >
+                    {awaitingConsent ? "Accord en attente…" : connectorOffer.buttonLabel}
+                  </button>
+                )}
                 {offer && alwaysAllow && (
                   <button
                     type="button"
@@ -319,7 +386,7 @@ export function PermissionsLayer({
                     onClick={() => void grant()}
                     className={`h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                   >
-                    {granting ? "Enregistrement…" : offer.buttonLabel}
+                    {granting && !awaitingConsent ? "Enregistrement…" : offer.buttonLabel}
                   </button>
                 )}
                 <button

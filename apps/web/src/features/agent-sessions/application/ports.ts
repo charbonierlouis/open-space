@@ -16,3 +16,6 @@ export interface Clock {
 
 /** L'outil est-il interdit à cet agent (#69) ? Règle fournie par la composition (contexte Organisation). */
 export type ToolForbiddenCheck = (agentId: string, tool: string) => boolean;
+
+/** L'appel de cet outil est-il accordé automatiquement (connecteur autorisé, #298) ? Règle fournie par la composition. */
+export type ToolAutoAllowedCheck = (tool: string) => boolean;

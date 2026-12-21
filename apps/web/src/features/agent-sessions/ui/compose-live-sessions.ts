@@ -3,7 +3,7 @@ import { BrowserFrames } from "../application/browser-frames";
 import { ControlBrowser } from "../application/control-browser";
 import { InterruptAgent } from "../application/interrupt-agent";
 import { LiveSessions } from "../application/live-sessions";
-import type { Clock, ToolForbiddenCheck } from "../application/ports";
+import type { Clock, ToolAutoAllowedCheck, ToolForbiddenCheck } from "../application/ports";
 import { WatchBrowserView } from "../application/watch-browser-view";
 import { BridgeSessionLink, type ChannelLike } from "../infrastructure/bridge-session-link";
 import { SystemClock } from "../infrastructure/system-clock";
@@ -16,9 +16,10 @@ export function composeLiveSessions(
   channel: ChannelLike,
   clock: Clock = new SystemClock(),
   forbids?: ToolForbiddenCheck,
+  autoAllowed?: ToolAutoAllowedCheck,
 ) {
   const link = new BridgeSessionLink(channel);
-  const sessions = new LiveSessions(link, clock, forbids);
+  const sessions = new LiveSessions(link, clock, forbids, autoAllowed);
   const frames = new BrowserFrames(link);
   return {
     sessions,

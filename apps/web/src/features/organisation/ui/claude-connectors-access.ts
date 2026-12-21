@@ -8,5 +8,7 @@ import type { ClaudeConnectorsBridge } from "../application/claude-connectors-br
  */
 export interface ClaudeConnectorsAccess {
   readonly available: boolean;
+  /** La version négociée connaît l'autorisation automatique (v28, #298) : sinon, l'interrupteur est masqué. */
+  readonly trustSupported: boolean;
   readonly bridge: ClaudeConnectorsBridge;
 }

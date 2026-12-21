@@ -4,6 +4,7 @@ import type {
   ClaudeConnectorDraft,
   ClaudeConnectorLoginFailureReason,
   ClaudeConnectorRemoveFailureReason,
+  ClaudeConnectorTrustFailureReason,
 } from "@open-space/shared/domain";
 
 /** Liste des connecteurs de Claude Code, telle que le bridge la rapporte (`connectors.listed`). */
@@ -42,6 +43,14 @@ export type ConnectorRemoveOutcome =
       readonly reason: ClaudeConnectorRemoveFailureReason | ConnectorLinkFailure;
     };
 
+/** Issue d'une demande d'autorisation automatique (`trusted` : l'état obtenu, ou voulu en cas d'échec). */
+export type ConnectorTrustOutcome =
+  | { readonly ok: true; readonly name: string; readonly trusted: boolean }
+  | {
+      readonly ok: false;
+      readonly reason: ClaudeConnectorTrustFailureReason | ConnectorLinkFailure;
+    };
+
 /**
  * Port vers les connecteurs de Claude Code (le bridge, derrière une couche anti-corruption). Les
  * connecteurs ne sont PAS dans la base d'Open Space : le bridge les lit et les écrit dans Claude Code,
@@ -53,6 +62,11 @@ export interface ClaudeConnectorsBridge {
   list(refresh?: boolean): boolean;
   add(draft: ClaudeConnectorDraft): Promise<ConnectorAddOutcome>;
   remove(name: string): Promise<ConnectorRemoveOutcome>;
+  /**
+   * Autorise (`trusted: true`) ou cesse d'autoriser automatiquement un connecteur (#297, v28).
+   * L'activation demande un accord sur l'ordinateur ; rien ne change avant qu'il soit donné. Ne rejette jamais.
+   */
+  trust(name: string, trusted: boolean): Promise<ConnectorTrustOutcome>;
   /** Ouvre la connexion d'un connecteur dans un terminal de l'ordinateur ; `false` si rien n'est parti. */
   login(name: string): boolean;
   subscribe(listener: (notice: ConnectorsNotice) => void): () => void;

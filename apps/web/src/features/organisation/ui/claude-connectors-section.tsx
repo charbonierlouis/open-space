@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { ConnectorSearchApi } from "../application/connector-search-api";
 import { ClaudeConnectorFormPanel } from "./claude-connector-form-panel";
@@ -52,11 +53,13 @@ function Row({
   working,
   onLogin,
   onRemove,
+  onAutoAllow,
 }: {
   row: ConnectorRowView;
   working: boolean;
   onLogin: () => void;
   onRemove: () => void;
+  onAutoAllow: (trusted: boolean) => void;
 }) {
   const uid = useId();
   return (
@@ -75,9 +78,9 @@ function Row({
           <p id={`${uid}-status`} className={`text-xs font-semibold ${TONES[row.tone]}`}>
             {row.statusLabel}
           </p>
-          {working && (
+          {row.awaitingConsent && (
             <p role="status" className="text-xs font-semibold text-[#78350F]">
-              Confirmez sur votre ordinateur…
+              {CONNECTORS_TEXT.awaitingConsent}
             </p>
           )}
           {row.note && <p className="text-xs text-[#5B5A66]">{row.note}</p>}
@@ -110,6 +113,41 @@ function Row({
           </button>
         )}
       </div>
+      {row.autoAllow && (
+        <div className="flex flex-col gap-1 border-t border-[#E4E1DA] pt-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={row.autoAllow.checked}
+            aria-label={row.autoAllow.accessibleLabel}
+            aria-describedby={`${uid}-auto-warning${row.autoAllow.reason ? ` ${uid}-auto-reason` : ""}`}
+            aria-disabled={row.autoAllow.disabled || undefined}
+            onClick={() => {
+              if (row.autoAllow && !row.autoAllow.disabled) onAutoAllow(!row.autoAllow.checked);
+            }}
+            className={`flex min-h-11 items-center gap-3 rounded-2xl px-1 text-left text-sm font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${FOCUS_RING}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex h-6 w-11 shrink-0 items-center rounded-full border-2 px-0.5 ${row.autoAllow.checked ? "justify-end border-[#4338CA] bg-[#4338CA]" : "justify-start border-[#5B5A66] bg-white"}`}
+            >
+              <span
+                className={`size-4 rounded-full ${row.autoAllow.checked ? "bg-white" : "bg-[#5B5A66]"}`}
+              />
+            </span>
+            <span>{row.autoAllow.label}</span>
+            <span className="text-xs font-bold text-[#3F3E4A]">{row.autoAllow.stateLabel}</span>
+          </button>
+          <p id={`${uid}-auto-warning`} className="text-xs text-[#5B5A66]">
+            {row.autoAllow.warning}
+          </p>
+          {row.autoAllow.reason && (
+            <p id={`${uid}-auto-reason`} className="text-xs font-semibold text-[#3F3E4A]">
+              {row.autoAllow.reason}
+            </p>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -182,8 +220,9 @@ export function ClaudeConnectorsSection({
                 <Row
                   key={row.name}
                   row={row}
-                  working={state.working.includes(row.name)}
+                  working={state.working.includes(row.name) || row.name in state.trusting}
                   onLogin={() => connectors.login(row.name)}
+                  onAutoAllow={(trusted) => void connectors.setAutoAllowed(row.name, trusted)}
                   onRemove={() =>
                     void connectors.remove(row.name).then((done) => {
                       if (done) queueMicrotask(() => heading.current?.focus());

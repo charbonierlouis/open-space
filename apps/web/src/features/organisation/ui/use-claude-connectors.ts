@@ -17,6 +17,8 @@ export interface ClaudeConnectors {
   add: (draft: ClaudeConnectorDraft) => Promise<boolean>;
   /** Retire un connecteur personnel (accord sur l'ordinateur) ; `true` s'il est retiré. */
   remove: (name: string) => Promise<boolean>;
+  /** Autorise (ou cesse d'autoriser) un connecteur automatiquement ; l'activation demande l'accord sur l'ordinateur. */
+  setAutoAllowed: (name: string, trusted: boolean) => Promise<boolean>;
   /** Ouvre la connexion dans un terminal de l'ordinateur. */
   login: (name: string) => void;
   dismissNotice: () => void;
@@ -83,6 +85,16 @@ export function useClaudeConnectors(access: ClaudeConnectorsAccess): ClaudeConne
     [bridge],
   );
 
+  const setAutoAllowed = useCallback(
+    async (name: string, trusted: boolean) => {
+      dispatch({ type: "trust_started", name, trusted });
+      const outcome = await bridge.trust(name, trusted);
+      if (mounted.current) dispatch({ type: "trust_done", name, trusted, outcome });
+      return outcome.ok;
+    },
+    [bridge],
+  );
+
   const login = useCallback(
     (name: string) => {
       dispatch({ type: "login_requested", name });
@@ -93,5 +105,5 @@ export function useClaudeConnectors(access: ClaudeConnectorsAccess): ClaudeConne
 
   const dismissNotice = useCallback(() => dispatch({ type: "notice_dismissed" }), []);
 
-  return { state, refresh, add, remove, login, dismissNotice };
+  return { state, refresh, add, remove, setAutoAllowed, login, dismissNotice };
 }
