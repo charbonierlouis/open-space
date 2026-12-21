@@ -119,7 +119,13 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
   it("nom apparu dans Claude Code depuis la découverte : already_exists", async () => {
     const t = await ready();
     t.catalog.servers = [
-      { name: "youtube", transport: "http", url: "https://x.example/m" } as never,
+      {
+        name: "youtube",
+        status: "connected",
+        source: "user",
+        transport: "http",
+        url: "https://x.example/m",
+      },
     ];
     await t.list.execute({ refresh: true });
     expect(await t.run()).toMatchObject({ reason: "already_exists" });
@@ -260,4 +266,6 @@ describe("ImportDesktopConnector : import d'un serveur de Claude Desktop après 
 });
 
 /** Laisse les promesses en attente avancer (lectures asynchrones avant l'invite). */
-const vi_tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const vi_tick = async (): Promise<void> => {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+};

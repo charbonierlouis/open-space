@@ -31,7 +31,15 @@ describe("DiscoverDesktopConnectors : serveurs de Claude Desktop importables", (
   it("un nom déjà dans Claude Code est refusé (liste de Claude Code croisée)", async () => {
     const h = desktopImportHarness(
       [desktopServer("github")],
-      [{ name: "github", transport: "http", url: "https://x.example/mcp" } as never],
+      [
+        {
+          name: "github",
+          status: "connected",
+          source: "user",
+          transport: "http",
+          url: "https://x.example/mcp",
+        },
+      ],
     );
     const result = await h.discover.execute();
     expect(result).toMatchObject({

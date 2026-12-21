@@ -126,6 +126,76 @@ export function describeAddConnector(input: AddConnectorPromptInput): LinkPrompt
   };
 }
 
+export interface ImportDesktopConnectorPromptInput {
+  /** Origine (déjà vérifiée) de la page qui demande l'import. */
+  origin: string;
+  /** Nom dans Claude Desktop et nom dans Claude Code : textes non fiables, neutralisés. */
+  originalName: string;
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  /** Programme à lancer (chemin résolu) ; avec `script`, c'est `cmd` et `script` la cible. */
+  program?: string;
+  script?: string;
+  /** Nombre d'arguments : leurs valeurs peuvent être des secrets et ne sont jamais affichées. */
+  argumentCount?: number;
+  /** Adresse nettoyée d'un serveur distant. */
+  address?: string;
+  /** NOMS des variables et des en-têtes repris : jamais leurs valeurs. */
+  environmentNames: readonly string[];
+  headerNames: readonly string[];
+}
+
+/**
+ * Accord local d'un IMPORT depuis Claude Desktop : rien n'est saisi (la configuration, secrets compris,
+ * est reprise du fichier de Claude Desktop), seuls les NOMS des variables et des en-têtes sont montrés.
+ */
+export function describeImportDesktopConnector(
+  input: ImportDesktopConnectorPromptInput,
+): LinkPrompt {
+  const names = (label: string, list: readonly string[]): string[] =>
+    list.length === 0 ? [] : [`  ${label} : ${list.map(safe).join(", ")}`];
+  const target =
+    input.transport === "stdio"
+      ? [
+          `  Programme : ${safe(input.program ?? "")}`,
+          ...(input.script === undefined ? [] : [`  Script lancé : ${safe(input.script)}`]),
+          `  Arguments : ${input.argumentCount ?? 0} (valeurs non affichées)`,
+        ]
+      : [`  Adresse (${input.transport}) : ${safe(input.address ?? "")}`];
+  const warnings =
+    input.transport === "stdio"
+      ? ["Cette commande s'exécutera sur cet ordinateur avec vos droits."]
+      : ["Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte."];
+  warnings.push(
+    "La configuration, secrets compris, est copiée depuis Claude Desktop vers celle de Claude Code.",
+  );
+  return {
+    title: cap(
+      `Demande d'import du connecteur « ${safe(input.name)} » depuis Claude Desktop`,
+      MAX_PROMPT_TITLE,
+    ),
+    lines: [
+      `  Origine : ${safe(input.origin)}`,
+      `  Connecteur : ${safe(input.name)} (nommé « ${safe(input.originalName)} » dans Claude Desktop)`,
+      "  Source : configuration de Claude Desktop",
+      "  Destination : configuration Claude Code de l'utilisateur (portée utilisateur)",
+      ...target,
+      ...names("Variables d'environnement (noms)", input.environmentNames),
+      ...names("En-têtes (noms)", input.headerNames),
+    ]
+      .slice(0, MAX_PROMPT_LINES)
+      .map((line) => cap(line, MAX_PROMPT_LINE)),
+    warnings: warnings
+      .slice(0, MAX_PROMPT_WARNINGS)
+      .map((warning) => cap(safe(warning), MAX_PROMPT_WARNING)),
+    collects: "none",
+    question: cap(
+      "Importer ce connecteur dans Claude Code ? (oui/non, non par défaut) : ",
+      MAX_PROMPT_QUESTION,
+    ),
+  };
+}
+
 export interface RemoveConnectorPromptInput {
   origin: string;
   /** Nom du connecteur dans la configuration de l'utilisateur : texte non fiable, neutralisé. */

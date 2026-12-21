@@ -5259,6 +5259,19 @@ user`, configuration sur l'entrée standard) → liste relue et diffusée. Les a
 - **D5 retrait** : `connector.remove` → nom de portée `user` dans la dernière liste
   (`not_removable` sinon) → accord local (`describeRemoveConnector`, non par défaut) →
   `ClaudeMcpCli.remove` ; `not_found` de la CLI = retiré.
+- **Import depuis Claude Desktop (#355, #356, #357)** : un serveur MCP déclaré dans Claude Desktop (et
+  absent de Claude Code) est repris dans Claude Code. Domaine pur (`domain/connectors/desktop/`) :
+  `parseDesktopConfig`, `assessDesktopConnector` / `assessDesktopDeclarations` (deux entrées au même nom
+  proposé : la seconde est `duplicate_name`), `windowsScriptLaunchOf`, `desktopConnectorFingerprint`,
+  `summarizeDesktopConnector` (sans secret). Cas d'usage : `DiscoverDesktopConnectors` (lecture seule via
+  `ClaudeConfigReader.readDesktopConfig`, croisement avec `ListConnectors`, identifiants opaques,
+  empreinte retenue par entrée) puis `ImportDesktopConnector` (relecture et empreinte : une entrée
+  modifiée depuis la découverte est refusée `changed` ; programme résolu par `ProgramResolver`, un
+  `.cmd` / `.bat` est lancé par `cmd /c` via `windowsScriptLaunchOf`, `cmd` repli `%ComSpec%` ; accord
+  local `describeImportDesktopConnector` sans saisie, avec les NOMS des variables seulement ;
+  `ClaudeMcpCli.add` par l'entrée standard ; liste relue). Aucune valeur secrète (variables,
+  en-têtes, arguments) ni chemin ne sort : ni résultat, ni accord, ni journal. Le branchement
+  WebSocket vient avec #358 (le protocole n'est pas modifié ici).
 - **D6 connexion** : `connector.login` → nom de la dernière liste et `canLogInClaudeConnector` →
   `ClaudeConnectorLogin.start` : vrai terminal (`terminal-claude-connector-login.ts`, spike R3)
   exécutant `<binaire> mcp login <nom>`, binaire et nom passés par l'environnement (nom restreint à
