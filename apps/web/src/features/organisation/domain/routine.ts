@@ -416,6 +416,8 @@ export interface RoutineBlocked {
   readonly stepName: string;
   readonly pauseMessage: string | null;
   readonly runId: Id;
+  /** La tâche de l'exécution : « Relancer » et « Arrêter » la désignent. */
+  readonly taskId: Id;
 }
 
 /** Dernier résultat d'une routine, tel que la liste l'affiche. */

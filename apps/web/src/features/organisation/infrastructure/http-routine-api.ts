@@ -89,9 +89,16 @@ function toLastResult(raw: unknown): RoutineLastResult | null | undefined {
 
 /** Routine bloquée ; `null` si absente ou de forme inconnue (serveur plus ancien ou plus récent). */
 function toBlocked(raw: unknown): RoutineBlocked | null {
-  if (!isObject(raw) || !isString(raw.stepName) || !isString(raw.runId)) return null;
+  if (!isObject(raw) || !isString(raw.stepName) || !isString(raw.runId) || !isString(raw.taskId)) {
+    return null;
+  }
   if (raw.pauseMessage !== null && !isString(raw.pauseMessage)) return null;
-  return { stepName: raw.stepName, pauseMessage: raw.pauseMessage, runId: raw.runId };
+  return {
+    stepName: raw.stepName,
+    pauseMessage: raw.pauseMessage,
+    runId: raw.runId,
+    taskId: raw.taskId,
+  };
 }
 
 function toListing(raw: unknown): RoutineListing | null {

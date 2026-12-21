@@ -88,7 +88,12 @@ describe("HttpRoutineApi.list : GET /api/routines", () => {
   });
 
   it("lit l'état « bloquée » et le nouveau dernier résultat", async () => {
-    const blocked = { stepName: "Relecture", pauseMessage: "Agent indisponible", runId: "run-1" };
+    const blocked = {
+      stepName: "Relecture",
+      pauseMessage: "Agent indisponible",
+      runId: "run-1",
+      taskId: "task-1",
+    };
     const paused = {
       ...listing,
       blocked,

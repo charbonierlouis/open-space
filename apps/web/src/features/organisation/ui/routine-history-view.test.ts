@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { taskFixture } from "../../../testing/organisation-fixtures";
 import type { RoutineRun } from "../application/routine-api";
+import type { RoutineSkipReason } from "../domain/routine";
 import { historyRows, HISTORY_EMPTY } from "./routine-history-view";
 
 const TZ = "Europe/Paris";
@@ -52,10 +53,7 @@ describe("historyRows : chaque exécution est une tâche liée", () => {
   });
 
   it("une échéance ignorée dit pourquoi, et combien d'échéances ont été manquées", () => {
-    const skipped = (
-      reason: "computer_off" | "previous_running" | "assignee_unavailable",
-      missedCount: number,
-    ): RoutineRun => ({
+    const skipped = (reason: RoutineSkipReason, missedCount: number): RoutineRun => ({
       kind: "skipped",
       dueAt: due,
       reason,
@@ -66,6 +64,7 @@ describe("historyRows : chaque exécution est une tâche liée", () => {
         skipped("computer_off", 3),
         skipped("computer_off", 1),
         skipped("previous_running", 1),
+        skipped("previous_paused", 2),
         skipped("assignee_unavailable", 1),
       ],
       TZ,
@@ -75,6 +74,7 @@ describe("historyRows : chaque exécution est une tâche liée", () => {
       "Ignorée : l'ordinateur était éteint (3 échéances manquées)",
       "Ignorée : l'ordinateur était éteint",
       "Ignorée : l'exécution précédente n'était pas finie",
+      "Sautée : le workflow attend votre action (2 échéances manquées)",
       "Ignorée : le destinataire n'est plus disponible",
     ]);
     expect(rows[0]).toMatchObject({ taskId: null, tone: "warning" });

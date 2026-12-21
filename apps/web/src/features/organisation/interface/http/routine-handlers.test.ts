@@ -187,6 +187,7 @@ describe("GET /api/routines et /api/routines/:id", () => {
       stepName: "Écrire",
       pauseMessage: "Agent indisponible",
       runId: "run-blocked",
+      taskId: "task-blocked",
     });
   });
 
