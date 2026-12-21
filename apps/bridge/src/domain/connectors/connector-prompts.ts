@@ -160,6 +160,8 @@ export interface ImportDesktopConnectorPromptInput {
   args?: readonly string[];
   /** Adresse nettoyée d'un serveur distant. */
   address?: string;
+  /** L'adresse d'origine (requête, fragment ou identifiants) diffère de `address` : reprise, non affichée. */
+  fullAddressKept?: boolean;
   /** NOMS des variables et des en-têtes repris : jamais leurs valeurs. */
   environmentNames: readonly string[];
   headerNames: readonly string[];
@@ -190,6 +192,11 @@ export function describeImportDesktopConnector(
     details === undefined
       ? ["Claude Code et les agents d'Open Space enverront leurs appels à cette adresse exacte."]
       : [...details.warnings];
+  if (input.fullAddressKept === true) {
+    warnings.push(
+      "Attention : l'adresse complète (avec ses paramètres) est reprise de Claude Desktop, non affichée.",
+    );
+  }
   warnings.push(
     "La configuration, secrets compris, est copiée depuis Claude Desktop vers celle de Claude Code.",
   );
