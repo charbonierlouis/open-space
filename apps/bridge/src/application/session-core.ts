@@ -33,6 +33,7 @@ import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
 import type { SessionToolsPort } from "./tool-core";
 import { Shutdown } from "./shutdown";
+import type { ConnectorTrustRegistry } from "./ports/connector-trust-registry";
 import type { ClaudeAuthHealth } from "./ports/claude-auth-health";
 import type { ClaudeUsageSource } from "./ports/claude-usage-source";
 import { TrackClaudeUsage } from "./track-claude-usage";
@@ -45,6 +46,8 @@ export interface SessionCoreDeps {
   tools: SessionToolsPort;
   /** Liste des connecteurs Claude Code (#290) ; absente : l'état des serveurs n'est pas relayé. */
   connectors?: Pick<ListConnectors, "observe">;
+  /** Connecteurs autorisés automatiquement (#296), lus à chaque appel d'outil ; absent : aucun. */
+  connectorTrust?: Pick<ConnectorTrustRegistry, "isTrusted">;
   fs: WorkspaceFileSystem;
   /** Accès disque aux skills de l'espace de travail (#209) ; absent : aucune skill n'est fournie. */
   skills?: WorkspaceSkillReader;
@@ -169,6 +172,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       agentActions,
       tools: deps.tools,
       ...(deps.connectors === undefined ? {} : { connectors: deps.connectors }),
+      ...(deps.connectorTrust === undefined ? {} : { connectorTrust: deps.connectorTrust }),
       workspaceRoot: deps.workspaceRoot,
       ...(deps.skills ? { skills: new DiscoverWorkspaceSkills(deps.skills) } : {}),
       logger: deps.logger,

@@ -3,6 +3,7 @@ import { describeRemoveConnector } from "../domain/connectors/connector-prompts"
 import type { ListConnectors } from "./list-connectors";
 import { ClaudeMcpCliError, type ClaudeMcpCli } from "./ports/claude-mcp-cli";
 import type { LocalConsent } from "./ports/local-consent";
+import type { ConnectorTrustRegistry } from "./ports/connector-trust-registry";
 import type { Logger } from "./ports/logger";
 import { MAX_PENDING_CONNECTOR_REQUESTS } from "./add-connector";
 
@@ -29,6 +30,8 @@ export interface RemoveConnectorDeps {
   cli: ClaudeMcpCli;
   consent: LocalConsent;
   logger: Logger;
+  /** Autorisations automatiques (#296) : l'entrée du connecteur retiré est effacée. */
+  trust?: Pick<ConnectorTrustRegistry, "forget">;
 }
 
 /**
@@ -96,6 +99,14 @@ export class RemoveConnector {
           `[connecteurs] retrait : échec inattendu (${error instanceof Error ? error.name : "erreur"})`,
         );
         return { ok: false, reason: "failed" };
+      }
+      // Retiré de Claude Code : plus d'autorisation automatique pour ce nom (#296).
+      try {
+        this.deps.trust?.forget("user", name);
+      } catch (error) {
+        logger.error(
+          `[connecteurs] retrait : autorisation automatique non effacée (${error instanceof Error ? error.name : "erreur"})`,
+        );
       }
     } finally {
       this.pending -= 1;

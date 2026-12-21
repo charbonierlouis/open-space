@@ -1,4 +1,5 @@
 import { startup, type McpServerStatus } from "@anthropic-ai/claude-agent-sdk";
+import { connectorFingerprint, type McpServerConfigShape } from "./connector-fingerprint";
 import type { RawMcpServer } from "../../domain/connectors/connector-catalog";
 import type { ClaudeConnectorCatalog } from "../../application/ports/claude-connector-catalog";
 import { defaultRemoveDir, withIdleQuery, type RemoveDirFn, type StartupFn } from "./idle-query";
@@ -32,11 +33,13 @@ const wait = (ms: number): Promise<void> =>
 
 /** Réduit un serveur du SDK à ce que le bridge en tire (jamais les arguments ni les en-têtes). */
 function rawServerOf(server: McpServerStatus): RawMcpServer {
-  const config = server.config as { type?: string; command?: string; url?: string } | undefined;
+  const config = server.config as McpServerConfigShape | undefined;
   const transport = config?.type ?? (config?.command === undefined ? undefined : "stdio");
+  const fingerprint = connectorFingerprint(config);
   return {
     name: server.name,
     status: server.status,
+    ...(fingerprint === undefined ? {} : { fingerprint }),
     ...(server.source === undefined ? {} : { source: server.source }),
     ...(transport === undefined ? {} : { transport }),
     ...(config?.command === undefined ? {} : { command: config.command }),

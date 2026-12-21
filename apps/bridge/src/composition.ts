@@ -40,6 +40,7 @@ import type { ModelCatalog } from "./application/ports/model-catalog";
 import type { Hasher } from "./application/ports/hasher";
 import type { LocalConsent } from "./application/ports/local-consent";
 import type { ProgramResolver } from "./application/ports/program-resolver";
+import type { ConnectorTrustRegistry } from "./application/ports/connector-trust-registry";
 import type { ToolApprovalRegistry } from "./application/ports/tool-approval-registry";
 import { createToolCore } from "./application/tool-core";
 import { AddConnector } from "./application/add-connector";
@@ -88,6 +89,7 @@ import { purgeOrphanSkillPlugins } from "./infrastructure/claude-sdk/workspace-s
 import { NodeWorkspaceSkillReader } from "./infrastructure/fs/node-workspace-skill-reader";
 import { NodeHasher } from "./infrastructure/system/node-hasher";
 import { SystemFileRevealer } from "./infrastructure/system/system-file-revealer";
+import { FileConnectorTrustRegistry } from "./infrastructure/tools/file-connector-trust-registry";
 import { FileToolApprovalRegistry } from "./infrastructure/tools/file-tool-approval-registry";
 import { PathProgramResolver } from "./infrastructure/tools/path-program-resolver";
 import { TerminalLocalConsent } from "./interface/cli/terminal-local-consent";
@@ -119,6 +121,8 @@ export interface ConnectorAdapters {
   cli: ClaudeMcpCli;
   /** Terminal qui exécute `claude mcp login`. */
   login: ClaudeConnectorLogin;
+  /** Connecteurs autorisés automatiquement (#296) : `connector-trust.json` (0600) dans `config.dataDir`. */
+  trust: ConnectorTrustRegistry;
 }
 
 /** Adapters du navigateur piloté (#120) : tous remplaçables par des doubles dans les tests. */
@@ -379,6 +383,9 @@ export async function composeBridge(
         platform: process.platform,
         resolveBinary: resolveClaudeBinary,
       }),
+    trust:
+      options.connectors?.trust ??
+      new FileConnectorTrustRegistry(path.join(config.dataDir, "connector-trust.json")),
   };
   // Liste des connecteurs (#290) : mémoire commune de l'ajout, de la connexion et du retrait ; une
   // liste qui change est diffusée à toutes les connexions.
@@ -386,6 +393,7 @@ export async function composeBridge(
     catalog: connectorAdapters.catalog,
     publisher,
     logger,
+    trust: connectorAdapters.trust,
   });
   const addConnector = new AddConnector({
     list: listConnectors,
@@ -399,6 +407,7 @@ export async function composeBridge(
     cli: connectorAdapters.cli,
     consent: toolAdapters.consent,
     logger,
+    trust: connectorAdapters.trust,
   });
   const loginConnector = new LoginConnector({
     list: listConnectors,
@@ -437,6 +446,7 @@ export async function composeBridge(
     authHealth: authStatus,
     tools,
     connectors: listConnectors,
+    connectorTrust: connectorAdapters.trust,
     browser: {
       driver: browserAdapters.driver,
       audience,
