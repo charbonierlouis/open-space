@@ -27,6 +27,8 @@ export interface RawMcpServer {
   transport?: string | undefined;
   command?: string | undefined;
   url?: string | undefined;
+  /** Empreinte de la configuration (hachée, sans secret, #296) ; sert à l'autorisation automatique. */
+  fingerprint?: string | undefined;
 }
 
 export interface ConnectorList {

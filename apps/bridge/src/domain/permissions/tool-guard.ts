@@ -83,6 +83,13 @@ export interface ToolPolicy {
   /** Connecteurs ouverts pour la session par « Toujours autoriser » : leurs outils sans demande. */
   openServers?: readonly string[];
   /**
+   * Connecteurs autorisés automatiquement (#296), par nom normalisé : leurs outils passent sans demande,
+   * comme un connecteur ouvert, mais seulement après les refus (source non admise, serveur jamais vu,
+   * nom ambigu). Calculée par la couche application à chaque appel (source ET empreinte vérifiées) ;
+   * jamais un serveur `managed`.
+   */
+  trustedServers?: readonly string[];
+  /**
    * Tous les serveurs MCP vus par la session (noms normalisés, quel que soit leur verdict). Fournie, la
    * garde est FERMÉE par défaut : sans provenance (`facts.mcpServer`), un outil MCP dont aucun
    * serveur vu ne préfixe le nom est refusé (seuls les serveurs internes d'Open Space en sont
@@ -205,6 +212,7 @@ export function decideToolUse(
     (facts.mcpServer === undefined || isConnectorSource(facts.mcpServer.source))
   ) {
     if (policy.openServers?.includes(server) === true) return { decision: "none" };
+    if (policy.trustedServers?.includes(server) === true) return { decision: "none" };
     if (facts.annotatedReadOnly === true && policy.toolApproval === "auto_read_only") {
       return { decision: "none" };
     }

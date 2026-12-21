@@ -8,12 +8,15 @@ import type { ConnectorsListing } from "../domain/connectors/events";
 import { connectorScopeOf } from "../domain/connectors/mcp-server-source";
 import type { ClaudeConnectorCatalog } from "./ports/claude-connector-catalog";
 import type { DomainEventPublisher } from "./ports/domain-event-publisher";
+import type { ConnectorTrustRegistry } from "./ports/connector-trust-registry";
 import type { Logger } from "./ports/logger";
 
 export interface ListConnectorsDeps {
   catalog: ClaudeConnectorCatalog;
   publisher: DomainEventPublisher;
   logger: Logger;
+  /** Autorisations automatiques (#296) : purgées pour un connecteur absent d'une liste complète. */
+  trust?: Pick<ConnectorTrustRegistry, "list" | "forget">;
 }
 
 /** État d'un serveur vu pendant une session : de quoi mettre à jour la liste, rien de plus. */
@@ -92,6 +95,29 @@ export class ListConnectors {
     this.deps.publisher.publish({ kind: "ConnectorsListed", listing: this.current });
   }
 
+  /**
+   * Un connecteur absent d'une liste `ok`, complète (ni `truncated` ni `unavailable`) et stable (la
+   * lecture du catalogue attend la stabilité), perd son autorisation automatique (#296). Un échec du
+   * disque n'empêche pas la liste : le nom de l'erreur seul va au journal.
+   */
+  private purgeTrust(listing: ConnectorsListing): void {
+    const { trust, logger } = this.deps;
+    if (trust === undefined || listing.state !== "ok" || listing.truncated) return;
+    for (const entry of trust.list()) {
+      const present = listing.connectors.some(
+        (connector) => connector.scope === entry.source && connector.name === entry.name,
+      );
+      if (present) continue;
+      try {
+        trust.forget(entry.source, entry.name);
+      } catch (error) {
+        logger.error(
+          `[connecteurs] autorisation automatique : purge impossible (${error instanceof Error ? error.name : "erreur"})`,
+        );
+      }
+    }
+  }
+
   private async read(): Promise<ConnectorsListing> {
     let listing: ConnectorsListing;
     try {
@@ -104,6 +130,7 @@ export class ListConnectors {
       );
       listing = { state: "unavailable" };
     }
+    this.purgeTrust(listing);
     const previous = this.current;
     this.current = listing;
     if (previous !== undefined && JSON.stringify(previous) !== JSON.stringify(listing)) {

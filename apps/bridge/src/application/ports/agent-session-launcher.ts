@@ -60,6 +60,8 @@ export interface McpServerState {
   source?: string | undefined;
   /** Noms (sans préfixe) des outils annotés « lecture seule » par le serveur. */
   readOnlyTools: readonly string[];
+  /** Empreinte de la configuration du serveur, sans secret (#296) ; absente : jamais autorisé automatiquement. */
+  fingerprint?: string | undefined;
 }
 
 /**

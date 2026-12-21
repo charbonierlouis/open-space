@@ -1,3 +1,4 @@
+import { isTrustableScope, type TrustedConnector } from "./connector-trust";
 import { isReservedMcpServerName, normalizeMcpServerName } from "./mcp-server-name";
 import {
   classifyMcpServerSource,
@@ -17,11 +18,16 @@ export interface LoadedMcpServer {
   source?: string | undefined;
   /** Outils que le serveur annote « lecture seule » (annotation déclarée par le serveur lui-même). */
   readOnlyTools: readonly string[];
+  /** Empreinte de la configuration (transport + adresse ou commande, sans secret) ; absente : jamais autorisé (#296). */
+  fingerprint?: string | undefined;
 }
 
 type Verdict = "connector" | "refused" | "other";
 
 interface Entry {
+  /** Nom brut de la configuration (clé de l'autorisation automatique, #296). */
+  rawName: string;
+  fingerprint: string | undefined;
   /** Nom tel qu'écrit dans `mcp__<serveur>__<outil>`. */
   normalized: string;
   /** Famille de la source rapportée : un serveur est désigné par (source, nom normalisé). */
@@ -54,6 +60,8 @@ export class SessionMcpServers {
             ? "other"
             : "connector";
       this.servers.set(server.name, {
+        rawName: server.name,
+        fingerprint: server.fingerprint,
         normalized: normalizeMcpServerName(server.name),
         source: kind,
         verdict,
@@ -78,6 +86,28 @@ export class SessionMcpServers {
   /** Noms normalisés de tous les serveurs vus par la session, quel que soit leur verdict. */
   knownNames(): string[] {
     return [...new Set([...this.servers.values()].map((entry) => entry.normalized))];
+  }
+
+  /**
+   * Noms normalisés des connecteurs autorisés automatiquement (#296) : connecteur admis de portée
+   * `user` ou `claudeai` (jamais `managed`), dont (source, nom brut, empreinte) est autorisé. Un nom
+   * partagé par plusieurs serveurs n'est autorisé que si TOUS le sont. À rappeler à chaque appel
+   * d'outil : retirer l'autorisation prend effet à l'appel suivant.
+   */
+  trustedNames(isTrusted: (connector: TrustedConnector) => boolean): string[] {
+    const trusted: string[] = [];
+    for (const name of this.connectorNames()) {
+      const sharing = [...this.servers.values()].filter((entry) => entry.normalized === name);
+      const allTrusted = sharing.every(
+        (entry) =>
+          entry.verdict === "connector" &&
+          isTrustableScope(entry.source) &&
+          entry.fingerprint !== undefined &&
+          isTrusted({ source: entry.source, name: entry.rawName, fingerprint: entry.fingerprint }),
+      );
+      if (allTrusted) trusted.push(name);
+    }
+    return trusted;
   }
 
   /** Noms normalisés des connecteurs ouverts par « Toujours autoriser ». */

@@ -1,5 +1,6 @@
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerState } from "../../application/ports/agent-session-launcher";
+import { connectorFingerprint, type McpServerConfigShape } from "./connector-fingerprint";
 
 export interface McpStatusWatchOptions {
   /** Délai entre deux interrogations tant que la liste des serveurs n'est pas stable (ms). */
@@ -40,7 +41,8 @@ export async function watchMcpStatus(
           pending = true;
           continue;
         }
-        const key = `${server.source ?? ""}|${server.status}`;
+        const fingerprint = connectorFingerprint(server.config as McpServerConfigShape | undefined);
+        const key = `${server.source ?? ""}|${server.status}|${fingerprint ?? ""}`;
         if (reported.get(server.name) === key) continue;
         reported.set(server.name, key);
         changed = true;
@@ -48,6 +50,7 @@ export async function watchMcpStatus(
           name: server.name,
           status: server.status,
           source: server.source,
+          ...(fingerprint === undefined ? {} : { fingerprint }),
           readOnlyTools: (server.tools ?? [])
             .filter((tool) => tool.annotations?.readOnly === true)
             .map((tool) => tool.name),

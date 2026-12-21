@@ -20,6 +20,7 @@ import {
 import type { DiscoveredSkill } from "../domain/workspace/skill-discovery";
 import type { ToolRef } from "../domain/tools/tool-ref";
 import type { ListConnectors } from "./list-connectors";
+import type { ConnectorTrustRegistry } from "./ports/connector-trust-registry";
 import type { AgentActionDesk } from "./agent-action-desk";
 import { organisationCallbacks } from "./create-agent-task";
 import type { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
@@ -78,6 +79,8 @@ export interface AssignTaskDeps {
   tools: SessionToolsPort;
   /** Liste des connecteurs Claude Code (#290) : reçoit l'état des serveurs vus par la session. */
   connectors?: Pick<ListConnectors, "observe">;
+  /** Connecteurs autorisés automatiquement (#296) : relus à chaque appel d'outil ; absent : aucun. */
+  connectorTrust?: Pick<ConnectorTrustRegistry, "isTrusted">;
   /** Navigateur piloté (#120) : sessions de navigation et exécution des outils. */
   browser: { sessions: BrowserSessions; run: RunBrowserTool };
   /** Actions d'organisation (#212) : création de tâches demandée par l'agent. */
@@ -212,7 +215,8 @@ export class AssignTask {
     skillNames: readonly string[],
     organisation: OrganisationContext | undefined,
   ): SessionCallbacks {
-    const { fs, requestPermission, connectors, browser, logger, agentActions } = this.deps;
+    const { fs, requestPermission, connectors, connectorTrust, browser, logger, agentActions } =
+      this.deps;
     const { toolApproval, requestableTools } = session.spec;
     // Serveurs MCP chargés par cette session (#290) : connecteurs Claude Code admis, serveurs refusés
     // (source non admise), connecteurs ouverts par « Toujours autoriser ».
@@ -228,6 +232,10 @@ export class AssignTask {
         connectorServers: mcpServers.connectorNames(),
         refusedServers: mcpServers.refusedNames(),
         openServers: mcpServers.openNames(),
+        // Relu à chaque appel : retirer l'autorisation prend effet dès l'appel suivant (#296).
+        ...(connectorTrust === undefined
+          ? {}
+          : { trustedServers: mcpServers.trustedNames((c) => connectorTrust.isTrusted(c)) }),
         knownServers: mcpServers.knownNames(),
         ...(skillNames.length === 0
           ? {}
