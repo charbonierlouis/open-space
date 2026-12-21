@@ -1,17 +1,17 @@
 import type { DiscoveryReport } from "../domain/tool-import";
-import type { DesktopDiscovery, DesktopListing } from "./claude-connectors-bridge";
+import type { ClaudeDesktopDiscovery, ClaudeDesktopListing } from "./claude-connectors-bridge";
 import type { ImportOutcome } from "./import-installed-tools";
-import type { DesktopImportRow } from "./import-desktop-connectors";
+import type { ClaudeDesktopImportRow } from "./import-claude-desktop-connectors";
 import { EMPTY_IMPORT_SELECTION, toggleEntry, type ImportSelection } from "./tool-import-list";
 
 /**
  * Ce que le flux sait de Claude Desktop (#359). Tous les champs sont absents quand l'ordinateur ne le
  * propose pas (bridge sous v29) : le flux est alors celui des plugins seuls.
  */
-interface DesktopPart {
-  readonly desktop?: DesktopListing;
+interface ClaudeDesktopPart {
+  readonly desktop?: ClaudeDesktopListing;
   /** Cases cochées des connecteurs de Claude Desktop (leurs `entryId` sont ceux du bridge). */
-  readonly desktopSelection?: ImportSelection;
+  readonly claudeDesktopSelection?: ImportSelection;
   /** Noms des connecteurs de Claude Code, pour marquer « Déjà dans Claude Code ». */
   readonly connectorNames?: readonly string[];
 }
@@ -26,41 +26,41 @@ interface DesktopPart {
  */
 export type ImportFlowState =
   | { readonly phase: "idle" }
-  | ({ readonly phase: "loading" } & DesktopPart)
+  | ({ readonly phase: "loading" } & ClaudeDesktopPart)
   | { readonly phase: "unavailable" }
   | ({
       readonly phase: "ready";
       readonly report: DiscoveryReport;
       readonly selection: ImportSelection;
-    } & DesktopPart)
+    } & ClaudeDesktopPart)
   | ({
       readonly phase: "importing";
       readonly report: DiscoveryReport;
       readonly selection: ImportSelection;
       readonly waiting?: string;
-    } & DesktopPart)
+    } & ClaudeDesktopPart)
   | {
       readonly phase: "done";
       readonly outcome: ImportOutcome;
-      readonly desktop?: readonly DesktopImportRow[];
+      readonly desktop?: readonly ClaudeDesktopImportRow[];
     };
 
 export type ImportFlowEvent =
   | { readonly type: "discovered"; readonly report: DiscoveryReport }
-  | { readonly type: "desktop_discovered"; readonly discovery: DesktopDiscovery }
+  | { readonly type: "claude_desktop_discovered"; readonly discovery: ClaudeDesktopDiscovery }
   /** Claude Desktop n'a pas répondu à temps. */
-  | { readonly type: "desktop_timeout" }
+  | { readonly type: "claude_desktop_timeout" }
   /** Noms des connecteurs de Claude Code (`connectors.listed`). */
   | { readonly type: "connectors_listed"; readonly names: readonly string[] }
   | { readonly type: "toggle"; readonly entryId: string }
-  | { readonly type: "desktop_toggle"; readonly entryId: string }
+  | { readonly type: "claude_desktop_toggle"; readonly entryId: string }
   | { readonly type: "importing" }
   /** Connecteur dont l'accord est attendu sur l'ordinateur ; `null` : plus d'attente. */
-  | { readonly type: "desktop_waiting"; readonly name: string | null }
+  | { readonly type: "claude_desktop_waiting"; readonly name: string | null }
   | {
       readonly type: "imported";
       readonly outcome: ImportOutcome;
-      readonly desktop?: readonly DesktopImportRow[];
+      readonly desktop?: readonly ClaudeDesktopImportRow[];
     }
   | { readonly type: "unavailable" }
   | { readonly type: "unlinked" };
@@ -71,11 +71,13 @@ export const INITIAL_IMPORT_FLOW: ImportFlowState = { phase: "idle" };
 export const startImportFlow = (options: { readonly desktop?: boolean } = {}): ImportFlowState =>
   options.desktop ? { phase: "loading", desktop: { state: "pending" } } : { phase: "loading" };
 
-const desktopOf = (state: ImportFlowState): DesktopPart =>
+const desktopOf = (state: ImportFlowState): ClaudeDesktopPart =>
   state.phase === "loading" || state.phase === "ready" || state.phase === "importing"
     ? {
         ...(state.desktop && { desktop: state.desktop }),
-        ...(state.desktopSelection && { desktopSelection: state.desktopSelection }),
+        ...(state.claudeDesktopSelection && {
+          claudeDesktopSelection: state.claudeDesktopSelection,
+        }),
         ...(state.connectorNames && { connectorNames: state.connectorNames }),
       }
     : {};
@@ -92,12 +94,12 @@ export function applyImportFlow(state: ImportFlowState, event: ImportFlowEvent):
             ...desktopOf(state),
           }
         : state;
-    case "desktop_discovered": {
+    case "claude_desktop_discovered": {
       // Seulement si Claude Desktop est interrogé ; une nouvelle découverte repart d'une sélection vide.
       if ((state.phase !== "loading" && state.phase !== "ready") || !state.desktop) return state;
-      return { ...state, desktop: event.discovery, desktopSelection: EMPTY_IMPORT_SELECTION };
+      return { ...state, desktop: event.discovery, claudeDesktopSelection: EMPTY_IMPORT_SELECTION };
     }
-    case "desktop_timeout":
+    case "claude_desktop_timeout":
       return (state.phase === "loading" || state.phase === "ready") &&
         state.desktop?.state === "pending"
         ? { ...state, desktop: { state: "no_answer" } }
@@ -110,19 +112,19 @@ export function applyImportFlow(state: ImportFlowState, event: ImportFlowEvent):
       return state.phase === "ready"
         ? { ...state, selection: toggleEntry(state.selection, event.entryId) }
         : state;
-    case "desktop_toggle":
+    case "claude_desktop_toggle":
       return state.phase === "ready" && state.desktop
         ? {
             ...state,
-            desktopSelection: toggleEntry(
-              state.desktopSelection ?? EMPTY_IMPORT_SELECTION,
+            claudeDesktopSelection: toggleEntry(
+              state.claudeDesktopSelection ?? EMPTY_IMPORT_SELECTION,
               event.entryId,
             ),
           }
         : state;
     case "importing":
       return state.phase === "ready" ? { ...state, phase: "importing" } : state;
-    case "desktop_waiting": {
+    case "claude_desktop_waiting": {
       if (state.phase !== "importing") return state;
       const next = { ...state };
       delete next.waiting;

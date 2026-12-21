@@ -4,15 +4,15 @@ import {
   type ClaudeDesktopConnectorRefusal,
   type ClaudeDesktopSourceState,
 } from "@open-space/shared/domain";
-import { desktopEntryAvailability } from "../domain/claude-desktop-import";
-import type { DesktopListing } from "./claude-connectors-bridge";
+import { claudeDesktopEntryAvailability } from "../domain/claude-desktop-import";
+import type { ClaudeDesktopListing } from "./claude-connectors-bridge";
 import type { ImportEntryView, ImportSelection } from "./tool-import-list";
 
 // Modèle de vue du groupe « Connecteurs de Claude Desktop » (#359) : ce que la boîte d'import affiche,
 // sans logique dans les composants. Claude Desktop n'est qu'une SOURCE : un connecteur importé est
 // ajouté à Claude Code, jamais à l'entreprise. Aucun secret n'est connu du site : seul leur nombre.
 
-export const DESKTOP_IMPORT_TEXT = {
+export const CLAUDE_DESKTOP_IMPORT_TEXT = {
   label: "Connecteurs de Claude Desktop",
   mention:
     "Les connecteurs importés sont ajoutés à Claude Code et disponibles pour tous vos agents",
@@ -48,7 +48,7 @@ export function secretsNote(count: number): string | null {
     : `${shown} secrets repris de Claude Desktop, jamais affichés`;
 }
 
-export interface DesktopGroupView {
+export interface ClaudeDesktopGroupView {
   readonly label: string;
   readonly mention: string;
   /** État de la source ou de la recherche, dit dans le groupe sans bloquer les plugins. */
@@ -71,7 +71,7 @@ function viewOf(
   connectorNames: readonly string[],
   selection: ImportSelection,
 ): ImportEntryView {
-  const availability = desktopEntryAvailability(entry, connectorNames);
+  const availability = claudeDesktopEntryAvailability(entry, connectorNames);
   const name = entry.name ?? entry.sourceName;
   const note = secretsNote(entry.secretCount);
   return {
@@ -79,12 +79,12 @@ function viewOf(
     name,
     kindLabel: "Connecteur",
     detail: endpointOf(entry),
-    origin: DESKTOP_IMPORT_TEXT.origin,
+    origin: CLAUDE_DESKTOP_IMPORT_TEXT.origin,
     checked: availability.selectable && selection.checked.has(entry.entryId),
     disabled: !availability.selectable,
     disabledReason: availability.selectable
       ? null
-      : DESKTOP_IMPORT_TEXT.refusals[availability.refusal],
+      : CLAUDE_DESKTOP_IMPORT_TEXT.refusals[availability.refusal],
     notes: [],
     warnings: [],
     ...(name !== entry.sourceName && { originalName: entry.sourceName }),
@@ -93,22 +93,22 @@ function viewOf(
 }
 
 /** Groupe « Connecteurs de Claude Desktop » : entrées, états de la source, nombre de cases cochées. */
-export function buildDesktopGroup(input: {
-  readonly desktop: DesktopListing;
+export function buildClaudeDesktopGroup(input: {
+  readonly desktop: ClaudeDesktopListing;
   readonly connectorNames: readonly string[];
   readonly selection: ImportSelection;
-}): DesktopGroupView {
+}): ClaudeDesktopGroupView {
   const { desktop, connectorNames, selection } = input;
   const base = {
-    label: DESKTOP_IMPORT_TEXT.label,
-    mention: DESKTOP_IMPORT_TEXT.mention,
+    label: CLAUDE_DESKTOP_IMPORT_TEXT.label,
+    mention: CLAUDE_DESKTOP_IMPORT_TEXT.mention,
     pending: desktop.state === "pending",
   };
   switch (desktop.state) {
     case "pending":
       return {
         ...base,
-        states: [{ text: DESKTOP_IMPORT_TEXT.pending, severity: "info" }],
+        states: [{ text: CLAUDE_DESKTOP_IMPORT_TEXT.pending, severity: "info" }],
         truncatedNotice: null,
         entries: [],
         selectedCount: 0,
@@ -116,7 +116,7 @@ export function buildDesktopGroup(input: {
     case "no_answer":
       return {
         ...base,
-        states: [{ text: DESKTOP_IMPORT_TEXT.noAnswer, severity: "warning" }],
+        states: [{ text: CLAUDE_DESKTOP_IMPORT_TEXT.noAnswer, severity: "warning" }],
         truncatedNotice: null,
         entries: [],
         selectedCount: 0,
@@ -125,8 +125,11 @@ export function buildDesktopGroup(input: {
       const entries = desktop.entries.map((entry) => viewOf(entry, connectorNames, selection));
       return {
         ...base,
-        states: entries.length === 0 ? [{ text: DESKTOP_IMPORT_TEXT.empty, severity: "info" }] : [],
-        truncatedNotice: desktop.truncated ? DESKTOP_IMPORT_TEXT.truncated : null,
+        states:
+          entries.length === 0
+            ? [{ text: CLAUDE_DESKTOP_IMPORT_TEXT.empty, severity: "info" }]
+            : [],
+        truncatedNotice: desktop.truncated ? CLAUDE_DESKTOP_IMPORT_TEXT.truncated : null,
         entries,
         selectedCount: entries.filter((entry) => entry.checked).length,
       };
@@ -136,7 +139,7 @@ export function buildDesktopGroup(input: {
         ...base,
         states: [
           {
-            text: DESKTOP_IMPORT_TEXT.sourceStates[desktop.state],
+            text: CLAUDE_DESKTOP_IMPORT_TEXT.sourceStates[desktop.state],
             severity:
               desktop.state === "absent" || desktop.state === "unsupported_platform"
                 ? "info"

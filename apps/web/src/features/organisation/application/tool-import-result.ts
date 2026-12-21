@@ -1,6 +1,6 @@
 import type { ClaudeDesktopImportFailureReason } from "@open-space/shared/domain";
 import type { ConnectorLinkFailure } from "./claude-connectors-bridge";
-import type { DesktopImportRow } from "./import-desktop-connectors";
+import type { ClaudeDesktopImportRow } from "./import-claude-desktop-connectors";
 import type { ImportOutcome } from "./import-installed-tools";
 
 export interface ImportResultRow {
@@ -37,7 +37,7 @@ const DESKTOP_FAILURES: Record<ClaudeDesktopImportFailureReason | ConnectorLinkF
   binary_not_found: "Claude Code introuvable sur votre ordinateur",
   failed: "L'ajout a échoué",
   not_linked: "Ordinateur non relié",
-  no_answer: "Aucune réponse de l'ordinateur",
+  no_answer: "Aucune réponse de l'ordinateur : vérifiez la section Connecteurs de Claude Code",
 };
 
 const RETRYABLE: readonly string[] = ["changed", "unknown_entry"];
@@ -50,7 +50,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : 
  */
 export function importResultView(
   outcome: ImportOutcome,
-  desktop: readonly DesktopImportRow[] = [],
+  desktop: readonly ClaudeDesktopImportRow[] = [],
 ): ImportResultView {
   const desktopAdded = desktop.filter((row) => row.outcome.ok);
   const desktopFailed = desktop.filter((row) => !row.outcome.ok);

@@ -11,8 +11,8 @@ import {
   type ImportEntry,
   type ImportOrigin,
 } from "../domain/tool-import";
-import type { DesktopListing } from "./claude-connectors-bridge";
-import { buildDesktopGroup, type DesktopGroupView } from "./claude-desktop-import-list";
+import type { ClaudeDesktopListing } from "./claude-connectors-bridge";
+import { buildClaudeDesktopGroup, type ClaudeDesktopGroupView } from "./claude-desktop-import-list";
 
 // Modèle de vue de la liste d'import (#148, #290, #359) : ce que la boîte
 // de dialogue affiche, sans logique dans les composants. Entrées non importables désactivées avec leur
@@ -23,6 +23,8 @@ export const IMPORT_TEXT = {
   button: "Importer depuis Claude",
   title: "Importer depuis Claude",
   subtitle: "Plugins de Claude Code et connecteurs de Claude Desktop",
+  /** Sous-titre quand Claude Desktop n'est pas proposé (création de l'entreprise, bridge sous v29). */
+  pluginsSubtitle: "Plugins de Claude Code",
   intro:
     "Voici ce qui est déjà installé sur votre ordinateur. Rien n'est ajouté tant que vous n'avez rien coché.",
   empty: "Aucun plugin trouvé dans Claude Code",
@@ -102,7 +104,9 @@ export interface ImportGroupView {
 export interface ImportListView {
   readonly groups: readonly ImportGroupView[];
   /** Groupe « Connecteurs de Claude Desktop » ; `null` quand l'ordinateur ne le propose pas (bridge sous v29). */
-  readonly desktop: DesktopGroupView | null;
+  readonly desktop: ClaudeDesktopGroupView | null;
+  /** Sous-titre de la boîte : cite Claude Desktop seulement si son groupe est présent. */
+  readonly subtitle: string;
   /** Aucune entrée trouvée. */
   readonly emptyText: string | null;
   readonly truncatedNotice: string | null;
@@ -173,8 +177,8 @@ export function buildImportList(input: {
   readonly existing: readonly ToolRef[];
   readonly selection: ImportSelection;
   /** Claude Desktop (#359) : absent, aucun groupe. */
-  readonly desktop?: DesktopListing;
-  readonly desktopSelection?: ImportSelection;
+  readonly desktop?: ClaudeDesktopListing;
+  readonly claudeDesktopSelection?: ImportSelection;
   /** Noms des connecteurs de Claude Code, pour marquer « Déjà dans Claude Code ». */
   readonly connectorNames?: readonly string[];
 }): ImportListView {
@@ -197,16 +201,17 @@ export function buildImportList(input: {
     groups.push({ source, label: IMPORT_TEXT.sources[source], states, entries });
   }
   const desktop = input.desktop
-    ? buildDesktopGroup({
+    ? buildClaudeDesktopGroup({
         desktop: input.desktop,
         connectorNames: input.connectorNames ?? [],
-        selection: input.desktopSelection ?? EMPTY_IMPORT_SELECTION,
+        selection: input.claudeDesktopSelection ?? EMPTY_IMPORT_SELECTION,
       })
     : null;
   selectedCount += desktop?.selectedCount ?? 0;
   return {
     groups,
     desktop,
+    subtitle: desktop ? IMPORT_TEXT.subtitle : IMPORT_TEXT.pluginsSubtitle,
     emptyText: report.entries.length === 0 ? IMPORT_TEXT.empty : null,
     truncatedNotice: report.truncated ? IMPORT_TEXT.truncated : null,
     claudeAiNotice: IMPORT_TEXT.connectorsNotice,

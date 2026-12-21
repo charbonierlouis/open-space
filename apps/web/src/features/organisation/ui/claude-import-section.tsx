@@ -10,7 +10,7 @@ import {
   buildImportList,
   type ImportEntryView,
 } from "../application/tool-import-list";
-import type { DesktopGroupView } from "../application/claude-desktop-import-list";
+import type { ClaudeDesktopGroupView } from "../application/claude-desktop-import-list";
 import { importResultView, type ImportResultView } from "../application/tool-import-result";
 import type { ToolRef } from "../domain/tool";
 import type { ClaudeDesktopImportAccess, ClaudeImportAccess } from "./claude-import-access";
@@ -170,12 +170,12 @@ function Group({
   );
 }
 
-function DesktopGroup({
+function ClaudeDesktopGroup({
   group,
   disabled,
   onToggle,
 }: {
-  group: DesktopGroupView;
+  group: ClaudeDesktopGroupView;
   disabled: boolean;
   onToggle: (entryId: string) => void;
 }) {
@@ -227,9 +227,9 @@ function Result({
       </h3>
       <p className="text-sm font-semibold">{view.summary}</p>
       <ul className="flex flex-col gap-2">
-        {view.rows.map((row) => (
+        {view.rows.map((row, index) => (
           <li
-            key={row.entryId}
+            key={`${index}:${row.entryId}`}
             className={`rounded-2xl border p-3 text-sm ${
               row.status === "failed" ? "border-[#FCA5A5] bg-[#FEF2F2]" : "border-[#D4D4DE]"
             }`}
@@ -259,7 +259,7 @@ function Result({
 /**
  * « Importer depuis Claude » (#148, #290, #359) : le bouton (visible seulement si l'ordinateur est
  * relié et connaît la découverte) et la boîte de dialogue qui liste les plugins déjà installés dans
- * Claude Code et, avec `desktopAccess` (fenêtre Outils, bridge en v29), les connecteurs de Claude
+ * Claude Code et, avec `claudeDesktopAccess` (fenêtre Outils, bridge en v29), les connecteurs de Claude
  * Desktop, avec des cases à cocher. Aucune règle ici : le modèle de vue, le flux et le cas
  * d'usage sont dans `application`.
  */
@@ -268,16 +268,16 @@ export function ClaudeImportSection({
   existing,
   target,
   disabled = false,
-  desktopAccess,
+  claudeDesktopAccess,
 }: {
   access: ClaudeImportAccess;
   /** Claude Desktop (#359) : absent (création de l'entreprise) ou indisponible, aucun groupe. */
-  desktopAccess?: ClaudeDesktopImportAccess;
+  claudeDesktopAccess?: ClaudeDesktopImportAccess;
   existing: readonly ToolRef[];
   target: ToolImportTarget;
   disabled?: boolean;
 }): ReactNode {
-  const flow = useClaudeImport(access, existing, target, desktopAccess);
+  const flow = useClaudeImport(access, existing, target, claudeDesktopAccess);
   const button = useRef<HTMLButtonElement>(null);
   const home = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -309,7 +309,7 @@ export function ClaudeImportSection({
           existing,
           selection: state.selection,
           desktop: state.desktop,
-          desktopSelection: state.desktopSelection,
+          claudeDesktopSelection: state.claudeDesktopSelection,
           connectorNames: state.connectorNames,
         })
       : null;
@@ -355,7 +355,7 @@ export function ClaudeImportSection({
             )}
             {list && (
               <>
-                <p className="text-sm font-semibold">{IMPORT_TEXT.subtitle}</p>
+                <p className="text-sm font-semibold">{list.subtitle}</p>
                 <p className="text-sm text-[#3F3E4A]">{IMPORT_TEXT.intro}</p>
                 {list.emptyText && <p className="text-sm font-semibold">{list.emptyText}</p>}
                 {list.truncatedNotice && (
@@ -373,10 +373,10 @@ export function ClaudeImportSection({
                     />
                   ))}
                   {list.desktop && (
-                    <DesktopGroup
+                    <ClaudeDesktopGroup
                       group={list.desktop}
                       disabled={busy || list.desktop.pending}
-                      onToggle={flow.toggleDesktop}
+                      onToggle={flow.toggleClaudeDesktop}
                     />
                   )}
                 </div>

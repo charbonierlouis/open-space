@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImportDesktopConnectors } from "../application/import-desktop-connectors";
+import { ImportClaudeDesktopConnectors } from "../application/import-claude-desktop-connectors";
 import { ImportInstalledTools, type ToolImportTarget } from "../application/import-installed-tools";
 import {
   INITIAL_IMPORT_FLOW,
@@ -24,7 +24,7 @@ export interface ClaudeImport {
   close: () => void;
   toggle: (entryId: string) => void;
   /** Coche ou décoche un connecteur de Claude Desktop. */
-  toggleDesktop: (entryId: string) => void;
+  toggleClaudeDesktop: (entryId: string) => void;
   /** Ajoute les entrées cochées : les plugins, puis les connecteurs un par un. */
   run: () => Promise<void>;
 }
@@ -37,12 +37,15 @@ export function useClaudeImport(
   access: ClaudeImportAccess,
   existing: readonly ToolRef[],
   target: ToolImportTarget,
-  desktopAccess?: ClaudeDesktopImportAccess,
+  claudeDesktopAccess?: ClaudeDesktopImportAccess,
 ): ClaudeImport {
-  const desktopOn = desktopAccess?.available === true;
-  const desktopBridge = desktopAccess?.bridge;
+  const claudeDesktopOn = claudeDesktopAccess?.available === true;
+  const claudeDesktopBridge = claudeDesktopAccess?.bridge;
   const [state, setState] = useState<ImportFlowState>(INITIAL_IMPORT_FLOW);
   const stateRef = useRef(state);
+  // Fenêtre démontée : l'import des connecteurs s'arrête avant l'entrée suivante.
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
   const existingRef = useRef(existing);
   const targetRef = useRef(target);
   useEffect(() => {
@@ -66,22 +69,25 @@ export function useClaudeImport(
 
   // Claude Desktop (#359, v29) : sa découverte et la liste des connecteurs de Claude Code.
   useEffect(() => {
-    if (!desktopOn || !desktopBridge) return;
-    return desktopBridge.subscribe((notice) => {
-      if (notice.type === "desktop_discovered") {
-        dispatch({ type: "desktop_discovered", discovery: notice.discovery });
+    if (!claudeDesktopOn || !claudeDesktopBridge) return;
+    return claudeDesktopBridge.subscribe((notice) => {
+      if (notice.type === "claude_desktop_discovered") {
+        dispatch({ type: "claude_desktop_discovered", discovery: notice.discovery });
       } else if (notice.type === "listed" && notice.list.state === "ok") {
         dispatch({ type: "connectors_listed", names: notice.list.connectors.map((c) => c.name) });
       }
     });
-  }, [desktopOn, desktopBridge, dispatch]);
+  }, [claudeDesktopOn, claudeDesktopBridge, dispatch]);
 
   // Claude Desktop ne répond pas : un message dans son groupe, sans bloquer les plugins.
   const desktopPending =
     (state.phase === "loading" || state.phase === "ready") && state.desktop?.state === "pending";
   useEffect(() => {
     if (!desktopPending) return;
-    const timer = setTimeout(() => dispatch({ type: "desktop_timeout" }), DISCOVERY_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => dispatch({ type: "claude_desktop_timeout" }),
+      DISCOVERY_TIMEOUT_MS,
+    );
     return () => clearTimeout(timer);
   }, [desktopPending, dispatch]);
 
@@ -100,13 +106,14 @@ export function useClaudeImport(
   }, [access.available, dispatch]);
 
   const open = useCallback(() => {
-    setState(startImportFlow({ desktop: desktopOn }));
+    setState(startImportFlow({ desktop: claudeDesktopOn }));
     if (!access.bridge.discover()) dispatch({ type: "unavailable" });
-    if (desktopOn && desktopBridge) {
-      if (!desktopBridge.discoverDesktop()) dispatch({ type: "desktop_timeout" });
-      desktopBridge.list();
+    if (claudeDesktopOn && claudeDesktopBridge) {
+      if (!claudeDesktopBridge.discoverClaudeDesktop())
+        dispatch({ type: "claude_desktop_timeout" });
+      claudeDesktopBridge.list();
     }
-  }, [access.bridge, desktopOn, desktopBridge, dispatch]);
+  }, [access.bridge, claudeDesktopOn, claudeDesktopBridge, dispatch]);
 
   const close = useCallback(() => setState(INITIAL_IMPORT_FLOW), []);
 
@@ -123,25 +130,27 @@ export function useClaudeImport(
       selection: current.selection,
     });
     const desktop = current.desktop;
-    if (!desktopBridge || desktop?.state !== "ok") {
+    if (!claudeDesktopBridge || desktop?.state !== "ok") {
       dispatch({ type: "imported", outcome });
       return;
     }
-    const rows = await new ImportDesktopConnectors({ bridge: desktopBridge }).execute({
+    abort.current = new AbortController();
+    const rows = await new ImportClaudeDesktopConnectors({ bridge: claudeDesktopBridge }).execute({
       entries: desktop.entries,
       connectorNames: current.connectorNames ?? [],
-      selection: current.desktopSelection ?? EMPTY_IMPORT_SELECTION,
-      onWaiting: (name) => dispatch({ type: "desktop_waiting", name }),
+      selection: current.claudeDesktopSelection ?? EMPTY_IMPORT_SELECTION,
+      signal: abort.current.signal,
+      onWaiting: (name) => dispatch({ type: "claude_desktop_waiting", name }),
     });
     dispatch({ type: "imported", outcome, desktop: rows });
-  }, [dispatch, desktopBridge]);
+  }, [dispatch, claudeDesktopBridge]);
 
   return {
     state,
     open,
     close,
     toggle: (entryId) => dispatch({ type: "toggle", entryId }),
-    toggleDesktop: (entryId) => dispatch({ type: "desktop_toggle", entryId }),
+    toggleClaudeDesktop: (entryId) => dispatch({ type: "claude_desktop_toggle", entryId }),
     run,
   };
 }

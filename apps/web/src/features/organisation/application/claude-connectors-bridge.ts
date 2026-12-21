@@ -21,7 +21,7 @@ export type ClaudeConnectorsList =
   | { readonly state: "unavailable" };
 
 /** Réponse à la découverte de Claude Desktop : ses serveurs, ou l'état de la source (sans entrée). */
-export type DesktopDiscovery =
+export type ClaudeDesktopDiscovery =
   | {
       readonly state: "ok";
       readonly entries: readonly ClaudeDesktopConnectorEntry[];
@@ -34,8 +34,8 @@ export type DesktopDiscovery =
 export type ConnectorsNotice =
   | { readonly type: "listed"; readonly list: ClaudeConnectorsList }
   | { readonly type: "login_started"; readonly name: string }
-  /** Réponse à `discoverDesktop` (#359, v29). */
-  | { readonly type: "desktop_discovered"; readonly discovery: DesktopDiscovery }
+  /** Réponse à `discoverClaudeDesktop` (#359, v29). */
+  | { readonly type: "claude_desktop_discovered"; readonly discovery: ClaudeDesktopDiscovery }
   | {
       readonly type: "login_failed";
       readonly name: string;
@@ -75,11 +75,11 @@ export type ConnectorImportOutcome =
     };
 
 /** Ce que l'import voit de Claude Desktop : lecture seule bornée (jamais un secret), puis import d'une entrée. */
-export type DesktopListing =
+export type ClaudeDesktopListing =
   | { readonly state: "pending" }
   /** Le bridge n'a pas répondu à temps. */
   | { readonly state: "no_answer" }
-  | DesktopDiscovery;
+  | ClaudeDesktopDiscovery;
 
 /**
  * Port vers les connecteurs de Claude Code (le bridge, derrière une couche anti-corruption). Les
@@ -101,13 +101,13 @@ export interface ClaudeConnectorsBridge {
   login(name: string): boolean;
   /**
    * Demande la découverte des serveurs MCP de Claude Desktop (#359, v29) ; la réponse arrive par
-   * `subscribe` (`desktop_discovered`). `false` si rien n'est parti.
+   * `subscribe` (`claude_desktop_discovered`). `false` si rien n'est parti.
    */
-  discoverDesktop(): boolean;
+  discoverClaudeDesktop(): boolean;
   /**
    * Importe une entrée de la dernière découverte dans Claude Code (accord sur l'ordinateur). Ne rejette
    * jamais : toute panne est une issue.
    */
-  importFromDesktop(entryId: string): Promise<ConnectorImportOutcome>;
+  importFromClaudeDesktop(entryId: string): Promise<ConnectorImportOutcome>;
   subscribe(listener: (notice: ConnectorsNotice) => void): () => void;
 }

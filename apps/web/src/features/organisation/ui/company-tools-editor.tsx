@@ -406,7 +406,7 @@ export function CompanyToolsEditor({
             existing={tools}
             target={{ add: onAdd }}
             disabled={pending}
-            desktopAccess={claudeDesktopImport}
+            claudeDesktopAccess={claudeDesktopImport}
           />
         )}
       </section>

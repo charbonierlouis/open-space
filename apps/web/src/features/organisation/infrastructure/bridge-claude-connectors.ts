@@ -27,7 +27,7 @@ import type {
   ClaudeConnectorsList,
   ConnectorAddOutcome,
   ConnectorImportOutcome,
-  DesktopDiscovery,
+  ClaudeDesktopDiscovery,
   ConnectorRemoveOutcome,
   ConnectorTrustOutcome,
   ConnectorsNotice,
@@ -115,17 +115,17 @@ function toList(m: ChannelMessage): ClaudeConnectorsList | null {
 }
 
 /** Longueur maximale du nom d'origine d'une entrée de Claude Desktop (le bridge le borne bien en dessous). */
-const MAX_DESKTOP_SOURCE_NAME_LENGTH = 200;
+const MAX_CLAUDE_DESKTOP_SOURCE_NAME_LENGTH = 200;
 
 /**
  * Une entrée de Claude Desktop, recopiée champ par champ (valeurs NON fiables, affichées en texte brut ;
  * jamais un secret : seul leur nombre transite). `null` si l'entrée est incohérente ou hors bornes.
  */
-function toDesktopEntry(value: unknown): ClaudeDesktopConnectorEntry | null {
+function toClaudeDesktopEntry(value: unknown): ClaudeDesktopConnectorEntry | null {
   if (!isObject(value)) return null;
   const { entryId, secretCount, transport, importable } = value;
   if (typeof entryId !== "string" || !CLAUDE_DESKTOP_ENTRY_ID_PATTERN.test(entryId)) return null;
-  const sourceName = bounded(value.sourceName, MAX_DESKTOP_SOURCE_NAME_LENGTH);
+  const sourceName = bounded(value.sourceName, MAX_CLAUDE_DESKTOP_SOURCE_NAME_LENGTH);
   if (sourceName === undefined) return null;
   if (
     typeof secretCount !== "number" ||
@@ -171,7 +171,7 @@ function toDesktopEntry(value: unknown): ClaudeDesktopConnectorEntry | null {
   return { ...base, transport, ...(url !== undefined && { url }), ...verdict };
 }
 
-function toDesktopDiscovery(m: ChannelMessage): DesktopDiscovery | null {
+function toClaudeDesktopDiscovery(m: ChannelMessage): ClaudeDesktopDiscovery | null {
   if (!isOneOf(m.state, CLAUDE_DESKTOP_SOURCE_STATES)) return null;
   if (m.state !== "ok") return { state: m.state };
   if (!Array.isArray(m.entries) || typeof m.truncated !== "boolean") return null;
@@ -179,7 +179,7 @@ function toDesktopDiscovery(m: ChannelMessage): DesktopDiscovery | null {
   const seen = new Set<string>();
   let omitted = m.truncated;
   for (const raw of m.entries) {
-    const entry = toDesktopEntry(raw);
+    const entry = toClaudeDesktopEntry(raw);
     if (!entry || seen.has(entry.entryId) || entries.length >= MAX_CLAUDE_DESKTOP_CONNECTORS) {
       omitted = true;
       continue;
@@ -198,8 +198,8 @@ export function toConnectorsNotice(m: ChannelMessage): ConnectorsNotice | null {
       return list ? { type: "listed", list } : null;
     }
     case "connectors.claude_desktop_discovered": {
-      const discovery = toDesktopDiscovery(m);
-      return discovery ? { type: "desktop_discovered", discovery } : null;
+      const discovery = toClaudeDesktopDiscovery(m);
+      return discovery ? { type: "claude_desktop_discovered", discovery } : null;
     }
     case "connector.login_started":
       return isClaudeConnectorName(m.name) ? { type: "login_started", name: m.name } : null;
@@ -246,11 +246,11 @@ export class BridgeClaudeConnectors implements ClaudeConnectorsBridge {
     return this.channel.post({ type: "connectors.list", ...(refresh && { refresh: true }) });
   }
 
-  discoverDesktop(): boolean {
+  discoverClaudeDesktop(): boolean {
     return this.channel.post({ type: "connectors.discover_claude_desktop" });
   }
 
-  importFromDesktop(entryId: string): Promise<ConnectorImportOutcome> {
+  importFromClaudeDesktop(entryId: string): Promise<ConnectorImportOutcome> {
     return this.request<ConnectorImportOutcome>(
       (requestId) => ({ type: "connector.import", requestId, entryId }),
       (m, settle) => {

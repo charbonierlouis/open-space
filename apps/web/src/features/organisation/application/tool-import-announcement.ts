@@ -1,4 +1,5 @@
-import { IMPORT_TEXT } from "./tool-import-list";
+import { buildClaudeDesktopGroup } from "./claude-desktop-import-list";
+import { EMPTY_IMPORT_SELECTION, IMPORT_TEXT } from "./tool-import-list";
 import type { ImportFlowState } from "./tool-import-flow";
 import { importResultView } from "./tool-import-result";
 
@@ -26,6 +27,15 @@ export function importAnnouncement(state: ImportFlowState): string {
       const n = state.report.entries.length;
       const plugins =
         n === 0 ? IMPORT_TEXT.empty : n === 1 ? "1 plugin trouvé" : `${n} plugins trouvés`;
+      if (state.desktop && state.desktop.state !== "ok") {
+        const group = buildClaudeDesktopGroup({
+          desktop: state.desktop,
+          connectorNames: [],
+          selection: EMPTY_IMPORT_SELECTION,
+        });
+        const text = group.states[0]?.text;
+        return text ? `${plugins}. ${text}` : plugins;
+      }
       const found = state.desktop?.state === "ok" ? state.desktop.entries.length : 0;
       if (found === 0) return plugins;
       const connectors =

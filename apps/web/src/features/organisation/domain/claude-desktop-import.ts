@@ -8,14 +8,14 @@ import type {
  * bridge est conservé, et un nom déjà listé par Claude Code (sans casse) la rend « déjà dans Claude
  * Code » même si la liste du bridge était plus ancienne.
  */
-export type DesktopEntryAvailability =
+export type ClaudeDesktopEntryAvailability =
   | { readonly selectable: true }
   | { readonly selectable: false; readonly refusal: ClaudeDesktopConnectorRefusal };
 
-export function desktopEntryAvailability(
+export function claudeDesktopEntryAvailability(
   entry: ClaudeDesktopConnectorEntry,
   connectorNames: readonly string[],
-): DesktopEntryAvailability {
+): ClaudeDesktopEntryAvailability {
   if (!entry.importable) return { selectable: false, refusal: entry.refusal };
   const name = entry.name.toLowerCase();
   if (connectorNames.some((known) => known.toLowerCase() === name)) {
