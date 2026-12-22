@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { chipClass } from "@/shared/ui/button";
 import { nextTabIndex } from "./agent-live-view";
 
 export interface AgentTab {
@@ -45,7 +45,7 @@ export function AgentTabs({
       <div
         role="tablist"
         aria-label="Vue de l'agent"
-        className="mx-4 mb-3 flex gap-1 rounded-2xl bg-surface2 p-1"
+        className="mx-6 mb-3 flex flex-wrap gap-2 max-sm:mx-5"
         onKeyDown={onKeyDown}
       >
         {tabs.map((tab, index) => (
@@ -61,9 +61,7 @@ export function AgentTabs({
             aria-controls={`${uid}-panel-${tab.id}`}
             tabIndex={index === current ? 0 : -1}
             onClick={() => onSelect(tab.id)}
-            className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-bold ${FOCUS_RING} ${
-              index === current ? "bg-surface text-ink shadow-sm" : "text-muted"
-            }`}
+            className={chipClass(index === current)}
           >
             {tab.label}
           </button>

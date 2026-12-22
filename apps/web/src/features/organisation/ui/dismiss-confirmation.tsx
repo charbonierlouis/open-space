@@ -81,7 +81,7 @@ export function DismissConfirmation({
           }}
           disabled={pending}
           onClick={onCancel}
-          className={`min-h-12 rounded-2xl bg-accent/10 px-5 py-3 text-base font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-12 rounded-xl bg-accent/10 px-5 py-3 text-base font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           {copy.cancelLabel}
         </button>
@@ -89,7 +89,7 @@ export function DismissConfirmation({
           type="button"
           disabled={pending}
           onClick={onConfirm}
-          className={`min-h-12 rounded-2xl bg-danger px-5 py-3 text-base font-bold text-on-danger hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-12 rounded-xl bg-danger px-5 py-3 text-base font-bold text-on-danger hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           {pending ? "Renvoi en cours…" : copy.confirmLabel}
         </button>

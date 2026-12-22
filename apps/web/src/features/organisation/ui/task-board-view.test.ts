@@ -94,7 +94,7 @@ describe("taskBoardView : colonnes et nombres", () => {
   it("cinq colonnes dans l'ordre, avec leurs libellés grand public", () => {
     const { columns } = view([]);
     expect(columns.map((column) => [column.status, column.title, column.subtitle])).toEqual([
-      ["backlog", "Backlog", "Idées à préparer"],
+      ["backlog", "Boîte à idées", "Idées à préparer"],
       ["todo", "À faire", "Confiées, en attente"],
       ["in_progress", "En cours", "Ils y travaillent"],
       ["review", "À valider", "Résultat prêt"],
@@ -109,7 +109,7 @@ describe("taskBoardView : colonnes et nombres", () => {
       todo(),
     ]);
     expect(columns.map((column) => column.count)).toEqual([2, 1, 0, 0, 0]);
-    expect(columns[0]?.label).toBe("Backlog, 2 tâches");
+    expect(columns[0]?.label).toBe("Boîte à idées, 2 tâches");
     expect(columns[1]?.label).toBe("À faire, 1 tâche");
     expect(columns[2]?.label).toBe("En cours, aucune tâche");
   });
@@ -474,7 +474,7 @@ describe("dropDecision : où une carte peut être déposée", () => {
     expect(dropDecision("backlog", "done")).toEqual({
       kind: "refused",
       message:
-        "Une carte ne se déplace que du Backlog vers « À faire » (pour la confier) ou en sens inverse. Le reste suit le travail des agents.",
+        "Une carte ne se déplace que de la boîte à idées vers « À faire » (pour la confier) ou en sens inverse. Le reste suit le travail des agents.",
     });
     expect(dropDecision("in_progress", "todo").kind).toBe("refused");
   });

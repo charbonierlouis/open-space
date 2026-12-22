@@ -2,6 +2,7 @@
 
 import { useId, useState, type KeyboardEvent, type Ref } from "react";
 import type { CeoChatAvailability, Exchange } from "../application/ceo-chat";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SendIcon } from "@/shared/ui/icons";
 import { composerView } from "./ceo-chat-view";
@@ -77,7 +78,7 @@ export function CeoChatComposer({
         aria-invalid={view.overLimit ? true : undefined}
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className={`max-h-32 w-full resize-none rounded-xl bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong placeholder:text-muted disabled:bg-surface2 ${FOCUS_RING}`}
+        className={`max-h-32 w-full resize-none rounded-xl border border-line-strong bg-night px-3 py-2.5 text-sm text-ink placeholder:text-muted disabled:bg-surface2 ${FOCUS_RING}`}
       />
       <div className="flex items-center justify-between gap-2">
         <p
@@ -88,19 +89,11 @@ export function CeoChatComposer({
         </p>
         <div className="flex gap-2">
           {busy && (
-            <button
-              type="button"
-              onClick={onCancel}
-              className={`min-h-11 rounded-xl bg-surface px-3 py-2 text-sm font-bold text-ink ring-1 ring-line hover:bg-surface2 ${FOCUS_RING}`}
-            >
+            <button type="button" onClick={onCancel} className={BUTTON.secondary}>
               Arrêter
             </button>
           )}
-          <button
-            type="submit"
-            disabled={!view.canSend || sending}
-            className={`flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
-          >
+          <button type="submit" disabled={!view.canSend || sending} className={BUTTON.primary}>
             <SendIcon className="size-4" />
             Envoyer
           </button>

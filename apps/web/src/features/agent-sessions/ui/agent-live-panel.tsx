@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { BUTTON } from "@/shared/ui/button";
 import { trapTabKey } from "@/shared/ui/trap-focus";
 import {
   INTERRUPT_CANCEL_LABEL,
@@ -15,11 +15,10 @@ import {
 } from "./agent-live-view";
 import type { JournalEntry } from "../domain/activity-journal";
 
-const buttonBase = "min-h-11 rounded-xl border px-4 text-sm font-bold " + FOCUS_RING;
-const button = `${buttonBase} border-line bg-surface text-ink`;
-const dangerButton = `${buttonBase} border-danger/40 bg-surface text-danger`;
-const primaryButton = `${buttonBase} border-transparent bg-accent text-on-accent`;
-const confirmButton = `${buttonBase} border-transparent bg-danger text-on-danger`;
+const button = BUTTON.secondary;
+const dangerButton = BUTTON.danger;
+const primaryButton = BUTTON.primary;
+const confirmButton = BUTTON.danger;
 
 /**
  * Onglet « En direct » d'un agent : statut, tâche en cours (ou « Libre » et dernières tâches),
@@ -89,7 +88,7 @@ export function AgentLivePanel({
 
   return (
     <div className="flex flex-col">
-      <p className="mx-4 mb-3 text-sm">
+      <p className="mx-6 mb-3 text-sm max-sm:mx-5">
         <span
           className={`inline-flex items-center gap-2 rounded-full px-3 py-1 font-bold ${
             view.status.live ? "bg-success/10 text-success" : "bg-surface2 text-ink"
@@ -108,7 +107,7 @@ export function AgentLivePanel({
       {current && (
         <section
           aria-labelledby={`${uid}-current`}
-          className="mx-4 mb-4 rounded-2xl border border-line bg-surface2 p-4"
+          className="mx-6 mb-4 rounded-xl border border-line bg-surface2 p-4 max-sm:mx-5"
         >
           <p className="flex justify-between text-xs font-bold">
             <span className="tracking-wide text-success uppercase">En cours</span>
@@ -151,7 +150,7 @@ export function AgentLivePanel({
 
       {view.free && (
         <>
-          <section className="mx-4 mb-4 rounded-2xl border border-dashed border-line bg-surface2 p-4">
+          <section className="mx-6 mb-4 rounded-xl border border-line bg-surface2 p-4 max-sm:mx-5">
             <h3 className="text-base font-bold">Aucune tâche en cours</h3>
             <p className="mt-1 text-sm text-ink">{view.free.message}</p>
             <button type="button" onClick={onAssignTask} className={`${primaryButton} mt-3`}>
@@ -159,7 +158,7 @@ export function AgentLivePanel({
             </button>
           </section>
           {view.free.recent.length > 0 && (
-            <section aria-labelledby={`${uid}-recent`} className="mx-4 mb-4">
+            <section aria-labelledby={`${uid}-recent`} className="mx-6 mb-4 max-sm:mx-5">
               <h3 id={`${uid}-recent`} className="mb-2 text-sm font-bold">
                 Dernières tâches
               </h3>
@@ -184,7 +183,7 @@ export function AgentLivePanel({
         </>
       )}
 
-      <section aria-labelledby={`${uid}-journal`} className="mx-4 mb-4">
+      <section aria-labelledby={`${uid}-journal`} className="mx-6 mb-4 max-sm:mx-5">
         <h3
           id={`${uid}-journal`}
           ref={journalHeading}
@@ -195,7 +194,11 @@ export function AgentLivePanel({
         </h3>
         {entries.length === 0 && <p className="text-sm text-muted">Rien pour l’instant.</p>}
         {/* Seules les nouvelles entrées sont annoncées (pas tout le journal à chaque ajout). */}
-        <ol aria-live="polite" aria-relevant="additions" className="space-y-3">
+        <ol
+          aria-live="polite"
+          aria-relevant="additions"
+          className="space-y-3 rounded-xl border border-line bg-night p-3"
+        >
           {[...entries].reverse().map((entry) => {
             const line = journalLine(entry);
             return (
@@ -223,7 +226,7 @@ export function AgentLivePanel({
         </ol>
       </section>
 
-      <p className="border-t border-line px-4 py-3 text-xs text-muted">{view.footer}</p>
+      <p className="border-t border-line px-6 py-3 text-xs text-muted max-sm:px-5">{view.footer}</p>
 
       {confirming && current && (
         <div

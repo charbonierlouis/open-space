@@ -60,7 +60,7 @@ export function PermissionStatus({
           <button
             type="button"
             onClick={onDismiss}
-            className={`h-11 rounded-2xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
+            className={`h-11 rounded-xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
           >
             Compris
           </button>
@@ -72,14 +72,14 @@ export function PermissionStatus({
               ref={seeRef}
               type="button"
               onClick={onSee}
-              className={`h-11 flex-1 rounded-2xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
+              className={`h-11 flex-1 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
             >
               Voir la demande
             </button>
             <button
               type="button"
               onClick={onLater}
-              className={`h-11 rounded-2xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
+              className={`h-11 rounded-xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
             >
               Plus tard
             </button>

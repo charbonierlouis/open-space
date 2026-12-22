@@ -342,7 +342,7 @@ export function BrowserLiveView({
         className="mt-3"
       >
         <summary
-          className={`min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold ${FOCUS_RING}`}
+          className={`min-h-11 cursor-pointer rounded-xl py-2 text-sm font-bold ${FOCUS_RING}`}
         >
           Journal des actions ({view.log.length})
         </summary>

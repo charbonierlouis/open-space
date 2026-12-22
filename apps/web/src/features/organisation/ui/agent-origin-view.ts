@@ -10,7 +10,7 @@ import type { WorkflowRunView } from "../application/workflow-run-api";
  */
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
-  backlog: "Backlog",
+  backlog: "Boîte à idées",
   todo: "À faire",
   in_progress: "En cours",
   review: "À valider",

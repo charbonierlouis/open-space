@@ -47,7 +47,7 @@ const cards = [
   { ...base, id: "child", title: "Relire le texte", createdBy: "Créée par Ada" },
   { ...base, id: "src", title: "Préparer la sortie", status: "in_progress", createdTasks: [
     { id: "child", title: "Relire le texte", statusLabel: "À faire" },
-    { id: "c2", title: "Tester", statusLabel: "Backlog" } ] },
+    { id: "c2", title: "Tester", statusLabel: "Boîte à idées" } ] },
 ];
 const props = { dragging: false, busy: false, onDragStart: noop, onDragEnd: noop, onAssign: noop, onUnassign: noop, onRetry: noop, onViewResult: noop, onCeo: noop, onUseWorkflow: noop, onViewWorkflow: noop, onOpenRoutine: noop, onOpenMenu: noop };
 createRoot(document.getElementById("root")).render(
@@ -87,6 +87,7 @@ async function stylesheet(): Promise<string> {
       path.join(UI, "agent-dot.tsx"),
       path.join(SRC, "shared/ui/icons.tsx"),
       path.join(SRC, "shared/ui/focus-ring.ts"),
+      path.join(SRC, "shared/ui/button.ts"),
     ].map((file) => readFile(file, "utf8")),
   );
   const words = new Set((sources.join("\n") + HARNESS).split(/[\s"'`]+/).filter(Boolean));

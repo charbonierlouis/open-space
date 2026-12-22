@@ -49,7 +49,7 @@ export function TaskConfirmDialog({
             data-autofocus=""
             disabled={pending}
             onClick={onClose}
-            className={`min-h-11 rounded-xl bg-accent/10 px-4 text-sm font-extrabold text-accent enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent/10 px-4 text-sm font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
           >
             {keepLabel}
           </button>
@@ -57,7 +57,7 @@ export function TaskConfirmDialog({
             type="button"
             disabled={pending}
             onClick={onConfirm}
-            className={`min-h-11 rounded-xl bg-danger px-4 text-sm font-extrabold text-on-danger enabled:hover:bg-danger disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-danger px-4 text-sm font-bold text-on-danger enabled:hover:bg-danger disabled:opacity-50 ${FOCUS_RING}`}
           >
             {confirmLabel}
           </button>
