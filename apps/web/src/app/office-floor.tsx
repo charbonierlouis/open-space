@@ -10,6 +10,7 @@ import type { CameraCommandChannel } from "@/features/office-scene/domain/camera
 import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
 import { browserDrivingAgentIds } from "@/features/agent-sessions/domain/browser-session";
 import { countDistributedToday } from "@/features/organisation/domain/ceo-activity";
+import { useAmbianceSetting } from "@/features/settings/ui/ambiance-provider";
 import { useDayClock } from "./my-day-provider";
 import { useCeoStage } from "./use-ceo-stage";
 import { useLiveWork } from "./live-work-provider";
@@ -65,6 +66,8 @@ export function OfficeFloor({
   selectedAgentId?: string | null;
 }) {
   const organisation = useOrganisation();
+  // « Animations d'ambiance » (#245) : s'applique sans recharger.
+  const { enabled: ambianceAnimations } = useAmbianceSetting();
   // L'heure de « Ma journée » : la lumière de l'étage la suit (cosmétique, #15).
   // Pas de 5 minutes : l'étage ne se redessine pas à chaque minute de la barre du haut.
   const dayNow = useDayClock(5 * 60_000);
@@ -106,6 +109,7 @@ export function OfficeFloor({
       focusedOfficeId={focusedOfficeId}
       onSelectOffice={focusOffice}
       freeSlots={freeSlots}
+      ambianceAnimations={ambianceAnimations}
       onCreateAt={onCreateAt}
       onSelectAgent={onSelectAgent}
       activities={sceneActivities}

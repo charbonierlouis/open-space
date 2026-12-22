@@ -222,3 +222,9 @@ export function headingAt(path: WalkPath, s: number, direction: 1 | -1): number 
   const b = path.points[index + 1] ?? a;
   return headingTowards((b.x - a.x) * direction, (b.z - a.z) * direction);
 }
+
+/** Rapproche le cap `from` de `to` d'au plus `step` radians, par le côté le plus court. */
+export function turnTowards(from: number, to: number, step: number): number {
+  const gap = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return Math.abs(gap) <= step ? to : from + Math.sign(gap) * step;
+}

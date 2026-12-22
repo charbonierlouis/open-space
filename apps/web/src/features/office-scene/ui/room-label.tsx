@@ -31,7 +31,14 @@ interface LabelTexture {
  * Apparence de la pastille : normale, de la pièce ciblée, ou bouton d'action d'un emplacement libre
  * (texte complet, ou pastille ronde « + » compacte).
  */
-export type LabelStyle = "normal" | "focused" | "action" | "action-compact" | BubbleStyle;
+export type LabelStyle = "normal" | "focused" | "action" | "action-compact" | "chat" | BubbleStyle;
+
+/**
+ * Bulle d'une discussion d'ambiance (#249) : ovale en pointillés, gris neutre, des icônes et jamais de
+ * texte. Forme et trait la distinguent des vraies bulles d'activité sans dépendre de la couleur.
+ */
+const CHAT_ASPECT = 1.7;
+const CHAT_OUTLINE = "#6b7280";
 
 /**
  * Bulle d'activité d'un agent (#8) : `bubble-<ton>` avec son texte, `bubble-icon-<ton>` réduite à son
@@ -58,6 +65,7 @@ const SCALES = {
   focused: 1,
   action: ACTION_LABEL_SCALE,
   "action-compact": COMPACT_SCALE,
+  chat: COMPACT_SCALE,
   ...Object.fromEntries(TONES.map((tone) => [`bubble-${tone}`, ACTION_LABEL_SCALE])),
   ...Object.fromEntries(TONES.map((tone) => [`bubble-icon-${tone}`, COMPACT_SCALE])),
 } as Record<LabelStyle, number>;
@@ -66,6 +74,8 @@ const RENDER_ORDER = {
   focused: 11,
   action: 9,
   "action-compact": 9,
+  // Sous toute bulle réelle : elle ne masque jamais un statut.
+  chat: 8,
   ...Object.fromEntries(
     TONES.flatMap((tone) => [
       [`bubble-${tone}`, 9],
@@ -79,6 +89,7 @@ const STYLES = {
   focused: { fill: "#18181b", text: "#ffffff" },
   action: { fill: "#4F46E5", text: "#ffffff" },
   "action-compact": { fill: "#4F46E5", text: "#ffffff" },
+  chat: { fill: "rgba(243,244,246,0.95)", text: CHAT_OUTLINE },
   ...Object.fromEntries(TONES.map((tone) => [`bubble-${tone}`, BUBBLE_TONES[tone]])),
   ...Object.fromEntries(TONES.map((tone) => [`bubble-icon-${tone}`, BUBBLE_TONES[tone]])),
 } as Record<LabelStyle, { fill: string; text: string }>;
@@ -93,14 +104,29 @@ function drawLabel(text: string, style: LabelStyle): LabelTexture | null {
   const font = compact ? `700 ${1.2 * FONT_PX}px system-ui, sans-serif` : FONT;
   context.font = font;
   const height = TEXTURE_HEIGHT_PX;
-  canvas.width = compact ? height : Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
+  canvas.width = compact
+    ? height
+    : style === "chat"
+      ? CHAT_ASPECT * height
+      : Math.ceil(context.measureText(text).width + 2 * PADDING_PX);
   canvas.height = height;
   // Le redimensionnement du canvas réinitialise le contexte.
   context.font = font;
   context.fillStyle = STYLES[style].fill;
   context.beginPath();
-  context.roundRect(0, 0, canvas.width, height, height / 2);
-  context.fill();
+  if (style === "chat") {
+    const inset = 5;
+    const [rx, ry] = [canvas.width / 2, height / 2];
+    context.ellipse(rx, ry, rx - inset, ry - inset, 0, 0, 2 * Math.PI);
+    context.fill();
+    context.setLineDash([12, 9]);
+    context.lineWidth = 5;
+    context.strokeStyle = CHAT_OUTLINE;
+    context.stroke();
+  } else {
+    context.roundRect(0, 0, canvas.width, height, height / 2);
+    context.fill();
+  }
   context.fillStyle = STYLES[style].text;
   context.textBaseline = "middle";
   context.textAlign = "center";

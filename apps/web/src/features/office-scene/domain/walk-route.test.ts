@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Footprint } from "./building-grid";
-import {
-  BODY_RADIUS,
-  createPath,
-  findRoute,
-  headingAt,
-  pointAt,
-  turnTowards,
-} from "./walk-route";
+import { BODY_RADIUS, createPath, findRoute, headingAt, pointAt, turnTowards } from "./walk-route";
 
 const BOUNDS: Footprint = { minX: -5, maxX: 5, minZ: -5, maxZ: 5 };
 const box = (minX: number, maxX: number, minZ: number, maxZ: number): Footprint => ({

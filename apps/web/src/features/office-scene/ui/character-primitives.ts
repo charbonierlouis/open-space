@@ -1,3 +1,4 @@
+import { STANDING_HIP_Y } from "../domain/break-trip";
 import type { PlacedCharacter } from "../domain/characters";
 import type { LocalPart } from "./primitives";
 
@@ -10,6 +11,12 @@ export const AGENT_NECK: [number, number, number] = [0, 0.6, 0];
 export const AGENT_SHOULDERS = {
   left: [-0.27, 0.34, 0.02] as [number, number, number],
   right: [0.27, 0.34, 0.02] as [number, number, number],
+};
+
+/** Hanches : les jambes tendues d'un agent debout s'y balancent (#345). */
+export const AGENT_HIPS = {
+  left: [-0.1, 0.04, 0] as [number, number, number],
+  right: [0.1, 0.04, 0] as [number, number, number],
 };
 
 /** Ce qui distingue un agent des autres : tenue, cheveux, teint, accessoire (#8). */
@@ -76,10 +83,12 @@ function accessoryParts(look: AgentLook): LocalPart[] {
   }
 }
 
-/** Articulation à laquelle une pièce est attachée : fixe (buste, jambes), tête, ou l'un des bras. */
-export type AvatarJoint = "fixed" | "head" | "armLeft" | "armRight";
+/** Articulation à laquelle une pièce est attachée : fixe (buste, jambes pliées), tête, bras ou jambe. */
+export type AvatarJoint = "fixed" | "head" | "armLeft" | "armRight" | "legLeft" | "legRight";
 /** Accessoire de pose : affiché seulement dans la pose qui le demande. */
-export type AvatarProp = "folder" | "terminal" | "thoughts";
+export type AvatarProp = "folder" | "terminal" | "thoughts" | "cup";
+/** Pièce visible seulement assis (jambes pliées) ou debout (jambes tendues). */
+export type AvatarStance = "seated" | "standing";
 
 /**
  * Pièce d'un avatar instancié : sa forme unité, son articulation, l'accessoire de pose dont elle fait
@@ -88,6 +97,7 @@ export type AvatarProp = "folder" | "terminal" | "thoughts";
 export interface AvatarPart extends LocalPart {
   joint: AvatarJoint;
   prop?: AvatarProp;
+  stance?: AvatarStance;
   rotation?: { x: number; y: number };
 }
 
@@ -115,6 +125,33 @@ const TERMINAL_LINES: readonly { y: number; width: number }[] = [
   { y: -0.06, width: 0.1 },
 ];
 
+/** Jambes tendues, du bassin au sol, chaussures comprises. */
+function standingLegs(): AvatarPart[] {
+  return (["left", "right"] as const).flatMap((side): AvatarPart[] => {
+    const [x, y, z] = AGENT_HIPS[side];
+    const joint = side === "left" ? "legLeft" : "legRight";
+    const bottom = -STANDING_HIP_Y;
+    return [
+      {
+        part: "leg-straight",
+        offset: [x, (y + bottom) / 2, z],
+        size: [0.16, y - bottom, 0.17],
+        color: PANTS,
+        joint,
+        stance: "standing",
+      },
+      {
+        part: "leg-shoe",
+        offset: [x, bottom + 0.05, z - 0.04],
+        size: [0.17, 0.1, 0.26],
+        color: ACCESSORY_DARK,
+        joint,
+        stance: "standing",
+      },
+    ];
+  });
+}
+
 /** Dossier, terminal et bulles de pensée : posés une fois, montrés ou masqués selon la pose. */
 function propParts(): AvatarPart[] {
   const thoughts: [number, number, number, number][] = [
@@ -123,6 +160,14 @@ function propParts(): AvatarPart[] {
     [0.35, 1.22, -0.02, 0.14],
   ];
   return [
+    {
+      part: "arm-right-cup",
+      offset: [0.27, 0.43, -0.62],
+      size: [0.11, 0.13, 0.11],
+      color: "#fafafa",
+      joint: "armRight",
+      prop: "cup",
+    },
     {
       part: "folder",
       offset: [0, 0.6, -0.5],
@@ -196,9 +241,9 @@ export function avatarPartsOf(look: AgentLook): AvatarPart[] {
         : side === "right"
           ? "armRight"
           : "fixed";
-    return { ...part, joint };
+    return { ...part, joint, ...(part.part === "leg" ? { stance: "seated" as const } : {}) };
   });
-  return [...body, ...propParts()];
+  return [...body, ...standingLegs(), ...propParts()];
 }
 
 /**

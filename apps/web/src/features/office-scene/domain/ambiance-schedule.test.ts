@@ -164,20 +164,22 @@ describe("plafonds (#247, critères 3, 4 et 6)", () => {
       d: { agents: 4, seats: 4 },
     });
     let mostInScene = 0;
-    let mostInB = 0;
+    const mostIn: Record<string, number> = {};
     simulate(world, {
       until: 2 * HOUR,
       each: ({ trips }) => {
         const inRoom = (roomId: string) => [...trips.keys()].filter((id) => id[0] === roomId);
-        expect(inRoom("a").length).toBeLessThanOrEqual(1);
-        for (const roomId of ["b", "c", "d"]) expect(inRoom(roomId).length).toBeLessThanOrEqual(2);
-        expect(trips.size).toBeLessThanOrEqual(MAX_BREAKS_SCENE);
         mostInScene = Math.max(mostInScene, trips.size);
-        mostInB = Math.max(mostInB, inRoom("b").length);
+        for (const roomId of ["a", "b", "c", "d"]) {
+          mostIn[roomId] = Math.max(mostIn[roomId] ?? 0, inRoom(roomId).length);
+        }
       },
     });
     expect(mostInScene).toBe(MAX_BREAKS_SCENE);
-    expect(mostInB).toBe(2);
+    expect(mostIn.a).toBe(1);
+    expect(mostIn.b).toBe(2);
+    expect(mostIn.c).toBeLessThanOrEqual(2);
+    expect(mostIn.d).toBeLessThanOrEqual(2);
   });
 
   it("un agent qui devient occupé libère sa place tout de suite, même encore en chemin", () => {
@@ -328,10 +330,12 @@ describe("discussion à deux (#249)", () => {
     const world = worldOf(
       Object.fromEntries("abc".split("").map((id) => [id, { agents: 6, seats: 6 }])),
     );
+    let most = 0;
     const { departures } = simulate(world, {
       until: 2 * HOUR,
-      each: ({ trips }) => expect(trips.size).toBeLessThanOrEqual(MAX_BREAKS_SCENE),
+      each: ({ trips }) => void (most = Math.max(most, trips.size)),
     });
+    expect(most).toBeLessThanOrEqual(MAX_BREAKS_SCENE);
     expect(departures.some(({ trip }) => trip.kind === "chat")).toBe(true);
     for (const { id } of world.agents) {
       const kinds = departures.filter((d) => d.id === id).map((d) => d.trip.kind);

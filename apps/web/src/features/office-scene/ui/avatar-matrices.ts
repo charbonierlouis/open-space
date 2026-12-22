@@ -1,6 +1,7 @@
 import type { AgentPose } from "../domain/agent-pose";
 import type { PlacedCharacter } from "../domain/characters";
 import {
+  AGENT_HIPS,
   AGENT_NECK,
   AGENT_SHOULDERS,
   avatarPartsOf,
@@ -55,13 +56,14 @@ function multiply(out: Float64Array, a: Float64Array, b: Float64Array): void {
   }
 }
 
-/** Accessoire de pose affiché dans la pose courante ; les pièces sans accessoire sont toujours visibles. */
+/** Accessoire affiché dans la pose courante, jambes selon qu'il est assis ou debout ; le reste est toujours visible. */
 export const partVisible = (part: AvatarPart, pose: AgentPose): boolean =>
-  part.prop === undefined || pose[part.prop];
+  (part.prop === undefined || pose[part.prop]) &&
+  (part.stance === undefined || (part.stance === "standing") === pose.standing);
 
 /**
  * Écrit à `out[at .. at + 15]` la matrice monde (colonnes, comme `Matrix4.elements`) d'une pièce :
- * pivot × cap × articulation (cou ou épaule) × rotation de pose × pièce (décalage, inclinaison, taille).
+ * pivot × cap × articulation (cou, épaule ou hanche) × rotation de pose × pièce (décalage, inclinaison, taille).
  * Une pièce masquée par la pose est écrite à l'échelle nulle. Pure, sans allocation : appelée pour les
  * seules instances animées, à chaque image qu'elles demandent.
  */
@@ -83,6 +85,10 @@ export function writePartMatrix(
     rotationX(SPIN, -pose.headPitch);
     rotationY(TILT, pose.headYaw);
     multiply(JOINT, SPIN, TILT);
+  } else if (part.joint === "legLeft" || part.joint === "legRight") {
+    const left = part.joint === "legLeft";
+    [jx, jy, jz] = AGENT_HIPS[left ? "left" : "right"];
+    rotationX(JOINT, left ? pose.legLeftPitch : pose.legRightPitch);
   } else {
     [jx, jy, jz] = AGENT_SHOULDERS[part.joint === "armLeft" ? "left" : "right"];
     rotationX(JOINT, part.joint === "armLeft" ? pose.armLeftPitch : pose.armRightPitch);

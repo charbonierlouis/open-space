@@ -250,12 +250,14 @@ describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
   const world = buildAmbianceWorld(plan);
 
   /** Une heure de scène ; `busyRate` : chance qu'un agent reçoive une tâche, par demi-seconde. */
-  function closest(seed: number, busyRate: number): { min: number; breaks: number } {
+  function closest(seed: number, busyRate: number) {
     const random = seeded(seed);
     const busyUntil = new Map<string, number>();
     let state: AmbianceState = EMPTY_AMBIANCE;
     let min = Infinity;
     let breaks = 0;
+    let mostInScene = 0;
+    let mostInA = 0;
     for (let now = 0; now < 3_600_000; now += 500) {
       for (const { id } of world.agents) {
         if (random() < busyRate) busyUntil.set(id, now + 5000 + random() * 20_000);
@@ -267,10 +269,8 @@ describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
       state = stepAmbiance(state, { world, free, now, random });
       for (const id of state.trips.keys()) if (!before.has(id)) breaks += 1;
       const counted = [...state.trips.values()].filter((trip) => !trip.recalled);
-      expect(counted.length).toBeLessThanOrEqual(MAX_BREAKS_SCENE);
-      expect(counted.filter((t) => t.agentId[0] === "a").length).toBeLessThanOrEqual(
-        maxBreaksInRoom(6),
-      );
+      mostInScene = Math.max(mostInScene, counted.length);
+      mostInA = Math.max(mostInA, counted.filter((t) => t.agentId[0] === "a").length);
       const bodies = [...state.trips.values()].map((t) => bodyAt(t, now)).filter((b) => b.away);
       bodies.forEach((one, i) => {
         for (const other of bodies.slice(i + 1)) {
@@ -278,6 +278,8 @@ describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
         }
       });
     }
+    expect(mostInScene).toBeLessThanOrEqual(MAX_BREAKS_SCENE);
+    expect(mostInA).toBeLessThanOrEqual(maxBreaksInRoom(6));
     return { min, breaks };
   }
 
