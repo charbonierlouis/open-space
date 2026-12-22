@@ -36,12 +36,12 @@ describe("étirement à son poste (#248)", () => {
     advancePose(machine, "stretch", 3, out);
     const top = out.armLeftPitch;
     advancePose(machine, "rest", 3, out);
-    advancePose(machine, "rest", 3 + BLEND_SECONDS, out);
+    advancePose(machine, "rest", 3 + BLEND_SECONDS + 0.01, out);
     // Plus lent qu'un changement d'activité : la fusion n'est pas finie.
     expect(machine.blending).toBe(true);
     expect(out.armLeftPitch).toBeGreaterThan(0.1);
     expect(out.armLeftPitch).toBeLessThan(top);
-    advancePose(machine, "rest", 3 + STRETCH_RAMP_SECONDS, out);
+    advancePose(machine, "rest", 3 + STRETCH_RAMP_SECONDS + 0.01, out);
     expect(machine.blending).toBe(false);
     expect(out.armLeftPitch).toBe(0);
     expect(poseNeedsFrames("rest", STRETCH_RAMP_SECONDS)).toBe(false);
@@ -52,7 +52,7 @@ describe("étirement à son poste (#248)", () => {
     const out = createAgentPose();
     advancePose(machine, "stretch", 2, out);
     advancePose(machine, "reading", 2, out);
-    advancePose(machine, "reading", 2 + BLEND_SECONDS, out);
+    advancePose(machine, "reading", 2 + BLEND_SECONDS + 0.01, out);
     expect(machine.blending).toBe(false);
     expect(out.folder).toBe(true);
   });
