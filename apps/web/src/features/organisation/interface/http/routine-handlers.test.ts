@@ -361,6 +361,38 @@ describe("GET /api/routines/:id/history", () => {
     expect(entries[1].task).not.toHaveProperty("attempt");
   });
 
+  it("routine workflow : chaque exécution porte son avancement (#312)", async () => {
+    const w = await world();
+    const { payload } = await createRoutine(w);
+    const id = payload.routine.id;
+    const taskId = "30000000-0000-4000-8000-000000000002";
+    await w.uowFor().run(async (tx) => {
+      const routine = (await tx.routines.get(id))!;
+      await tx.routines.save({ ...routine, assignee: { kind: "workflow", workflowId: "wf" } });
+      await tx.tasks.save(
+        taskFixture({
+          id: taskId,
+          officeId: OFFICE,
+          agentId: AGENT,
+          status: "in_progress",
+          routine: { routineId: id, dueAt: 100, manual: false },
+        }),
+      );
+      await tx.workflowRuns.save(workflowRunFixture({ taskId, currentStepId: "review" }));
+    });
+    const response = await handlers.getRoutineHistory(
+      call("GET", `/api/routines/${id}/history`),
+      w.deps,
+      { routineId: id },
+    );
+    expect((await json(response)).entries).toMatchObject([
+      {
+        kind: "task",
+        workflowProgress: { stepIndex: 2, stepCount: 3, stepTitle: "Relire", status: "running" },
+      },
+    ]);
+  });
+
   it("borne la page (`limit`) et refuse un paramètre invalide", async () => {
     const w = await world();
     const { payload } = await createRoutine(w);

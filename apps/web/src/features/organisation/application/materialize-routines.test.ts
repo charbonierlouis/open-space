@@ -325,6 +325,26 @@ describe("matérialisation des routines dans la répartition (#122)", () => {
     expect(world.uow.snapshot().routines[0]?.nextDueAt).toBe(MONDAY_13);
   });
 
+  it("workflow devenu « à réparer » (agent renvoyé) : l'échéance est tracée « destinataire indisponible » (#314)", async () => {
+    const world = await setup({ assignee: { kind: "workflow", workflowId: "wf-1" } });
+    await world.uow.run((tx) => {
+      const workflow = workflowFixture({ id: "wf-1" });
+      return tx.workflows.save({
+        ...workflow,
+        steps: workflow.steps.map((step, index) => ({
+          ...step,
+          agentId: index === 1 ? "agent-parti" : "agent-1",
+        })),
+      });
+    });
+    goTo(world, MONDAY_6 + 20_000);
+    await dispatch(world);
+    expect(routineTasks(world)).toEqual([]);
+    expect(world.uow.snapshot().routineSkips).toMatchObject([
+      { dueAt: MONDAY_6, reason: "assignee_unavailable" },
+    ]);
+  });
+
   it("n'écrit rien quand aucune routine n'est arrivée à échéance", async () => {
     const world = await setup();
     goTo(world, CREATED_AT + DAY);

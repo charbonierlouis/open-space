@@ -98,6 +98,8 @@ function PanelContent({
   onClose,
   onOpenShop,
   onOpenTasks,
+  onOpenTask,
+  onOpenWorkflows,
   routineId,
   onOpenRoutines,
   focusRequest,
@@ -116,6 +118,9 @@ function PanelContent({
   onClose: () => void;
   onOpenShop: () => void;
   onOpenTasks: () => void;
+  /** « Voir la tâche » : le tableau s'ouvre et la carte reçoit le focus. */
+  onOpenTask: (taskId: string) => void;
+  onOpenWorkflows: () => void;
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
   routineId: string | null;
   onOpenRoutines: (routineId: string | null) => void;
@@ -162,7 +167,14 @@ function PanelContent({
     case "workflows":
       return <WorkflowsWindow />;
     case "routines":
-      return <RoutinesWindow openRoutineId={routineId} onOpenTasks={onOpenTasks} />;
+      return (
+        <RoutinesWindow
+          openRoutineId={routineId}
+          onOpenTasks={onOpenTasks}
+          onOpenTask={onOpenTask}
+          onOpenWorkflows={onOpenWorkflows}
+        />
+      );
     case "tools":
       return <CompanyToolsHost />;
     case "deliverables":
@@ -354,7 +366,7 @@ export function AppShell() {
     setCreateAt(null);
   };
 
-  // « Voir la tâche » (carte acceptée de la discussion) : la fenêtre Tâches s'ouvre ; à sa fermeture le
+  // « Voir la tâche » (carte acceptée de la discussion, historique d'une routine) : la fenêtre Tâches s'ouvre ; à sa fermeture le
   // focus revient au bouton « Tâches ».
   const openTasksFromChat = (taskId: string) => {
     if (!request({ type: "open", panel: "tasks" })) return;
@@ -561,6 +573,8 @@ export function AppShell() {
             onClose={() => dispatch({ type: "close" })}
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}
             onOpenTasks={() => dispatch({ type: "open", panel: "tasks" })}
+            onOpenTask={openTasksFromChat}
+            onOpenWorkflows={() => dispatch({ type: "open", panel: "workflows" })}
             routineId={routineId}
             focusRequest={chatFocus}
             onOpenRoutines={(id) => {

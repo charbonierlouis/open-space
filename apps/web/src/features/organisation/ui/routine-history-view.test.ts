@@ -80,6 +80,33 @@ describe("historyRows : chaque exécution est une tâche liée", () => {
     expect(rows[0]).toMatchObject({ taskId: null, tone: "warning" });
   });
 
+  it("une exécution de workflow dit son étape et s'ouvre sur le détail ; la tâche reste accessible (#234)", () => {
+    const run = {
+      ...taskRun({ id: "t1", status: "in_progress" }),
+      workflowProgress: { stepIndex: 2, stepCount: 4, stepTitle: "Dév", status: "running" },
+    } as RoutineRun;
+    expect(historyRows([run], TZ, NOW)[0]).toMatchObject({
+      taskId: "t1",
+      outcome: "Étape 2/4 : Dév (en cours)",
+      tone: "waiting",
+      detailLabel: "Détail des étapes, exécution : lundi 7 décembre à 8:00",
+      taskLabel: "Voir la tâche, exécution : lundi 7 décembre à 8:00",
+    });
+  });
+
+  it("agent ou CEO : pas de détail d'étapes ; échéance sautée : ni détail ni tâche", () => {
+    const skipped = {
+      kind: "skipped",
+      dueAt: due,
+      reason: "computer_off",
+      missedCount: 1,
+    } as const;
+    const [task, skip] = historyRows([taskRun({ status: "done" }), skipped], TZ, NOW);
+    expect(task).toMatchObject({ detailLabel: null, outcome: "Validée" });
+    expect(task?.taskLabel).not.toBeNull();
+    expect(skip).toMatchObject({ detailLabel: null, taskLabel: null });
+  });
+
   it("dit qu'il n'y a encore rien", () => {
     expect(HISTORY_EMPTY).toBe("Aucune exécution pour l'instant.");
   });

@@ -58,15 +58,22 @@ type Dialog =
 export function RoutinesWindow({
   openRoutineId = null,
   onOpenTasks,
+  onOpenTask,
+  onOpenWorkflows,
 }: {
   openRoutineId?: string | null;
   onOpenTasks?: () => void;
+  /** « Voir la tâche » d'une ligne de l'historique : ouvre le tableau sur sa carte. */
+  onOpenTask?: (taskId: string) => void;
+  onOpenWorkflows?: () => void;
 }) {
   const {
     state,
     names,
     agents,
-    workflows,
+    allAgents,
+    catalogue,
+    retryCatalogue,
     timeZone,
     contextFor,
     save,
@@ -75,6 +82,7 @@ export function RoutinesWindow({
     runNow,
     actOnBlocked,
     history,
+    runOf,
     retry,
   } = useRoutines();
   const { offices, focusedOfficeId } = useOrganisation();
@@ -303,6 +311,12 @@ export function RoutinesWindow({
       <p className="text-sm text-ink">{card.assignee}</p>
       <p className="text-sm">{card.nextRun}</p>
       <p className="text-sm">{lastChip(card)}</p>
+      {card.missingWorkflow && (
+        <p className="rounded-xl border border-danger bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
+          <span aria-hidden="true">⚠ </span>
+          {card.missingWorkflow}
+        </p>
+      )}
       {blockedPanel(card)}
       <p className="text-xs text-muted">{card.cost.text}</p>
       {card.cost.alert && (
@@ -386,7 +400,9 @@ export function RoutinesWindow({
         <RoutineEditorDialog
           editing={shown.editing}
           agents={agents}
-          workflows={workflows}
+          catalogue={catalogue}
+          onRetryCatalogue={retryCatalogue}
+          onOpenWorkflows={onOpenWorkflows}
           offices={offices}
           timeZone={timeZone}
           defaultOfficeId={defaultOfficeId}
@@ -406,7 +422,16 @@ export function RoutinesWindow({
         />
       )}
       {shown?.kind === "history" && (
-        <RoutineHistoryDialog routine={shown.routine} history={history} onClose={close} />
+        <RoutineHistoryDialog
+          routine={shown.routine}
+          upcoming={cards.find((card) => card.id === shown.routine.id)?.upcoming ?? null}
+          agents={allAgents}
+          history={history}
+          runOf={runOf}
+          onAct={actOnBlocked}
+          onOpenTask={onOpenTask}
+          onClose={close}
+        />
       )}
       {shown?.kind === "delete" && (
         <TaskConfirmDialog

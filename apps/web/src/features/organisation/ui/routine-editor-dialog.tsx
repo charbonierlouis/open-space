@@ -15,15 +15,23 @@ import {
   PREVIOUS_RUN_POLICY,
   assigneeOptions,
   assigneeValue,
+  descriptionField,
   emptyRoutineForm,
   formFromRoutine,
+  modeChangeNotice,
+  routineMode,
   withAssignee,
   withEndChoice,
+  withMode,
   withOffice,
+  WORKFLOW_OFFICE_HINT,
   type EndChoice,
   type RoutineFormContext,
   type RoutineFormValues,
+  type RoutineMode,
 } from "./routine-form-view";
+import { RoutineModeChoice } from "./routine-mode-choice";
+import { RoutineWorkflowField, type WorkflowCatalogue } from "./routine-workflow-field";
 import { RoutinePreviewPanel } from "./routine-preview-panel";
 import { RoutineScheduleFields } from "./routine-schedule-fields";
 import type { RoutineSaveError } from "./routine-save";
@@ -32,15 +40,15 @@ import { useRoutinePreview } from "./use-routine-preview";
 const outlined = BUTTON.secondary;
 
 /**
- * Fenêtre « Nouvelle routine » (aussi « Modifier ») : titre et consigne, destinataire (un agent, le CEO
- * ou un workflow), planning avec fuseau, aperçu des trois prochaines exécutions pendant le réglage,
+ * Fenêtre « Nouvelle routine » (aussi « Modifier ») : titre, tâche ou workflow (#235), destinataire,
+ * consigne, planning avec fuseau, aperçu des trois prochaines exécutions pendant le réglage,
  * fin facultative et politique si l'ordinateur était éteint. La saisie est vérifiée par le domaine ;
  * les refus du serveur (422 avec son champ) sont replacés sur le champ concerné.
  */
 export function RoutineEditorDialog({
   editing,
   agents,
-  workflows,
+  catalogue,
   offices,
   timeZone,
   defaultOfficeId,
@@ -48,11 +56,13 @@ export function RoutineEditorDialog({
   onSave,
   onRunNow,
   onDelete,
+  onRetryCatalogue,
+  onOpenWorkflows,
   onClose,
 }: {
   editing: RoutineListing | null;
   agents: readonly { id: Id; name: string; role: string; officeId: Id }[];
-  workflows: readonly { id: string; name: string }[];
+  catalogue: WorkflowCatalogue;
   offices: readonly { id: Id; name: string; kind: string }[];
   timeZone: string;
   defaultOfficeId: Id;
@@ -65,6 +75,10 @@ export function RoutineEditorDialog({
   onRunNow: (routine: RoutineListing) => Promise<Result<string, string>>;
   /** « Supprimer la routine » (routine existante) : la confirmation s'ouvre à la place de l'éditeur. */
   onDelete: (routine: RoutineListing) => void;
+  /** Relit la liste des workflows après un échec. */
+  onRetryCatalogue: () => void;
+  /** Ouvre la fenêtre « Workflows », pour en créer ou en réparer un. */
+  onOpenWorkflows?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const uid = useId();
@@ -78,6 +92,7 @@ export function RoutineEditorDialog({
   const [errors, setErrors] = useState<RoutineSaveError["fields"]>({});
   const [summary, setSummary] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [modeNotice, setModeNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
@@ -121,8 +136,23 @@ export function RoutineEditorDialog({
     else setSummary(ran.error);
   };
 
+  const mode = routineMode(values);
+  const description = descriptionField(mode);
+  /** Le destinataire vient de changer : l'ancien refus ne le concerne plus. */
+  const clearAssigneeError = () =>
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.assignee;
+      return next;
+    });
+  const changeMode = (next: RoutineMode) => {
+    setValues((current) => withMode(current, next));
+    setModeNotice(modeChangeNotice(next));
+    clearAssigneeError();
+    setSummary(null);
+  };
   const endChoice: EndChoice = values.endDate === "" ? "never" : "date";
-  const assigneeChoices = assigneeOptions(values, agents, workflows, context.ceoOfficeId !== null);
+  const assigneeChoices = assigneeOptions(values, agents, context.ceoOfficeId !== null);
   const officeChoices = useMemo(() => {
     const standard = offices.filter((office) => office.kind !== "ceo");
     const current = offices.find((office) => office.id === values.officeId);
@@ -158,24 +188,34 @@ export function RoutineEditorDialog({
           <FieldError id={errorId("title")} message={errors.title} />
         </div>
 
-        <div>
-          <label htmlFor={`${uid}-description`} className="mb-1 block text-sm font-bold">
-            Ce qu&apos;il faut faire à chaque exécution
-          </label>
-          <textarea
-            id={`${uid}-description`}
-            value={values.description}
-            maxLength={MAX_TASK_DESCRIPTION_LENGTH}
-            rows={4}
+        <RoutineModeChoice
+          name={`${uid}-mode`}
+          value={mode}
+          disabled={pending}
+          onChange={changeMode}
+        />
+        <p
+          role="status"
+          className={modeNotice ? "rounded-xl bg-surface2 px-3 py-2 text-sm" : "sr-only"}
+        >
+          {modeNotice}
+        </p>
+
+        {mode === "workflow" && (
+          <RoutineWorkflowField
+            uid={uid}
+            catalogue={catalogue}
+            value={values.workflowId}
+            error={errors.assignee}
             disabled={pending}
-            placeholder="Décrivez le résultat attendu, comme pour une tâche."
-            aria-invalid={errors.description ? true : undefined}
-            aria-describedby={describe("description")}
-            onChange={(event) => set({ description: event.target.value })}
-            className={`${FIELD_CLASS} resize-y`}
+            onChange={(workflowId) => {
+              set({ workflowId });
+              clearAssigneeError();
+            }}
+            onRetry={onRetryCatalogue}
+            onOpenWorkflows={onOpenWorkflows}
           />
-          <FieldError id={errorId("description")} message={errors.description} />
-        </div>
+        )}
 
         <div>
           <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
@@ -186,7 +226,11 @@ export function RoutineEditorDialog({
             value={values.officeId}
             disabled={pending}
             aria-invalid={errors.officeId ? true : undefined}
-            aria-describedby={describe("officeId")}
+            aria-describedby={
+              [mode === "workflow" && `${uid}-office-hint`, describe("officeId")]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             onChange={(event) => setValues(withOffice(values, event.target.value, agents))}
             className={FIELD_CLASS}
           >
@@ -196,33 +240,68 @@ export function RoutineEditorDialog({
               </option>
             ))}
           </select>
+          {mode === "workflow" && (
+            <p id={`${uid}-office-hint`} className="mt-1 text-xs text-muted">
+              {WORKFLOW_OFFICE_HINT}
+            </p>
+          )}
           <FieldError id={errorId("officeId")} message={errors.officeId} />
         </div>
 
+        {mode === "task" && (
+          <div>
+            <label htmlFor={`${uid}-assignee`} className="mb-1 block text-sm font-bold">
+              Confier à
+            </label>
+            <select
+              id={`${uid}-assignee`}
+              value={assigneeValue(values)}
+              disabled={pending}
+              aria-invalid={errors.assignee ? true : undefined}
+              aria-describedby={`${uid}-assignee-hint${errors.assignee ? ` ${errorId("assignee")}` : ""}`}
+              onChange={(event) => setValues(withAssignee(values, event.target.value))}
+              className={FIELD_CLASS}
+            >
+              <option value="">Choisir…</option>
+              {assigneeChoices.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+            <p id={`${uid}-assignee-hint`} className="mt-1 text-xs text-muted">
+              {ASSIGNEE_HINT}
+            </p>
+            <FieldError id={errorId("assignee")} message={errors.assignee} />
+          </div>
+        )}
+
         <div>
-          <label htmlFor={`${uid}-assignee`} className="mb-1 block text-sm font-bold">
-            Confier à
+          <label htmlFor={`${uid}-description`} className="mb-1 block text-sm font-bold">
+            {description.label}
           </label>
-          <select
-            id={`${uid}-assignee`}
-            value={assigneeValue(values)}
+          <textarea
+            id={`${uid}-description`}
+            value={values.description}
+            maxLength={MAX_TASK_DESCRIPTION_LENGTH}
+            rows={4}
             disabled={pending}
-            aria-invalid={errors.assignee ? true : undefined}
-            aria-describedby={`${uid}-assignee-hint${errors.assignee ? ` ${errorId("assignee")}` : ""}`}
-            onChange={(event) => setValues(withAssignee(values, event.target.value))}
-            className={FIELD_CLASS}
-          >
-            <option value="">Choisir…</option>
-            {assigneeChoices.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
-          <p id={`${uid}-assignee-hint`} className="mt-1 text-xs text-muted">
-            {ASSIGNEE_HINT}
-          </p>
-          <FieldError id={errorId("assignee")} message={errors.assignee} />
+            placeholder="Décrivez le résultat attendu, comme pour une tâche."
+            aria-invalid={errors.description ? true : undefined}
+            aria-describedby={
+              [description.hint && `${uid}-description-hint`, describe("description")]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            onChange={(event) => set({ description: event.target.value })}
+            className={`${FIELD_CLASS} resize-y`}
+          />
+          {description.hint && (
+            <p id={`${uid}-description-hint`} className="mt-1 text-xs text-muted">
+              {description.hint}
+            </p>
+          )}
+          <FieldError id={errorId("description")} message={errors.description} />
         </div>
 
         <div className="flex flex-col gap-1">

@@ -3,7 +3,7 @@ import { routineFixture } from "../../../testing/organisation-fixtures";
 import { nextOccurrences } from "../domain/routine";
 import { scheduleOccurrences } from "../domain/routine-schedule";
 import {
-  ASSIGNEE_CHOICES,
+  ROUTINE_MODE_CHOICES,
   SCHEDULE_CHOICES,
   WEEKDAY_CHOICES,
   checkRoutineForm,
@@ -21,6 +21,10 @@ import {
   previewAnnouncement,
   PREVIOUS_RUN_POLICY,
   ASSIGNEE_HINT,
+  descriptionField,
+  modeChangeNotice,
+  routineMode,
+  withMode,
   type RoutineFormContext,
   type RoutineFormValues,
 } from "./routine-form-view";
@@ -63,11 +67,18 @@ describe("choix du formulaire : vocabulaire", () => {
     expect(labels.join(" ").toLowerCase()).not.toContain("cron");
   });
 
-  it("propose un agent, le CEO ou un workflow", () => {
-    expect(ASSIGNEE_CHOICES.map((choice) => choice.label)).toEqual([
-      "Un agent",
-      "Le CEO",
-      "Un workflow",
+  it("demande d'abord ce que doit faire la routine : une tâche ou un workflow", () => {
+    expect(ROUTINE_MODE_CHOICES).toEqual([
+      {
+        value: "task",
+        label: "Confier une tâche",
+        detail: "Un agent ou le CEO exécute la consigne.",
+      },
+      {
+        value: "workflow",
+        label: "Lancer un workflow",
+        detail: "Plusieurs agents enchaînent des étapes.",
+      },
     ]);
   });
 
@@ -518,26 +529,81 @@ describe("withScheduleKind : changer de planning", () => {
   });
 });
 
-describe("« Confier à » : les agents du bureau, puis le CEO et les workflows", () => {
+describe("choix « une tâche » ou « un workflow » (#235)", () => {
+  it("se déduit du destinataire, donc se restaure à l'édition", () => {
+    expect(routineMode(form())).toBe("task");
+    expect(routineMode(form({ assignee: "ceo" }))).toBe("task");
+    const existing = routineFixture({ assignee: { kind: "workflow", workflowId: "dev" } });
+    expect(routineMode(formFromRoutine(existing))).toBe("workflow");
+  });
+
+  it("changer de mode ne vide que le destinataire", () => {
+    const task = form({ scheduleKind: "monthly", dayOfMonth: "12", endDate: "2027-01-05" });
+    const workflow = withMode(task, "workflow");
+    expect(workflow).toEqual({ ...task, assignee: "workflow", agentId: "", workflowId: "" });
+    expect(withMode({ ...workflow, workflowId: "dev" }, "task")).toEqual({
+      ...task,
+      assignee: "agent",
+      agentId: "",
+      workflowId: "",
+    });
+  });
+
+  it("rechoisir le même mode ne perd pas le destinataire", () => {
+    const ceo = form({ assignee: "ceo" });
+    expect(withMode(ceo, "task")).toBe(ceo);
+  });
+
+  it("dit ce qui est conservé et ce qu'il reste à choisir", () => {
+    expect(modeChangeNotice("workflow")).toBe(
+      "Le titre, la consigne et le planning sont conservés. Choisissez le workflow à lancer.",
+    );
+    expect(modeChangeNotice("task")).toContain("Choisissez à qui confier la tâche.");
+  });
+
+  it("présente la consigne comme donnée à chaque étape d'un workflow", () => {
+    expect(descriptionField("workflow").label).toBe("Consigne donnée à chaque étape");
+    expect(descriptionField("task").label).toBe("Ce qu'il faut faire à chaque exécution");
+  });
+
+  it("refuse d'enregistrer un workflow à réparer ou disparu, sur le champ du destinataire", () => {
+    const problem = { title: "À réparer", message: "…", block: "Réparez d'abord l'étape 2." };
+    const option = { id: "dev", name: "Dév", builtin: false, steps: [], problem };
+    const values = form({ assignee: "workflow", workflowId: "dev" });
+    const check = (workflows: RoutineFormContext["workflows"], id = "dev") =>
+      checkRoutineForm({ ...values, workflowId: id }, context({ workflows }));
+    expect(check([option])).toEqual({
+      ok: false,
+      error: { assignee: "Réparez d'abord l'étape 2." },
+    });
+    expect(check([option], "parti")).toEqual({
+      ok: false,
+      error: { assignee: "Ce workflow n'existe plus : choisissez-en un autre." },
+    });
+    expect(check([{ ...option, problem: null }]).ok).toBe(true);
+    // Liste pas encore chargée : le serveur reste l'autorité.
+    expect(check(null).ok).toBe(true);
+  });
+});
+
+describe("« Confier à » : les agents du bureau, puis le CEO", () => {
   const people = [
     { id: "agent-1", name: "Rose", role: "Développeuse", officeId: "office-1" },
     { id: "agent-2", name: "Basile", role: "Designer", officeId: "office-2" },
     { id: "agent-3", name: "Camille", role: "", officeId: "office-1" },
   ];
-  const flows = [{ id: "dev", name: "Développement relu" }];
 
-  it("propose d'abord les agents du bureau choisi, puis le CEO, puis les workflows", () => {
-    const options = assigneeOptions(form({ officeId: "office-1" }), people, flows, true);
+  it("propose d'abord les agents du bureau choisi, puis le CEO, jamais un workflow", () => {
+    const options = assigneeOptions(form({ officeId: "office-1" }), people, true);
     expect(options).toEqual([
       { value: "agent:agent-1", label: "Rose · Développeuse" },
       { value: "agent:agent-3", label: "Camille" },
       { value: "ceo", label: "Le CEO" },
-      { value: "workflow:dev", label: "Workflow : Développement relu" },
     ]);
   });
 
   it("sans CEO dans l'entreprise, l'option n'est pas proposée", () => {
-    const options = assigneeOptions(form({ officeId: "office-1" }), people, flows, false);
+    const options = assigneeOptions(form({ officeId: "office-1" }), people, false);
     expect(options.map((option) => option.value)).not.toContain("ceo");
   });
 
@@ -545,12 +611,7 @@ describe("« Confier à » : les agents du bureau, puis le CEO et les workflows"
     expect(assigneeValue(form({ agentId: "agent-1" }))).toBe("agent:agent-1");
     expect(assigneeValue(form({ agentId: "" }))).toBe("");
     expect(assigneeValue(form({ assignee: "ceo" }))).toBe("ceo");
-    expect(assigneeValue(form({ assignee: "workflow", workflowId: "dev" }))).toBe("workflow:dev");
     expect(withAssignee(form(), "ceo")).toMatchObject({ assignee: "ceo", agentId: "" });
-    expect(withAssignee(form(), "workflow:dev")).toMatchObject({
-      assignee: "workflow",
-      workflowId: "dev",
-    });
     expect(withAssignee(form({ assignee: "ceo" }), "agent:agent-3")).toMatchObject({
       assignee: "agent",
       agentId: "agent-3",
@@ -570,10 +631,8 @@ describe("« Confier à » : les agents du bureau, puis le CEO et les workflows"
     expect(withOffice(form({ assignee: "ceo" }), "office-2", people).assignee).toBe("ceo");
   });
 
-  it("dit qu'on peut aussi confier au CEO ou lancer un workflow", () => {
-    expect(ASSIGNEE_HINT).toBe(
-      "Vous pouvez aussi confier la routine au CEO ou lancer un workflow.",
-    );
+  it("dit d'où viennent les choix", () => {
+    expect(ASSIGNEE_HINT).toBe("Les agents du bureau choisi, ou le CEO.");
   });
 });
 

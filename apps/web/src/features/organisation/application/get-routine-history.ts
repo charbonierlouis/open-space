@@ -3,11 +3,18 @@ import { invalid, notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { RoutineSkipReason } from "../domain/routine";
 import type { Task } from "../domain/task";
+import { workflowProgress, type WorkflowProgress } from "../domain/workflow-run";
 import type { OrganisationUnitOfWork } from "./ports";
 
 /** Une ligne de l'historique : une exécution (tâche liée) ou une échéance sautée. */
 export type RoutineHistoryEntry =
-  | { readonly kind: "task"; readonly dueAt: number; readonly task: Task }
+  | {
+      readonly kind: "task";
+      readonly dueAt: number;
+      readonly task: Task;
+      /** Avancement du workflow (#234) ; absent si la routine n'est pas confiée à un workflow. */
+      readonly workflowProgress?: WorkflowProgress;
+    }
   | {
       readonly kind: "skipped";
       readonly dueAt: number;
@@ -29,14 +36,21 @@ export class GetRoutineHistory {
       );
     }
     return this.uow.run(async (tx) => {
-      if (!(await tx.routines.get(id))) return notFound("Routine introuvable.");
+      const routine = await tx.routines.get(id);
+      if (!routine) return notFound("Routine introuvable.");
       const tasks = await tx.tasks.listByRoutine(id, limit);
+      const runs =
+        routine.assignee.kind === "workflow"
+          ? await tx.workflowRuns.listLatestByTasks(tasks.map((task) => task.id))
+          : [];
+      const progress = new Map(runs.map((run) => [run.taskId, workflowProgress(run)]));
       const skips = await tx.routines.listSkips(id, limit);
       const entries: RoutineHistoryEntry[] = [
         ...tasks.map((task) => ({
           kind: "task" as const,
           dueAt: task.routine?.dueAt ?? task.createdAt,
           task,
+          ...(progress.has(task.id) ? { workflowProgress: progress.get(task.id) } : {}),
         })),
         ...skips.map((skip) => ({ kind: "skipped" as const, ...skip })),
       ];

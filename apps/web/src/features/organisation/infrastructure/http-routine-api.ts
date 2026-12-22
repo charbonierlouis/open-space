@@ -18,6 +18,7 @@ import {
 } from "../domain/routine";
 import type { RoutineSchedule, TimeOfDay } from "../domain/routine-schedule";
 import type { TaskView } from "../domain/task";
+import type { WorkflowProgress, WorkflowProgressStatus } from "../domain/workflow-run";
 import type { FetchLike } from "./http-company-api";
 import { toTask } from "./http-organisation-api";
 import { isObject, isString, JSON_HEADERS, sendJson, UNAVAILABLE, type Json } from "./http-json";
@@ -35,6 +36,22 @@ const LAST_RESULT_KINDS: readonly RoutineLastResultKind[] = [
   "skipped_previous_paused",
   "skipped_assignee_unavailable",
 ];
+
+const PROGRESS_STATUSES: readonly WorkflowProgressStatus[] = [
+  "running",
+  "paused",
+  "done",
+  "stopped",
+];
+
+/** Le champ d'avancement s'il est lisible, sinon rien (absent, ou état inconnu d'un serveur plus récent). */
+function progressField(raw: unknown): { workflowProgress?: WorkflowProgress } {
+  if (!isObject(raw) || !isNumber(raw.stepIndex) || !isNumber(raw.stepCount)) return {};
+  const status = PROGRESS_STATUSES.find((candidate) => candidate === raw.status);
+  if (!status || !isString(raw.stepTitle)) return {};
+  const { stepIndex, stepCount, stepTitle } = raw;
+  return { workflowProgress: { stepIndex, stepCount, stepTitle, status } };
+}
 
 function toTime(raw: unknown): TimeOfDay | null {
   if (!isObject(raw) || !isNumber(raw.hour) || !isNumber(raw.minute)) return null;
@@ -84,7 +101,7 @@ function toLastResult(raw: unknown): RoutineLastResult | null | undefined {
   if (!isObject(raw) || !isNumber(raw.dueAt)) return undefined;
   // Un résultat d'un genre inconnu (serveur plus récent) ne fait pas échouer la liste : on l'ignore.
   const kind = LAST_RESULT_KINDS.find((candidate) => candidate === raw.kind);
-  return kind ? { kind, dueAt: raw.dueAt } : null;
+  return kind ? { kind, dueAt: raw.dueAt, ...progressField(raw.workflowProgress) } : null;
 }
 
 /** Routine bloquée ; `null` si absente ou de forme inconnue (serveur plus ancien ou plus récent). */
@@ -146,7 +163,9 @@ function toRun(raw: unknown): RoutineRun | null {
   if (!isObject(raw) || !isNumber(raw.dueAt)) return null;
   if (raw.kind === "task") {
     const task = toTask(raw.task);
-    return task ? { kind: "task", dueAt: raw.dueAt, task } : null;
+    return task
+      ? { kind: "task", dueAt: raw.dueAt, task, ...progressField(raw.workflowProgress) }
+      : null;
   }
   // Un motif inconnu (serveur plus récent) s'affiche comme « précédente pas finie », sans casser l'historique.
   const reason =

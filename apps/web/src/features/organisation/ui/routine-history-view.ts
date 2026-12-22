@@ -2,6 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { RoutineRun } from "../application/routine-api";
 import { routineLastResult, type RoutineSkipReason } from "../domain/routine";
 import { runLabel } from "./routine-format";
+import { progressResult } from "./routine-progress-view";
 import type { ResultTone } from "./routine-list-view";
 
 // Historique d'une routine (#122) : chaque exécution est une tâche liée, chaque échéance ignorée est tracée.
@@ -20,7 +21,16 @@ export interface HistoryRow {
   readonly when: string;
   readonly outcome: string;
   readonly tone: ResultTone;
+  /** Nom accessible de « Détail des étapes » ; `null` si l'exécution n'a pas suivi de workflow. */
+  readonly detailLabel: string | null;
+  /** Nom accessible de « Voir la tâche » ; `null` pour une échéance ignorée. */
+  readonly taskLabel: string | null;
 }
+
+export const DETAIL_LABEL = "Détail des étapes";
+export const TASK_LABEL = "Voir la tâche";
+export const BACK_TO_HISTORY = "← Retour à l'historique";
+export const DETAIL_FAILED = "Le détail de cette exécution n'a pas pu être chargé.";
 
 const SKIP_REASONS: Record<RoutineSkipReason, string> = {
   computer_off: "l'ordinateur était éteint",
@@ -34,7 +44,10 @@ function taskOutcome(run: Extract<RoutineRun, { kind: "task" }>): {
   tone: ResultTone;
 } {
   const { task } = run;
-  switch (routineLastResult(task, null)?.kind) {
+  const kind = routineLastResult(task, null)?.kind;
+  const progress = progressResult(run.workflowProgress, kind);
+  if (progress) return { outcome: progress.text, tone: progress.tone };
+  switch (kind) {
     case "validated":
       return { outcome: "Validée", tone: "good" };
     case "to_validate":
@@ -64,14 +77,19 @@ export function historyRows(
         when: date,
         outcome: `${run.reason === "previous_paused" ? "Sautée" : "Ignorée"} : ${SKIP_REASONS[run.reason]}${missed}`,
         tone: "warning",
+        detailLabel: null,
+        taskLabel: null,
       };
     }
+    const when = run.task.routine?.manual ? `lancée à la main · ${date}` : date;
     return {
       key: `task:${run.task.id}`,
       taskId: run.task.id,
       title: run.task.title,
-      when: run.task.routine?.manual ? `lancée à la main · ${date}` : date,
+      when,
       ...taskOutcome(run),
+      detailLabel: run.workflowProgress ? `${DETAIL_LABEL}, exécution : ${when}` : null,
+      taskLabel: `${TASK_LABEL}, exécution : ${when}`,
     };
   });
 }
