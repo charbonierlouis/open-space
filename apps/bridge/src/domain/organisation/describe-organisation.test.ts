@@ -44,12 +44,12 @@ describe("describeCreatedTask", () => {
     expect(text).toContain("Ingénierie");
   });
 
-  it("rend Backlog pour une tâche sans agent et l'identifiant d'un bureau inconnu", () => {
+  it("rend « Boîte à idées » pour une tâche sans agent et l'identifiant d'un bureau inconnu", () => {
     const text = describeCreatedTask(
       { kind: "create_task", taskId: "t43", taskStatus: "backlog", officeId: "o9" },
       context,
     );
-    expect(text).toMatch(/Backlog/);
+    expect(text).toMatch(/Boîte à idées/);
     expect(text).toContain("o9");
   });
 });

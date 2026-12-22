@@ -126,21 +126,21 @@ export function AgentPanel({
   // Une seule forme d'arbre : masquer l'enveloppe ne démonte rien (la saisie de la fiche survit).
   return (
     <div hidden={hidden} className="pt-3">
-      <div className="mx-4 mb-2 pr-12">
+      <div className="mx-6 mb-2 pr-12 max-sm:mx-5">
         <button
           type="button"
           ref={(element) => registry.sheetBack(element)}
           onClick={onBack}
-          className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
+          className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
         >
           <ArrowLeftIcon className="size-4" />
           Mon équipe
         </button>
       </div>
       {tab === "live" && (
-        <p className="mx-4 mb-3">
+        <p className="mx-6 mb-3 max-sm:mx-5">
           <span className="block text-xl font-bold break-words">{agent.name}</span>
-          <span className="block text-sm text-[#55546A]">{agent.role}</span>
+          <span className="block text-sm text-muted">{agent.role}</span>
         </p>
       )}
       <AgentTabs

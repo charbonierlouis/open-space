@@ -58,14 +58,17 @@ export function DismissConfirmation({
       <h2 id={`${uid}-title`} tabIndex={-1} className="pr-12 text-2xl font-bold outline-none">
         {copy.title}
       </h2>
-      <p className="text-sm text-[#3F3E4B]">{copy.body}</p>
+      <p className="text-sm text-ink">{copy.body}</p>
       {notice && (
-        <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
           {notice}
         </p>
       )}
       {failure && (
-        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        <p
+          role="alert"
+          className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
+        >
           {failure}
         </p>
       )}
@@ -78,7 +81,7 @@ export function DismissConfirmation({
           }}
           disabled={pending}
           onClick={onCancel}
-          className={`min-h-12 rounded-2xl bg-[#EEF2FF] px-5 py-3 text-base font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-12 rounded-xl bg-accent/10 px-5 py-3 text-base font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           {copy.cancelLabel}
         </button>
@@ -86,7 +89,7 @@ export function DismissConfirmation({
           type="button"
           disabled={pending}
           onClick={onConfirm}
-          className={`min-h-12 rounded-2xl bg-red-700 px-5 py-3 text-base font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-12 rounded-xl bg-danger px-5 py-3 text-base font-bold text-on-danger hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           {pending ? "Renvoi en cours…" : copy.confirmLabel}
         </button>

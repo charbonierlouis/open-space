@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { BUTTON } from "@/shared/ui/button";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { PermissionRequest } from "../domain/session-events";
 import {
@@ -50,9 +52,12 @@ type Trigger = "notification" | "pill";
  * haut, et fenêtre de détail. Fermer ou Échap ne répond pas : la demande reste en attente.
  * `blocked` : une fenêtre modale est ouverte, on n'empile rien par-dessus. Les agents et les bureaux
  * viennent de l'appelant (`requesterOf`, `renderAvatar`) : aucun import d'un autre contexte.
+ * `host` : la notification et la pastille sont rendues dans cet élément (celui d'une fenêtre ouverte,
+ * le reste de la page étant inerte) plutôt que sur la page.
  */
 export function PermissionsLayer({
   blocked,
+  host = null,
   permissions,
   answerPermission,
   requesterOf,
@@ -64,6 +69,7 @@ export function PermissionsLayer({
   trustConnector,
 }: {
   blocked: boolean;
+  host?: HTMLElement | null;
   permissions: readonly PermissionRequest[];
   answerPermission: (
     requestId: string,
@@ -127,6 +133,7 @@ export function PermissionsLayer({
   // À la fermeture de la fenêtre (Fermer, Échap, file vide, autre fenêtre), le focus revient au
   // déclencheur, sinon à la pastille, sinon au bouton « Tâches ».
   const wasShown = useRef(false);
+  // Dans une fenêtre, le repli est `host` : hors d'elle, rien ne peut recevoir le focus.
   useEffect(() => {
     if (wasShown.current && !shown) {
       const where = focusReturn(triggerRef.current, {
@@ -138,11 +145,11 @@ export function PermissionsLayer({
           ? notificationRef.current
           : where === "pill"
             ? pillRef.current
-            : fallbackFocusRef.current;
+            : (host ?? fallbackFocusRef.current);
       target?.focus();
     }
     wasShown.current = shown;
-  }, [shown, fallbackFocusRef]);
+  }, [shown, host, fallbackFocusRef]);
 
   const target = notificationTarget(pending, later);
   const show = (focus: Focus, from: Trigger | null = triggerRef.current) => {
@@ -244,12 +251,13 @@ export function PermissionsLayer({
       : null;
   const waiting = !blocked && !shown;
 
-  return (
+  const signals = (
     <>
       <p role="status" className="sr-only">
         {announcement}
       </p>
       <PermissionStatus
+        inline={host !== null}
         notification={
           waiting && target
             ? { request: target, requester: requesterOf(target.agentId), now }
@@ -264,12 +272,18 @@ export function PermissionsLayer({
         onDismiss={() => setSendFailed(false)}
       />
       {waiting && pending.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 top-[5.25rem] z-20 flex justify-center px-3">
+        <div
+          className={
+            host
+              ? "flex justify-center px-6 pb-3"
+              : "pointer-events-none fixed inset-x-0 top-[7.5rem] z-20 flex justify-center px-3 lg:top-[5.25rem]"
+          }
+        >
           <button
             ref={pillRef}
             type="button"
             onClick={() => show({ id: pending[0]!.requestId, index: 0 }, "pill")}
-            className={`pointer-events-auto rounded-full bg-[#FEF3C7] px-4 py-2 text-sm font-bold text-[#92400E] shadow-[0_8px_24px_rgba(28,27,34,0.25)] ${FOCUS_RING}`}
+            className={`pointer-events-auto rounded-full bg-warning/10 px-4 py-2 text-sm font-bold text-warning shadow-[0_8px_24px_rgba(28,27,34,0.25)] ${FOCUS_RING}`}
           >
             {pending.length === 1
               ? "1 demande en attente"
@@ -277,12 +291,17 @@ export function PermissionsLayer({
           </button>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      {host ? createPortal(signals, host) : signals}
       {current && (
         <ModalWindow
           title={view ? view.headline : "Cette demande n'attend plus"}
           subtitle={view ? requesterText(view.who) : "Passez à la suivante"}
           icon={view ? renderAvatar(current.request.agentId) : <span aria-hidden="true">⏳</span>}
-          iconClassName="bg-transparent"
           onClose={() => setOpen(null)}
         >
           <div className="space-y-4">
@@ -293,7 +312,7 @@ export function PermissionsLayer({
                   aria-label="Demande précédente"
                   disabled={current.index === 0}
                   onClick={() => show(stepFocus(pending, current.index, -1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-zinc-100 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ‹
                 </button>
@@ -305,7 +324,7 @@ export function PermissionsLayer({
                   aria-label="Demande suivante"
                   disabled={current.index === pending.length - 1}
                   onClick={() => show(stepFocus(pending, current.index, 1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-zinc-100 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ›
                 </button>
@@ -330,40 +349,40 @@ export function PermissionsLayer({
                     if (next) show(next);
                     else setOpen(null);
                   }}
-                  className={`h-11 rounded-2xl bg-[#4F46E5] px-4 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+                  className={BUTTON.primary}
                 >
                   Demande suivante
                 </button>
               </div>
             )}
             {grantFailure && (
-              <p role="alert" className="text-sm font-bold text-[#B91C1C]">
+              <p role="alert" className="text-sm font-bold text-danger">
                 {grantFailure}
               </p>
             )}
             {awaitingConsent && (
-              <p role="status" className="text-sm font-bold text-[#78350F]">
+              <p role="status" className="text-sm font-bold text-warning">
                 Confirmez sur votre ordinateur…
               </p>
             )}
             {connectorOffer && (
-              <p id="connector-trust-hint" className="text-sm text-[#5B5A66]">
+              <p id="connector-trust-hint" className="text-sm text-muted">
                 {connectorOffer.hint}
               </p>
             )}
             {offer && (
-              <p id="always-allow-hint" className="text-sm text-[#5B5A66]">
+              <p id="always-allow-hint" className="text-sm text-muted">
                 {offer.hint}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
-              <p className="text-sm text-[#5B5A66]">{view?.countdown ?? ""}</p>
-              <div className="flex gap-3 max-sm:w-full">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+              <p className="text-sm text-muted">{view?.countdown ?? ""}</p>
+              <div className="ml-auto flex flex-wrap justify-end gap-2 max-sm:w-full">
                 <button
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(false)}
-                  className={`h-12 rounded-2xl border border-zinc-300 px-6 font-bold text-[#B91C1C] enabled:hover:bg-zinc-50 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`${BUTTON.danger} max-sm:flex-1`}
                 >
                   Refuser
                 </button>
@@ -373,7 +392,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="connector-trust-hint"
                     onClick={() => void trustThisConnector()}
-                    className={`min-h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`${BUTTON.secondary} max-sm:flex-1`}
                   >
                     {awaitingConsent ? "Accord en attente…" : connectorOffer.buttonLabel}
                   </button>
@@ -384,7 +403,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="always-allow-hint"
                     onClick={() => void grant()}
-                    className={`h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`${BUTTON.secondary} max-sm:flex-1`}
                   >
                     {granting && !awaitingConsent ? "Enregistrement…" : offer.buttonLabel}
                   </button>
@@ -393,7 +412,7 @@ export function PermissionsLayer({
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(true)}
-                  className={`h-12 rounded-2xl bg-[#4F46E5] px-6 font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`${BUTTON.primary} max-sm:flex-1`}
                 >
                   Autoriser
                 </button>

@@ -80,11 +80,11 @@ export function launchRecap(
 export interface TaskChoice {
   readonly id: Id;
   readonly title: string;
-  readonly column: "Backlog" | "À faire";
+  readonly column: "Boîte à idées" | "À faire";
 }
 
 export const LAUNCH_EMPTY_TASKS =
-  "Aucune tâche à confier : notez une idée dans le Backlog ou confiez une tâche dans « À faire » depuis le tableau des tâches.";
+  "Aucune tâche à confier : notez une idée dans la boîte à idées ou confiez une tâche dans « À faire » depuis le tableau des tâches.";
 
 /** Les tâches qu'un workflow peut prendre : Backlog et À faire (pas celles qui tournent déjà ailleurs), les plus anciennes d'abord. */
 export function launchableTasks(tasks: readonly TaskView[]): TaskChoice[] {
@@ -96,7 +96,7 @@ export function launchableTasks(tasks: readonly TaskView[]): TaskChoice[] {
     .map((task) => ({
       id: task.id,
       title: task.title,
-      column: task.status === "backlog" ? "Backlog" : "À faire",
+      column: task.status === "backlog" ? "Boîte à idées" : "À faire",
     }));
 }
 

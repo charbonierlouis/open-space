@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type DragEvent } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { GripIcon, MoreIcon } from "@/shared/ui/icons";
 import { AgentDot } from "./agent-dot";
@@ -9,16 +10,12 @@ import { CreatedByBadge, CreatedTasksDisclosure } from "./agent-origin";
 import type { CardView, LineTone } from "./task-board-view";
 
 const LINE_STYLES: Record<LineTone, string> = {
-  live: "bg-[#ECFDF5] text-[#065F46]",
-  waiting: "bg-[#FEF3C7] text-[#78350F]",
-  alert: "bg-[#FEF2F2] text-[#991B1B]",
-  info: "px-0 text-[#4338CA]",
-  warning: "px-0 text-[#B45309]",
+  live: "text-success",
+  waiting: "text-warning",
+  alert: "text-danger",
+  info: "text-accent",
+  warning: "text-warning",
 };
-
-const button =
-  "min-h-11 rounded-lg px-3 py-1.5 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-50 " +
-  FOCUS_RING;
 
 /**
  * Une carte du tableau : titre, ligne d'état (activité en direct, attente, échec), bureau et agent, et
@@ -68,12 +65,12 @@ export function TaskCard({
       draggable={card.draggable && !busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className={`flex flex-col gap-2 rounded-[14px] border border-[#ECE9E2] bg-white p-3 shadow-[0_1px_2px_rgba(28,27,34,0.06)] ${FOCUS_RING} ${
+      className={`flex flex-col gap-2 rounded-xl border bg-surface2 p-3 ${FOCUS_RING} ${actions.viewResult ? "border-warning" : "border-line"} ${
         card.dimmed ? "opacity-85" : ""
       } ${dragging ? "opacity-40" : ""} ${card.draggable && !busy ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
       <div className="flex items-start gap-2">
-        <span aria-hidden="true" className="mt-0.5 text-[#8A8794]">
+        <span aria-hidden="true" className="mt-0.5 text-muted">
           <GripIcon />
         </span>
         <strong id={titleId} className="min-w-0 flex-1 text-sm leading-snug break-words">
@@ -88,7 +85,7 @@ export function TaskCard({
             aria-haspopup="menu"
             disabled={busy}
             onClick={(event) => onOpenMenu(event.currentTarget)}
-            className={`-mt-2.5 -mr-2.5 flex size-11 shrink-0 items-center justify-center rounded-lg text-[#4B4A55] enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`-mt-2.5 -mr-2.5 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
           >
             <MoreIcon className="size-5" />
           </button>
@@ -102,7 +99,7 @@ export function TaskCard({
           aria-label={`${card.routine.label} (voir la routine)`}
           disabled={busy}
           onClick={() => card.routine && onOpenRoutine(card.routine.routineId)}
-          className={`-mt-1 min-h-11 self-start rounded-lg px-1 text-left text-xs font-bold text-[#4338CA] underline enabled:hover:bg-[#EEF2FF] disabled:opacity-50 ${FOCUS_RING}`}
+          className={`-mt-1 min-h-11 self-start rounded-xl px-1 text-left text-xs font-bold text-accent underline enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
         >
           {card.routine.label}
         </button>
@@ -113,12 +110,12 @@ export function TaskCard({
 
       {card.line && (
         <p
-          className={`flex items-center gap-1.5 rounded-[10px] px-2 py-1.5 text-xs ${LINE_STYLES[card.line.tone]}`}
+          className={`flex items-center gap-1.5 py-1 text-xs font-medium ${LINE_STYLES[card.line.tone]}`}
         >
           {card.line.tone === "live" && (
             <span
               aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-[#10B981] motion-safe:animate-pulse"
+              className="size-1.5 shrink-0 rounded-full bg-success motion-safe:animate-pulse"
             />
           )}
           <span className="min-w-0 break-words">{card.line.text}</span>
@@ -127,13 +124,13 @@ export function TaskCard({
 
       {card.needsClaudeLogin && (
         <ClaudeLoginBox
-          className="flex flex-col items-start gap-2 rounded-xl bg-[#FEF3C7] p-3.5"
+          className="flex flex-col items-start gap-2 rounded-xl bg-warning/10 p-3.5"
           describedBy={titleId}
         />
       )}
 
       {card.unavailableTools.length > 0 && (
-        <div role="note" className="rounded-[10px] bg-[#FEF3C7] px-2 py-1.5 text-xs text-[#78350F]">
+        <div role="note" className="rounded-lg bg-warning/10 px-2 py-1.5 text-xs text-warning">
           <p className="font-semibold">Outils indisponibles pour cette tâche</p>
           <ul className="list-disc pl-4">
             {card.unavailableTools.map((tool) => (
@@ -147,7 +144,7 @@ export function TaskCard({
 
       {card.workflow && (
         <p
-          className={`flex items-start gap-1.5 rounded-[10px] px-2 py-1.5 text-xs ${LINE_STYLES[card.workflow.tone]}`}
+          className={`flex items-start gap-1.5 py-1 text-xs font-medium ${LINE_STYLES[card.workflow.tone]}`}
         >
           <span aria-hidden="true">⛓</span>
           <span className="min-w-0 break-words">{card.workflow.text}</span>
@@ -162,7 +159,7 @@ export function TaskCard({
           aria-label={`Suivre le workflow de « ${card.title} »`}
           disabled={busy}
           onClick={(event) => onViewWorkflow(event.currentTarget)}
-          className={`${button} border border-[#C7D2FE] bg-white text-[#3730A3] enabled:hover:bg-[#EEF2FF]`}
+          className={`${BUTTON.secondary} self-end`}
         >
           Suivre le workflow
         </button>
@@ -176,7 +173,7 @@ export function TaskCard({
           aria-label={`${card.ceo.action.label} (« ${card.title} »)`}
           disabled={busy}
           onClick={onCeo}
-          className={`${button} border border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3] enabled:hover:bg-[#E0E7FF]`}
+          className={BUTTON.secondary}
         >
           <span aria-hidden="true">★ </span>
           {card.ceo.action.label}
@@ -186,7 +183,7 @@ export function TaskCard({
       {card.createdTasks.length > 0 && <CreatedTasksDisclosure items={card.createdTasks} />}
 
       {card.decision && (
-        <details className="rounded-[10px] bg-[#F5F3EF] px-2 py-1 text-xs text-[#34333D]">
+        <details className="rounded-lg bg-night px-2 py-1 text-xs text-ink">
           <summary className={`min-h-6 cursor-pointer font-bold ${FOCUS_RING}`}>
             {card.decision.headline}
           </summary>
@@ -209,7 +206,7 @@ export function TaskCard({
           aria-label={`Voir le résultat de « ${card.title} »`}
           disabled={busy}
           onClick={onViewResult}
-          className={`${button} bg-[#F59E0B] text-[#1C1B22] enabled:hover:bg-[#D97706]`}
+          className={`${BUTTON.primary} self-end`}
         >
           Voir le résultat
         </button>
@@ -221,7 +218,7 @@ export function TaskCard({
           aria-label={`Relancer « ${card.title} »`}
           disabled={busy}
           onClick={onRetry}
-          className={`${button} border border-[#FCA5A5] bg-white text-[#991B1B] enabled:hover:bg-[#FEF2F2]`}
+          className={`${BUTTON.secondary} self-end text-danger`}
         >
           Relancer
         </button>
@@ -229,9 +226,7 @@ export function TaskCard({
 
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         {card.officeName && (
-          <span className="min-w-0 shrink truncate rounded-md bg-[#F5F3EF] px-2 py-0.5 text-[11px] font-bold text-[#34333D]">
-            {card.officeName}
-          </span>
+          <span className="min-w-0 shrink truncate text-[13px] text-muted">{card.officeName}</span>
         )}
         {actions.assign && (
           <button
@@ -241,13 +236,13 @@ export function TaskCard({
             aria-label={`Confier à… (« ${card.title} »)`}
             disabled={busy}
             onClick={(event) => onAssign(event.currentTarget)}
-            className={`${button} ml-auto shrink-0 border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 whitespace-nowrap text-[#3730A3] enabled:hover:bg-[#E0E7FF]`}
+            className={`${BUTTON.secondary} ml-auto shrink-0 whitespace-nowrap`}
           >
             Confier à…
           </button>
         )}
         {card.agent && !card.doneAt && (
-          <span className="ml-auto flex min-w-0 shrink-[2] items-center gap-1.5 text-xs text-[#4B4A55]">
+          <span className="ml-auto flex min-w-0 shrink-[2] items-center gap-1.5 text-xs text-muted">
             <AgentDot
               initial={card.agent.initial}
               color={card.agent.color}
@@ -258,7 +253,7 @@ export function TaskCard({
           </span>
         )}
         {card.doneAt && (
-          <span className="ml-auto shrink-0 text-xs font-bold text-[#166534]">
+          <span className="ml-auto shrink-0 text-xs font-bold text-success">
             <span aria-hidden="true">✓ </span>
             <span className="sr-only">Terminé à </span>
             {card.doneAt}
@@ -274,7 +269,7 @@ export function TaskCard({
           aria-label={`Confier à un workflow… (« ${card.title} »)`}
           disabled={busy}
           onClick={(event) => onUseWorkflow(event.currentTarget)}
-          className={`${button} self-start bg-transparent px-1 text-[#4338CA] underline enabled:hover:bg-[#EEF2FF]`}
+          className={`${BUTTON.discrete} self-end`}
         >
           Confier à un workflow…
         </button>
@@ -287,7 +282,7 @@ export function TaskCard({
           aria-label={`Retirer l'agent de « ${card.title} »`}
           disabled={busy}
           onClick={onUnassign}
-          className={`${button} self-start bg-transparent px-1 text-[#4338CA] underline enabled:hover:bg-[#EEF2FF]`}
+          className={`${BUTTON.discrete} self-end`}
         >
           Retirer l&apos;agent
         </button>

@@ -1,5 +1,6 @@
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import type { ReactNode } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolDraft, ToolRef } from "../domain/tool";
 import type { ToolFailureView } from "./company-tools-view";
 
@@ -14,14 +15,12 @@ export function focusFirst(uid: string, fields: readonly string[], errors: objec
   if (first) document.getElementById(`${uid}-${first}`)?.focus();
 }
 
-export const input =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
-  FOCUS_RING;
+export const input = FIELD;
 export const label = "mb-1.5 block text-sm font-bold";
-export const errorText = "mt-1 text-sm text-red-700";
-export const secondary = `min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-export const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-export const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
+export const errorText = "mt-1 text-sm text-danger";
+export const secondary = BUTTON.secondary;
+export const primary = BUTTON.primary;
+export const quiet = BUTTON.secondary;
 
 export function Field({
   id,

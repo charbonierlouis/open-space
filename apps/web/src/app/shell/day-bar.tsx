@@ -11,8 +11,6 @@ import { useDayClock, useMyDay } from "../my-day-provider";
 /** Durée du « +1 » : bref, jamais bloquant. */
 export const PLUS_ONE_MS = 2_500;
 
-const surface = "bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)]";
-
 /**
  * « +1 » bref quand une tâche se termine. Le texte reste affiché PLUS_ONE_MS même sans animation
  * (`prefers-reduced-motion` : `motion-safe:` n'anime que si le système l'autorise). L'annonce
@@ -33,17 +31,8 @@ function useCompletionPulse(celebrations: number): number {
   return pulse;
 }
 
-/**
- * Jauge « Utilisation Claude » : ouvre « Ma journée ». `compact` : pastille de l'en-tête des petits
- * écrans (sous 640 px) ; sinon la jauge complète, masquée sous 640 px.
- */
-export function DayGauge({
-  onOpenDay,
-  compact = false,
-}: {
-  onOpenDay: MouseEventHandler<HTMLButtonElement>;
-  compact?: boolean;
-}) {
+/** Jauge « Utilisation Claude » : ouvre « Ma journée ». */
+export function DayGauge({ onOpenDay }: { onOpenDay: MouseEventHandler<HTMLButtonElement> }) {
   const { usage, linked } = useLiveWork();
   const now = useDayClock();
   const view = gaugeView({
@@ -52,19 +41,12 @@ export function DayGauge({
     usage: usage.state.usage,
     now,
   });
-  return (
-    <UsageGauge
-      view={view}
-      onClick={onOpenDay}
-      compact={compact}
-      className={compact ? "sm:hidden" : "max-sm:hidden"}
-    />
-  );
+  return <UsageGauge view={view} onClick={onOpenDay} />;
 }
 
 /**
- * Chiffres de la barre du haut : heure, agents au travail et tâches finies aujourd'hui (avec « +1 »).
- * Masqués sous 640 px (« Ma journée » les porte alors). Le nombre d'agents est le bouton « Mon équipe ».
+ * Chiffres de la carte « Ma journée » : heure, agents au travail et tâches finies aujourd'hui (avec « +1 »).
+ * Sous 640 px, les tâches finies ne tiennent pas : « Ma journée » les porte.
  */
 export function DayStats() {
   const day = useMyDay();
@@ -80,24 +62,27 @@ export function DayStats() {
     <>
       <ul
         aria-label="Ma journée"
-        className={`pointer-events-auto flex h-12 items-center gap-4 rounded-full px-5 text-sm font-semibold text-[#1C1B22] max-sm:hidden ${surface}`}
+        className="flex items-center gap-4 text-sm font-medium whitespace-nowrap text-ink max-sm:gap-2"
       >
-        <li>{bar.time}</li>
-        <li className="flex items-center gap-2 max-lg:hidden" aria-label={bar.working.label}>
+        <li className="font-mono">{bar.time}</li>
+        <li className="flex items-center gap-2" aria-label={bar.working.label}>
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${day.working > 0 ? "bg-[#12B76A]" : "bg-[#8E8EA0]"}`}
+            className={`size-2 rounded-full ${day.working > 0 ? "bg-success" : "bg-line-strong"}`}
           />
           <span aria-hidden="true">{bar.working.text}</span>
         </li>
-        <li className="relative flex items-center gap-1.5" aria-label={bar.finished.label}>
-          <CheckIcon className="size-4 text-[#0B6B3A]" />
+        <li
+          className="relative flex items-center gap-1.5 max-sm:hidden"
+          aria-label={bar.finished.label}
+        >
+          <CheckIcon className="size-4 text-success" />
           <span aria-hidden="true">{bar.finished.text}</span>
           {pulse > 0 && (
             <span
               aria-hidden="true"
               data-testid="plus-one"
-              className="pointer-events-none absolute -top-3 -right-4 rounded-full bg-[#0B6B3A] px-1.5 py-0.5 text-[11px] font-bold text-white motion-safe:animate-plus-one"
+              className="pointer-events-none absolute -top-3 -right-4 rounded-full bg-success px-1.5 py-0.5 text-[11px] font-bold text-on-accent motion-safe:animate-plus-one"
             >
               +{pulse}
             </span>

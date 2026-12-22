@@ -33,9 +33,9 @@ export function TaskAssignPanel({
       <h3 id={titleId} className="px-1 pt-1 text-base font-bold">
         {prompt.title}
       </h3>
-      <p className="mb-2 px-1 text-xs text-[#4B4A55]">{prompt.subtitle}</p>
+      <p className="mb-2 px-1 text-xs text-muted">{prompt.subtitle}</p>
       {prompt.empty ? (
-        <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">{prompt.empty}</p>
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">{prompt.empty}</p>
       ) : (
         <AgentChoiceList
           choices={choices}
@@ -45,7 +45,7 @@ export function TaskAssignPanel({
         />
       )}
       {fromDrop && (
-        <p className="mt-2 px-1 text-xs text-[#4B4A55]">
+        <p className="mt-2 px-1 text-xs text-muted">
           Au clavier : « Confier à… » sur la carte fait la même chose.
         </p>
       )}

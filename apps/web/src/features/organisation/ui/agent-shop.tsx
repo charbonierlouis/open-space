@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { BUTTON } from "@/shared/ui/button";
 import { CustomAgentDialog } from "./custom-agent-dialog";
 import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
@@ -56,14 +57,10 @@ function AgentsTab({
   // base devient indisponible entre-temps.
   if (shopScreen(availability, { hiring, hireError }) === "unavailable") {
     return (
-      <div className="flex flex-col items-start gap-2 text-sm text-amber-800">
+      <div className="flex flex-col items-start gap-2 text-sm text-warning">
         <p role="status">{availability.message}</p>
         {status === "unavailable" && (
-          <button
-            type="button"
-            onClick={reload}
-            className="min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
-          >
+          <button type="button" onClick={reload} className={BUTTON.secondary}>
             Réessayer
           </button>
         )}
@@ -181,7 +178,7 @@ export function AgentShop(props: {
               tabIndex={selected ? 0 : -1}
               onClick={() => show(candidate.id)}
               className={`min-h-11 shrink-0 rounded-full px-5 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
-                selected ? "bg-[#1C1B22] text-white" : "bg-[#F5F3EF] text-[#1C1B22]"
+                selected ? "bg-accent text-on-accent" : "bg-surface2 text-ink"
               }`}
             >
               {candidate.label}

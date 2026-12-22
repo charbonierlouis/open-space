@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { BUTTON } from "@/shared/ui/button";
 import { trapTabKey } from "@/shared/ui/trap-focus";
 import {
   INTERRUPT_CANCEL_LABEL,
@@ -15,11 +15,10 @@ import {
 } from "./agent-live-view";
 import type { JournalEntry } from "../domain/activity-journal";
 
-const buttonBase = "min-h-11 rounded-xl border px-4 text-sm font-bold " + FOCUS_RING;
-const button = `${buttonBase} border-[#D9D6CE] bg-white text-[#1C1B22]`;
-const dangerButton = `${buttonBase} border-red-200 bg-white text-red-700`;
-const primaryButton = `${buttonBase} border-transparent bg-[#4F46E5] text-white`;
-const confirmButton = `${buttonBase} border-transparent bg-red-600 text-white`;
+const button = BUTTON.secondary;
+const dangerButton = BUTTON.danger;
+const primaryButton = BUTTON.primary;
+const confirmButton = BUTTON.danger;
 
 /**
  * Onglet « En direct » d'un agent : statut, tâche en cours (ou « Libre » et dernières tâches),
@@ -89,15 +88,15 @@ export function AgentLivePanel({
 
   return (
     <div className="flex flex-col">
-      <p className="mx-4 mb-3 text-sm">
+      <p className="mx-6 mb-3 text-sm max-sm:mx-5">
         <span
           className={`inline-flex items-center gap-2 rounded-full px-3 py-1 font-bold ${
-            view.status.live ? "bg-[#E3F6EC] text-[#0B6B3A]" : "bg-[#EEECE6] text-[#3F3E52]"
+            view.status.live ? "bg-success/10 text-success" : "bg-surface2 text-ink"
           }`}
         >
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${view.status.live ? "bg-[#12B76A]" : "bg-[#8E8EA0]"}`}
+            className={`size-2 rounded-full ${view.status.live ? "bg-success" : "bg-line-strong"}`}
           />
           {view.status.label}
         </span>
@@ -108,21 +107,21 @@ export function AgentLivePanel({
       {current && (
         <section
           aria-labelledby={`${uid}-current`}
-          className="mx-4 mb-4 rounded-2xl border border-[#E4E1DA] bg-[#FAF9F6] p-4"
+          className="mx-6 mb-4 rounded-xl border border-line bg-surface2 p-4 max-sm:mx-5"
         >
           <p className="flex justify-between text-xs font-bold">
-            <span className="tracking-wide text-[#0B6B3A] uppercase">En cours</span>
-            <span className="font-normal text-[#55546A]">{current.since}</span>
+            <span className="tracking-wide text-success uppercase">En cours</span>
+            <span className="font-normal text-muted">{current.since}</span>
           </p>
           <h3 id={`${uid}-current`} className="mt-1 text-base font-bold break-words">
             {current.title}
           </h3>
           {current.workflowStep && (
-            <p className="mt-1 rounded-lg bg-[#EEF2FF] px-2.5 py-1.5 text-sm font-bold break-words text-[#3730A3]">
+            <p className="mt-1 rounded-lg bg-accent/10 px-2.5 py-1.5 text-sm font-bold break-words text-accent">
               {current.workflowStep}
             </p>
           )}
-          <p className="mt-1 text-sm break-words whitespace-pre-line text-[#3F3E52]">
+          <p className="mt-1 text-sm break-words whitespace-pre-line text-ink">
             {current.description}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -142,7 +141,7 @@ export function AgentLivePanel({
             </button>
           </div>
           {error && (
-            <p role="alert" className="mt-2 text-sm text-red-700">
+            <p role="alert" className="mt-2 text-sm text-danger">
               {error}
             </p>
           )}
@@ -151,15 +150,15 @@ export function AgentLivePanel({
 
       {view.free && (
         <>
-          <section className="mx-4 mb-4 rounded-2xl border border-dashed border-[#C9C6BD] bg-[#FAF9F6] p-4">
+          <section className="mx-6 mb-4 rounded-xl border border-line bg-surface2 p-4 max-sm:mx-5">
             <h3 className="text-base font-bold">Aucune tâche en cours</h3>
-            <p className="mt-1 text-sm text-[#3F3E52]">{view.free.message}</p>
+            <p className="mt-1 text-sm text-ink">{view.free.message}</p>
             <button type="button" onClick={onAssignTask} className={`${primaryButton} mt-3`}>
               Lui confier une tâche
             </button>
           </section>
           {view.free.recent.length > 0 && (
-            <section aria-labelledby={`${uid}-recent`} className="mx-4 mb-4">
+            <section aria-labelledby={`${uid}-recent`} className="mx-6 mb-4 max-sm:mx-5">
               <h3 id={`${uid}-recent`} className="mb-2 text-sm font-bold">
                 Dernières tâches
               </h3>
@@ -167,12 +166,12 @@ export function AgentLivePanel({
                 {view.free.recent.map((task) => (
                   <li
                     key={task.id}
-                    className="flex justify-between gap-3 rounded-xl bg-[#F6F4EF] px-3 py-2 text-sm"
+                    className="flex justify-between gap-3 rounded-xl bg-surface2 px-3 py-2 text-sm"
                   >
                     <span className="min-w-0 break-words">
                       <strong>{task.title}</strong> · {task.statusLabel}
                     </span>
-                    <span className="shrink-0 text-[#55546A]">
+                    <span className="shrink-0 text-muted">
                       {task.time}
                       {task.duration ? ` · ${task.duration}` : ""}
                     </span>
@@ -184,7 +183,7 @@ export function AgentLivePanel({
         </>
       )}
 
-      <section aria-labelledby={`${uid}-journal`} className="mx-4 mb-4">
+      <section aria-labelledby={`${uid}-journal`} className="mx-6 mb-4 max-sm:mx-5">
         <h3
           id={`${uid}-journal`}
           ref={journalHeading}
@@ -193,26 +192,30 @@ export function AgentLivePanel({
         >
           Ce que fait {name}
         </h3>
-        {entries.length === 0 && <p className="text-sm text-[#55546A]">Rien pour l’instant.</p>}
+        {entries.length === 0 && <p className="text-sm text-muted">Rien pour l’instant.</p>}
         {/* Seules les nouvelles entrées sont annoncées (pas tout le journal à chaque ajout). */}
-        <ol aria-live="polite" aria-relevant="additions" className="space-y-3">
+        <ol
+          aria-live="polite"
+          aria-relevant="additions"
+          className="space-y-3 rounded-xl border border-line bg-night p-3"
+        >
           {[...entries].reverse().map((entry) => {
             const line = journalLine(entry);
             return (
               <li key={entry.id} className="flex gap-3 text-sm">
-                <time className="w-12 shrink-0 text-[#55546A]">{clockTime(entry.at)}</time>
+                <time className="w-12 shrink-0 text-muted">{clockTime(entry.at)}</time>
                 <span className="min-w-0 flex-1 break-words">
                   <span className="font-bold">{line.title}</span>
                   {line.note && (
-                    <span className="ml-2 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-xs font-bold text-[#3730A3]">
+                    <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-bold text-accent">
                       {line.note}
                     </span>
                   )}
                   {line.outcomeLabel && (
-                    <span className="ml-2 font-bold text-[#3F3E52]">{line.outcomeLabel}</span>
+                    <span className="ml-2 font-bold text-ink">{line.outcomeLabel}</span>
                   )}
                   {line.detail && (
-                    <span className="block font-mono text-xs whitespace-pre-wrap text-[#55546A]">
+                    <span className="block font-mono text-xs whitespace-pre-wrap text-muted">
                       {line.detail}
                     </span>
                   )}
@@ -223,7 +226,7 @@ export function AgentLivePanel({
         </ol>
       </section>
 
-      <p className="border-t border-[#E4E1DA] px-4 py-3 text-xs text-[#55546A]">{view.footer}</p>
+      <p className="border-t border-line px-6 py-3 text-xs text-muted max-sm:px-5">{view.footer}</p>
 
       {confirming && current && (
         <div
@@ -232,12 +235,12 @@ export function AgentLivePanel({
           aria-labelledby={`${uid}-confirm`}
           aria-describedby={`${uid}-confirm-text`}
           onKeyDown={onKeyDown}
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-t-3xl bg-white p-5 shadow-[0_-8px_32px_rgba(28,27,34,0.25)]"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-t-3xl bg-surface p-5 shadow-[0_-8px_32px_rgba(28,27,34,0.25)]"
         >
           <h3 id={`${uid}-confirm`} className="text-lg font-bold">
             {interruptQuestion(name)}
           </h3>
-          <p id={`${uid}-confirm-text`} className="mt-2 text-sm text-[#3F3E52]">
+          <p id={`${uid}-confirm-text`} className="mt-2 text-sm text-ink">
             {interruptWarning(name, current.title)}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">

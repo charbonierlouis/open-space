@@ -16,28 +16,30 @@ import { AppShell } from "./shell/app-shell";
  */
 export default function Home() {
   return (
-    <CompanySession>
-      <OrganisationProvider>
-        <BridgeConnectionProvider>
-          <ClaudeConnectionProvider>
-            <ClaudeLoginAccessHost>
-              <LiveWorkProvider>
-                <AgentActionsHost>
-                  <CeoChatProvider>
-                    <MyDayProvider>
-                      <WorkflowRunsHost>
-                        <main className="relative flex-1">
-                          <AppShell />
-                        </main>
-                      </WorkflowRunsHost>
-                    </MyDayProvider>
-                  </CeoChatProvider>
-                </AgentActionsHost>
-              </LiveWorkProvider>
-            </ClaudeLoginAccessHost>
-          </ClaudeConnectionProvider>
-        </BridgeConnectionProvider>
-      </OrganisationProvider>
-    </CompanySession>
+    <div className="theme-nuit flex flex-1 flex-col">
+      <CompanySession>
+        <OrganisationProvider>
+          <BridgeConnectionProvider>
+            <ClaudeConnectionProvider>
+              <ClaudeLoginAccessHost>
+                <LiveWorkProvider>
+                  <AgentActionsHost>
+                    <CeoChatProvider>
+                      <MyDayProvider>
+                        <WorkflowRunsHost>
+                          <main className="relative flex-1">
+                            <AppShell />
+                          </main>
+                        </WorkflowRunsHost>
+                      </MyDayProvider>
+                    </CeoChatProvider>
+                  </AgentActionsHost>
+                </LiveWorkProvider>
+              </ClaudeLoginAccessHost>
+            </ClaudeConnectionProvider>
+          </BridgeConnectionProvider>
+        </OrganisationProvider>
+      </CompanySession>
+    </div>
   );
 }

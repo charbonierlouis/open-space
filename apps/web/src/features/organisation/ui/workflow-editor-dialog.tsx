@@ -1,7 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import {
   MAX_MAX_LOOPS,
@@ -43,15 +44,13 @@ import {
 import type { AgentCheck } from "../domain/workflow";
 import { WorkflowSchema } from "./workflow-schema";
 
-const field =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
-  FOCUS_RING;
-const smallButton = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 text-sm font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
+const field = FIELD;
+const smallButton = BUTTON.secondary;
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
   if (!message) return null;
   return (
-    <p id={id} className="mt-1 text-sm font-medium text-red-800">
+    <p id={id} className="mt-1 text-sm font-medium text-danger">
       {message}
     </p>
   );
@@ -137,7 +136,7 @@ export function WorkflowEditorDialog({
     >
       <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-5">
         <fieldset disabled={pending} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
-          <p className="text-sm text-[#4B4A55]">
+          <p className="text-sm text-muted">
             Un workflow enchaîne des étapes confiées à vos agents. Une étape de contrôle décide de
             la suite : si c&apos;est bon, on continue ; sinon, on revient en arrière.
           </p>
@@ -161,7 +160,7 @@ export function WorkflowEditorDialog({
             </div>
             <div>
               <label htmlFor={`${uid}-description`} className="mb-1 block text-sm font-bold">
-                Description <span className="font-normal text-[#5B5A66]">(facultative)</span>
+                Description <span className="font-normal text-muted">(facultative)</span>
               </label>
               <textarea
                 id={`${uid}-description`}
@@ -183,11 +182,11 @@ export function WorkflowEditorDialog({
             <h3 id={`${uid}-steps`} className="text-base font-bold">
               Étapes
             </h3>
-            <p className="text-sm text-[#5B5A66]">
+            <p className="text-sm text-muted">
               Le workflow commence par la première étape. Réordonnez avec « Monter » et « Descendre
               ».
             </p>
-            <p id={`${uid}-agent-hint`} className="text-sm text-[#5B5A66]">
+            <p id={`${uid}-agent-hint`} className="text-sm text-muted">
               {AGENT_OFFICE_HINT}
             </p>
             <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
@@ -204,10 +203,10 @@ export function WorkflowEditorDialog({
                   <li
                     key={step.id}
                     aria-label={`Étape ${index + 1}`}
-                    className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-4 max-sm:p-3 ${
+                    className={`flex min-w-0 flex-col gap-3 rounded-xl border p-3 ${
                       shown?.scope === "step" && shown.stepId === step.id
-                        ? "border-[#B91C1C] bg-red-50/40"
-                        : "border-[#D4D4DE] bg-[#FAFAFC]"
+                        ? "border-danger bg-danger/40"
+                        : "border-line bg-surface2"
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
@@ -262,13 +261,13 @@ export function WorkflowEditorDialog({
                             : "[data-add]";
                           edit(next);
                         }}
-                        className={`${smallButton} text-[#991B1B]`}
+                        className={`${smallButton} text-danger`}
                       >
                         Supprimer
                       </button>
                     </div>
                     {own && (
-                      <p id={`${sid}-error`} className="text-sm font-medium text-red-800">
+                      <p id={`${sid}-error`} className="text-sm font-medium text-danger">
                         {own}
                       </p>
                     )}
@@ -320,7 +319,7 @@ export function WorkflowEditorDialog({
                         {problem && (
                           <p
                             id={`${sid}-agent-problem`}
-                            className="mt-1 text-sm font-bold text-red-800"
+                            className="mt-1 text-sm font-bold text-danger"
                           >
                             {problem}
                           </p>
@@ -438,7 +437,7 @@ export function WorkflowEditorDialog({
               }
               className={`${field} sm:max-w-40`}
             />
-            <p id={`${uid}-loops-hint`} className="mt-1 text-sm text-[#5B5A66]">
+            <p id={`${uid}-loops-hint`} className="mt-1 text-sm text-muted">
               De {MIN_MAX_LOOPS} à {MAX_MAX_LOOPS}. Passé ce nombre de retours en arrière,
               c&apos;est à vous de décider.
             </p>
@@ -446,18 +445,18 @@ export function WorkflowEditorDialog({
           </div>
         </fieldset>
 
-        <div className="sticky bottom-0 -mx-6 flex flex-col gap-2 border-t border-[#E4E4EC] bg-white px-6 pt-3 pb-1 max-sm:-mx-5 max-sm:px-5">
+        <div className="sticky bottom-0 -mx-6 flex flex-col gap-2 border-t border-line bg-surface px-6 pt-3 pb-1 max-sm:-mx-5 max-sm:px-5">
           {/* Texte visible sans région vocale (il changerait à chaque frappe) ; seul le refus après « Enregistrer » est annoncé. */}
           <p
             id={`${uid}-summary`}
-            className={`text-sm font-medium ${shown ? "text-red-800" : "text-[#5B5A66]"}`}
+            className={`text-sm font-medium ${shown ? "text-danger" : "text-muted"}`}
           >
             {validation.error
               ? `Pour enregistrer : ${validation.error.summary}`
               : "Le workflow est cohérent : vous pouvez l'enregistrer."}
           </p>
           {refusal && (
-            <p role="alert" className="text-sm font-bold text-red-800">
+            <p role="alert" className="text-sm font-bold text-danger">
               {refusal.summary}
             </p>
           )}
@@ -469,7 +468,7 @@ export function WorkflowEditorDialog({
               type="submit"
               disabled={validation.error !== null || pending}
               aria-describedby={`${uid}-summary`}
-              className={`min-h-11 rounded-xl bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={BUTTON.primary}
             >
               {pending ? "Enregistrement…" : "Enregistrer"}
             </button>

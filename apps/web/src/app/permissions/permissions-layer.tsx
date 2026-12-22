@@ -13,7 +13,7 @@ import { useLiveWork } from "../live-work-provider";
 import { alwaysAllowAdapter, grantAgentOf } from "./always-allow-composition";
 import { connectorTrustOffer, trustAdapter } from "./connector-trust-composition";
 
-const UNKNOWN = { initial: "?", color: "#5B5A66", background: "#F4F4F5" };
+const UNKNOWN = { initial: "?", color: "#97a3bd", background: "#e5e8ef" };
 
 /**
  * Composition : croise la demande (agent-sessions) avec l'agent et son bureau (organisation).
@@ -21,9 +21,11 @@ const UNKNOWN = { initial: "?", color: "#5B5A66", background: "#F4F4F5" };
  */
 export function PermissionsLayer({
   blocked,
+  host,
   tasksRef,
 }: {
   blocked: boolean;
+  host: HTMLElement | null;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
   const { permissions, answerPermission, skillLevelsSupported, connectorTrust } = useLiveWork();
@@ -67,6 +69,7 @@ export function PermissionsLayer({
   return (
     <AgentPermissionsLayer
       blocked={blocked}
+      host={host}
       permissions={permissions}
       answerPermission={answerPermission}
       requesterOf={requesterOf}

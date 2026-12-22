@@ -10,23 +10,19 @@ import { SIGN_IN_PATH } from "./access-decision";
 export function ClerkAccountMenu({
   companyName,
   onOpenComputerSettings,
-  onOpenWorkflows,
-  onOpenDeliverables,
-  onOpenTools,
   triggerRef,
+  variant,
 }: {
   companyName: string | null;
   onOpenComputerSettings: () => void;
-  onOpenWorkflows: () => void;
-  onOpenDeliverables: () => void;
-  onOpenTools: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  variant: "bar" | "header";
 }) {
   const { isLoaded, user } = useUser();
   const clerk = useClerk();
   // Identité pas encore chargée : un rond neutre, sans menu (ni faux « mode développement »).
   if (!isLoaded || !user) {
-    return <span aria-hidden="true" className="size-12 rounded-2xl bg-white/70" />;
+    return <span aria-hidden="true" className="size-12 rounded-2xl bg-surface/70" />;
   }
   const view = accountMenuView({
     mode: "clerk",
@@ -40,9 +36,6 @@ export function ClerkAccountMenu({
   const pick = (key: AccountMenuKey) => {
     if (key === "manage") clerk.openUserProfile();
     else if (key === "signOut") void clerk.signOut({ redirectUrl: SIGN_IN_PATH });
-    else if (key === "workflows") onOpenWorkflows();
-    else if (key === "deliverables") onOpenDeliverables();
-    else if (key === "tools") onOpenTools();
     else onOpenComputerSettings();
   };
   return (
@@ -51,6 +44,7 @@ export function ClerkAccountMenu({
       imageUrl={user.hasImage ? user.imageUrl : null}
       onPick={pick}
       triggerRef={triggerRef}
+      variant={variant}
     />
   );
 }

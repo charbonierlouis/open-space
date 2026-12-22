@@ -18,9 +18,9 @@ import {
 } from "./ceo-view";
 import { avatarBackground } from "./office-cards-view";
 
-const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`;
-const secondary = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
-const link = `min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] underline enabled:hover:bg-[#EEF2FF] disabled:opacity-50 ${FOCUS_RING}`;
+const primary = `min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`;
+const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`;
+const link = `min-h-11 rounded-xl px-3 text-sm font-bold text-accent underline enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`;
 
 /** Annonce vocale d'une étape (région `role="status"` toujours montée). */
 function announcement(view: CeoDialogView): string {
@@ -62,9 +62,9 @@ function AgentLine({ agent, source }: { agent: ProposedAgent; source: Agent | un
       />
       <div className="min-w-0">
         <p className="text-sm font-bold break-words">
-          {agent.name} <span className="font-medium text-[#4B4A55]">· {agent.role}</span>
+          {agent.name} <span className="font-medium text-muted">· {agent.role}</span>
         </p>
-        <p className="text-xs text-[#4B4A55]">{agent.where}</p>
+        <p className="text-xs text-muted">{agent.where}</p>
       </div>
     </div>
   );
@@ -149,24 +149,24 @@ export function CeoDialog({
 
   const errorBlock = (message: string | null) =>
     message && (
-      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+      <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
         {message}
       </p>
     );
 
   const picker = (
     <Step key="pick">
-      <p className="text-sm text-[#4B4A55]">
+      <p className="text-sm text-muted">
         Choisissez la personne qui fera « {task.title} » : elle recevra la tâche dans son bureau.
       </p>
       {team === "loading" && (
-        <p role="status" className="text-sm text-[#4B4A55]">
+        <p role="status" className="text-sm text-muted">
           Chargement de l&apos;équipe…
         </p>
       )}
       {team === "unavailable" && errorBlock("Impossible de lire l'équipe pour le moment.")}
       {Array.isArray(team) && team.length === 0 && (
-        <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           Personne dans l&apos;équipe pour l&apos;instant : embauchez quelqu&apos;un depuis la
           Boutique.
         </p>
@@ -182,7 +182,7 @@ export function CeoDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void choose(choice.agentId)}
-                className={`flex min-h-12 items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-left hover:bg-[#F5F3EF] disabled:opacity-60 ${FOCUS_RING}`}
+                className={`flex min-h-12 items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-left hover:bg-surface2 disabled:opacity-60 ${FOCUS_RING}`}
               >
                 <AgentDot
                   initial={choice.initial}
@@ -192,7 +192,7 @@ export function CeoDialog({
                 <span className="min-w-0">
                   <span className="block text-sm font-bold">{choice.name}</span>
                   <span
-                    className={`block text-xs ${choice.busy ? "text-[#92400E]" : "text-[#166534]"}`}
+                    className={`block text-xs ${choice.busy ? "text-warning" : "text-success"}`}
                   >
                     {choice.detail}
                   </span>
@@ -226,7 +226,7 @@ export function CeoDialog({
       case "idle":
         return (
           <Step key="idle">
-            <p className="text-sm text-[#34333D]">{view.body}</p>
+            <p className="text-sm text-ink">{view.body}</p>
             <div className="flex flex-wrap justify-end gap-2">
               {manual("Choisir un agent manuellement")}
               <button type="button" onClick={ask} className={primary}>
@@ -238,14 +238,14 @@ export function CeoDialog({
       case "thinking":
         return (
           <Step key="thinking">
-            <p className="flex items-center gap-2 text-sm text-[#34333D]">
+            <p className="flex items-center gap-2 text-sm text-ink">
               <span
                 aria-hidden="true"
-                className="size-2 shrink-0 rounded-full bg-[#4F46E5] motion-safe:animate-pulse"
+                className="size-2 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"
               />
               {view.body}
             </p>
-            <p className="text-xs text-[#4B4A55]">
+            <p className="text-xs text-muted">
               Vous pouvez fermer cette fenêtre : la proposition vous attendra sur la carte de la
               tâche.
             </p>
@@ -259,13 +259,13 @@ export function CeoDialog({
           <Step key="proposal">
             <section
               aria-labelledby={`${uid}-proposal`}
-              className="flex flex-col gap-3 rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] p-4"
+              className="flex flex-col gap-3 rounded-xl border border-accent/10 bg-accent/10 p-4"
             >
-              <h3 id={`${uid}-proposal`} className="text-sm font-extrabold text-[#3730A3]">
+              <h3 id={`${uid}-proposal`} className="text-sm font-bold text-accent">
                 <span aria-hidden="true">★ </span>Le CEO propose
               </h3>
               <p className="text-sm break-words">
-                <span className="text-[#4B4A55]">Tâche : </span>
+                <span className="text-muted">Tâche : </span>
                 <strong>{view.taskTitle}</strong>
               </p>
               {view.agent ? (
@@ -274,13 +274,13 @@ export function CeoDialog({
                   source={agents.find((agent) => agent.id === proposal?.decision.agentId)}
                 />
               ) : (
-                <p className="text-sm text-[#4B4A55]">Un agent de l&apos;équipe.</p>
+                <p className="text-sm text-muted">Un agent de l&apos;équipe.</p>
               )}
               <p className="text-sm break-words whitespace-pre-wrap">{view.reason}</p>
               {view.reformulatedPrompt !== null && !editing && (
                 <div>
-                  <p className="text-xs font-bold text-[#4B4A55]">Consigne reformulée</p>
-                  <p className="mt-0.5 rounded-xl bg-white px-3 py-2 text-sm break-words whitespace-pre-wrap">
+                  <p className="text-xs font-bold text-muted">Consigne reformulée</p>
+                  <p className="mt-0.5 rounded-xl bg-surface px-3 py-2 text-sm break-words whitespace-pre-wrap">
                     {view.reformulatedPrompt}
                   </p>
                 </div>
@@ -297,9 +297,9 @@ export function CeoDialog({
                     maxLength={8000}
                     disabled={busy}
                     onChange={(event) => setPrompt(event.target.value)}
-                    className={`min-h-11 w-full resize-y rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm ${FOCUS_RING}`}
+                    className={`min-h-11 w-full resize-y rounded-xl border border-line-strong bg-night px-3 py-2 text-sm ${FOCUS_RING}`}
                   />
-                  <p className="mt-1 text-xs text-[#4B4A55]">
+                  <p className="mt-1 text-xs text-muted">
                     Vide, la description d&apos;origine est utilisée.
                   </p>
                 </div>
@@ -338,8 +338,8 @@ export function CeoDialog({
         return (
           <Step key="hire">
             <p className="text-sm font-bold">{view.message}</p>
-            <p className="text-sm break-words whitespace-pre-wrap text-[#34333D]">{view.reason}</p>
-            <p className="text-xs text-[#4B4A55]">
+            <p className="text-sm break-words whitespace-pre-wrap text-ink">{view.reason}</p>
+            <p className="text-xs text-muted">
               Après l&apos;embauche, redemandez au CEO : il verra le nouveau profil.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
@@ -370,14 +370,14 @@ export function CeoDialog({
               </button>
             </div>
             {view.needsClaudeLogin && gate.hint && (
-              <p className="text-right text-xs text-[#5B5A66]">{gate.hint}</p>
+              <p className="text-right text-xs text-muted">{gate.hint}</p>
             )}
           </Step>
         );
       case "assigned":
         return (
           <Step key="assigned">
-            <p className="text-sm text-[#065F46]">{view.message}</p>
+            <p className="text-sm text-success">{view.message}</p>
             <button type="button" onClick={onClose} className={`${primary} self-end`}>
               Fermer
             </button>

@@ -1,8 +1,7 @@
 /**
- * État d'ouverture des fenêtres et du tiroir de la coque : état d'UI pur, sans React ni navigateur.
- * Une seule fenêtre ou un seul tiroir est ouvert à la fois (`null` : aucun).
+ * État d'ouverture des fenêtres de la coque : état d'UI pur, sans React ni navigateur.
+ * Une seule fenêtre est ouverte à la fois (`null` : aucune).
  */
-import type { DrawerMode } from "@/shared/ui/drawer-layout";
 
 export const PANEL_IDS = [
   "shop",
@@ -16,54 +15,34 @@ export const PANEL_IDS = [
   "tools",
   "deliverables",
   "day",
+  "team",
 ] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-/** Le tiroir « Mon équipe » : un panneau à droite, qui laisse la scène visible et utilisable. */
-export type DrawerId = "team";
-export type OpenPanel = PanelId | DrawerId | null;
+export type OpenPanel = PanelId | null;
 
-/** Identifiant du tiroir dans la page : cible de `aria-controls` des boutons qui l'ouvrent. */
-export const TEAM_DRAWER_ID = "team-drawer";
-
-export const isDrawer = (panel: OpenPanel): panel is DrawerId => panel === "team";
-
-/**
- * Les demandes d'autorisation (notification, pastille, fenêtre) sont inertes derrière toute fenêtre
- * modale : une fenêtre, ou le tiroir « Équipe » affiché en feuille modale (le tiroir latéral laisse
- * la page utilisable).
- */
-export const permissionsBlocked = (panel: OpenPanel, mode: DrawerMode): boolean =>
-  panel !== null && !(isDrawer(panel) && mode === "side");
-
-export type PanelAction =
-  | { type: "open"; panel: PanelId | DrawerId }
-  /** Bouton à `aria-expanded` : un second clic referme ce qu'il a ouvert. */
-  | { type: "toggle"; panel: PanelId | DrawerId }
-  | { type: "close" };
+export type PanelAction = { type: "open"; panel: PanelId } | { type: "close" };
 
 export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel {
   switch (action.type) {
     case "open":
       return action.panel;
-    case "toggle":
-      return current === action.panel ? null : action.panel;
     case "close":
       return null;
   }
 }
 
 /**
- * Garde des modifications non enregistrées de la fiche d'un agent : toute action qui ferait quitter le
- * tiroir (fermer, second clic sur « Équipe », ouvrir une autre fenêtre) est retenue (`warn`) tant que la
- * fiche a des modifications en attente ; sinon elle s'applique (`apply`).
+ * Garde des modifications non enregistrées de la fiche d'un agent : toute action qui ferait quitter
+ * « Mon équipe » (fermer, ouvrir une autre fenêtre) est retenue (`warn`) tant que la fiche a des
+ * modifications en attente ; sinon elle s'applique (`apply`).
  */
 export function guardPanelAction(
   current: OpenPanel,
   action: PanelAction,
   hasPendingChanges: boolean,
 ): "apply" | "warn" {
-  const leavesDrawer = isDrawer(current) && panelReducer(current, action) !== current;
-  return hasPendingChanges && leavesDrawer ? "warn" : "apply";
+  const leavesTeam = current === "team" && panelReducer(current, action) !== current;
+  return hasPendingChanges && leavesTeam ? "warn" : "apply";
 }
 
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
@@ -81,7 +60,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   build: {
     title: "Construire une pièce",
     subtitle: "Choisissez la taille, l'ambiance et l'emplacement de la nouvelle pièce.",
-    wide: true,
+    wide: false,
   },
   connection: {
     title: "Reliez votre ordinateur",
@@ -114,6 +93,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
     wide: false,
   },
   settings: { title: "Réglages", subtitle: "Personnalisez Open Space", wide: false },
+  team: { title: "Mon équipe", subtitle: "Vos agents, par bureau.", wide: true },
   tasks: {
     title: "Tâches",
     subtitle: "Notez vos idées, confiez-les à vos agents, validez leur travail.",
@@ -148,7 +128,7 @@ export function acceptsBuiltRoom(openPanel: OpenPanel): boolean {
 /**
  * Où vit la région `aria-live` des annonces de connexion : l'en-tête, ou la fenêtre ouverte (le
  * reste de la page, en-tête compris, est inerte derrière `showModal()`). Un seul hôte à la fois :
- * pas de double annonce. Le tiroir héberge la sienne aussi : sur mobile il est modal.
+ * pas de double annonce.
  */
 export function announcementHost(panel: OpenPanel): "header" | "window" {
   return panel === null ? "header" : "window";
@@ -157,3 +137,13 @@ export function announcementHost(panel: OpenPanel): "header" | "window" {
 /** Texte de la fenêtre Réglages (pas encore de réglages propres hors « Réglages avancés »). */
 export const SETTINGS_HELP =
   "Les réglages arrivent bientôt. En attendant, les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";
+
+/**
+ * Où s'affichent les demandes d'autorisation : sur la page, dans la fenêtre ouverte, ou nulle part
+ * jusqu'à sa fermeture. « Mon équipe » les accueille : on y suit les agents en direct, et une demande
+ * sans réponse expire.
+ */
+export function permissionsPlacement(panel: OpenPanel): "page" | "window" | "hidden" {
+  if (panel === null) return "page";
+  return panel === "team" ? "window" : "hidden";
+}

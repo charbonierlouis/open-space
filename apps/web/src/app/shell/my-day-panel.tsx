@@ -32,15 +32,16 @@ export function MyDayPanel() {
   });
   return (
     <div className="flex flex-col gap-6">
-      <UsageSection view={usageView} headingId={`${uid}-usage`} />
       <DayFigures
         view={dayView}
         figuresHeadingId={`${uid}-figures`}
         rankingHeadingId={`${uid}-ranking`}
-      />
-      {dayView.partialNotice && <p className="text-sm text-[#55546A]">{dayView.partialNotice}</p>}
+      >
+        <UsageSection view={usageView} headingId={`${uid}-usage`} />
+      </DayFigures>
+      {dayView.partialNotice && <p className="text-sm text-muted">{dayView.partialNotice}</p>}
       {day.state.status === "unavailable" && (
-        <p className="text-sm text-[#55546A]">
+        <p className="text-sm text-muted">
           Le journal d&apos;activité n&apos;a pas pu être lu : les chiffres du jour peuvent être en
           retard.
         </p>

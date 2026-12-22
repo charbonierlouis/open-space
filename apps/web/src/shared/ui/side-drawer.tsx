@@ -95,13 +95,13 @@ export function SideDrawer({ id, label, onClose, liveRegion, children }: SideDra
         event.preventDefault();
         requestClose();
       }}
-      className="fixed top-[5rem] right-4 bottom-4 left-auto z-30 m-0 flex h-auto max-h-none w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[28px] border-0 bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] motion-safe:animate-drawer-in drawer-sheet:inset-0 drawer-sheet:h-dvh drawer-sheet:w-full drawer-sheet:max-w-none drawer-sheet:rounded-none motion-safe:drawer-sheet:animate-sheet-up"
+      className="fixed top-[5rem] right-4 bottom-4 left-auto z-30 m-0 flex h-auto max-h-none w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[28px] border-0 bg-surface p-0 text-left text-ink shadow-[0_24px_64px_rgba(28,27,34,0.35)] motion-safe:animate-drawer-in drawer-sheet:inset-0 drawer-sheet:h-dvh drawer-sheet:w-full drawer-sheet:max-w-none drawer-sheet:rounded-none motion-safe:drawer-sheet:animate-sheet-up"
     >
       <button
         type="button"
         aria-label="Fermer"
         onClick={requestClose}
-        className="absolute top-3 right-3 z-20 flex size-11 items-center justify-center rounded-2xl bg-white text-[#5B5A66] shadow-[0_1px_6px_rgba(28,27,34,0.25)] hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]"
+        className="absolute top-3 right-3 z-20 flex size-11 items-center justify-center rounded-2xl bg-surface text-muted shadow-[0_1px_6px_rgba(28,27,34,0.25)] hover:bg-surface2 focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <CloseIcon />
       </button>

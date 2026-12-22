@@ -17,6 +17,7 @@ export interface NotificationData {
  * plus ancienne ; les boutons sont à côté, hors de la région annoncée.
  */
 export function PermissionStatus({
+  inline,
   notification,
   sendFailed,
   seeRef,
@@ -24,6 +25,8 @@ export function PermissionStatus({
   onLater,
   onDismiss,
 }: {
+  /** Rendu dans le flux d'une fenêtre, et non en carte posée sur la page. */
+  inline: boolean;
   notification: NotificationData | null;
   sendFailed: boolean;
   seeRef: Ref<HTMLButtonElement>;
@@ -37,19 +40,21 @@ export function PermissionStatus({
     <div
       className={
         visible
-          ? "fixed top-[8.5rem] left-6 z-30 w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl bg-white p-4 shadow-[0_16px_40px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up max-sm:left-3"
+          ? inline
+            ? "mx-6 mb-3 rounded-2xl border border-line-strong bg-surface2 p-4 max-sm:mx-5"
+            : "fixed top-[8.5rem] left-6 z-30 w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl bg-surface p-4 shadow-[0_16px_40px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up max-sm:left-3"
           : "sr-only"
       }
     >
       <div role="status" aria-label="Demande d'un agent">
         {sendFailed ? (
-          <p className="text-sm font-bold text-[#B91C1C]">{statusMessage(true, null)}</p>
+          <p className="text-sm font-bold text-danger">{statusMessage(true, null)}</p>
         ) : (
           notification &&
           view && (
             <>
               <p className="font-bold">{notification.requester.name} lève la main ✋</p>
-              <p className="text-sm text-[#5B5A66]">{view.action}</p>
+              <p className="text-sm text-muted">{view.action}</p>
               <p className="mt-1 truncate font-mono text-xs">{shortDetail(view.detail)}</p>
             </>
           )
@@ -60,7 +65,7 @@ export function PermissionStatus({
           <button
             type="button"
             onClick={onDismiss}
-            className={`h-11 rounded-2xl border border-zinc-300 px-4 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
+            className={`h-11 rounded-xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
           >
             Compris
           </button>
@@ -72,14 +77,14 @@ export function PermissionStatus({
               ref={seeRef}
               type="button"
               onClick={onSee}
-              className={`h-11 flex-1 rounded-2xl bg-[#4F46E5] px-4 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+              className={`h-11 flex-1 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
             >
               Voir la demande
             </button>
             <button
               type="button"
               onClick={onLater}
-              className={`h-11 rounded-2xl border border-zinc-300 px-4 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
+              className={`h-11 rounded-xl border border-line-strong px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
             >
               Plus tard
             </button>

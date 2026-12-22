@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useId, useState, type FormEvent } from "react";
 import type { ClaudeConnectorDraft } from "@open-space/shared/domain";
 import type { ConnectorSearchApi } from "../application/connector-search-api";
@@ -82,10 +83,10 @@ export function ClaudeConnectorFormPanel({
       onSubmit={(event) => void submit(event)}
       noValidate
       aria-label="Ajouter un connecteur"
-      className="flex flex-col gap-4 rounded-2xl bg-[#F4F4F8] p-4"
+      className={`${CARD} flex flex-col gap-4`}
     >
       <h4 className="text-base font-bold">Ajouter un connecteur à Claude Code</h4>
-      <p role="note" className="text-sm text-[#3F3E4A]">
+      <p role="note" className="text-sm text-ink">
         {CONNECTORS_TEXT.approval} {CONNECTORS_TEXT.keys}
       </p>
 
@@ -162,7 +163,7 @@ export function ClaudeConnectorFormPanel({
           <>
             <p
               role="note"
-              className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]"
+              className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-semibold text-warning"
             >
               Cette commande sera exécutée sur votre ordinateur, avec vos droits. Ne l&apos;ajoutez
               que si vous faites confiance à son auteur.
@@ -186,7 +187,7 @@ export function ClaudeConnectorFormPanel({
       </fieldset>
 
       {errors.form && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {errors.form}
         </p>
       )}
@@ -198,7 +199,7 @@ export function ClaudeConnectorFormPanel({
           Annuler
         </button>
       </div>
-      <p role="status" className={adding ? "text-sm font-semibold text-[#78350F]" : "sr-only"}>
+      <p role="status" className={adding ? "text-sm font-semibold text-warning" : "sr-only"}>
         {adding ? "Confirmez l'ajout sur votre ordinateur." : ""}
       </p>
     </form>

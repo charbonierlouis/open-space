@@ -38,13 +38,13 @@ export const LIST_WORKFLOWS_DESCRIPTION =
 export const CREATE_WORKFLOW_DESCRIPTION = `Crée directement un workflow de l'entreprise (suite d'étapes confiées à des agents), sans validation de l'utilisateur, qui pourra le modifier ensuite. Fournis un brouillon complet : name, description, startStepId, maxLoops (1 à 10, 3 par défaut) et steps (1 à ${MAX_WORKFLOW_STEPS} étapes). Chaque étape a id, type (« work » ou « check »), title, instructions et agentId (un agent de list_team) ; « work » a une suite next, « check » (verdict) a onOk et onKo. Une suite est { kind: "end" } ou { kind: "step", stepId }. Toute boucle doit passer par une étape « check ». Appelle list_workflows pour le détail du format. Nombre de créations limité par tâche. Un brouillon refusé n'est pas créé : le résultat donne le motif, corrige et rappelle l'outil. Le résultat donne l'identifiant du workflow créé.`;
 
 export const START_WORKFLOW_DESCRIPTION =
-  "Lance un workflow de l'entreprise (workflowId, voir list_workflows ou create_workflow) sur une tâche que tu as créée toi-même depuis cette tâche avec create_task (taskId), au Backlog ou À faire et pas déjà dans un workflow. Jamais sur ta tâche en cours ni sur une autre. La tâche passe « En cours » chez l'agent de la première étape. Nombre de lancements limité par tâche. Le résultat donne l'exécution lancée, ou la raison du refus.";
+  "Lance un workflow de l'entreprise (workflowId, voir list_workflows ou create_workflow) sur une tâche que tu as créée toi-même depuis cette tâche avec create_task (taskId), dans la Boîte à idées ou À faire et pas déjà dans un workflow. Jamais sur ta tâche en cours ni sur une autre. La tâche passe « En cours » chez l'agent de la première étape. Nombre de lancements limité par tâche. Le résultat donne l'exécution lancée, ou la raison du refus.";
 
 /** Ajouté à la description de create_task quand les workflows sont ouverts (#213). */
 export const CREATE_TASK_WORKFLOW_NOTE =
   " Avec workflowId (voir list_workflows), la tâche est créée puis lancée dans ce workflow en une seule fois (tout ou rien) : ne fournis alors ni agentId ni officeId, elle part « En cours » chez l'agent de la première étape ; cela consomme une création de tâche et un lancement.";
 
-export const CREATE_TASK_DESCRIPTION = `Crée directement une tâche dans l'organisation, sans validation de l'utilisateur. Avec agentId (voir list_team), la tâche est confiée à cet agent (statut « À faire », dans son bureau) et part dès qu'il est libre ; sans agentId, elle va dans le Backlog du bureau indiqué (officeId), sinon de celui de ta tâche. Le titre fait au plus ${MAX_TASK_TITLE_LENGTH} caractères. Nombre de créations limité par tâche : ne crée que ce qui est utile, une tâche à la fois. Le résultat donne l'identifiant de la tâche créée, ou la raison du refus.`;
+export const CREATE_TASK_DESCRIPTION = `Crée directement une tâche dans l'organisation, sans validation de l'utilisateur. Avec agentId (voir list_team), la tâche est confiée à cet agent (statut « À faire », dans son bureau) et part dès qu'il est libre ; sans agentId, elle va dans la Boîte à idées du bureau indiqué (officeId), sinon de celui de ta tâche. Le titre fait au plus ${MAX_TASK_TITLE_LENGTH} caractères. Nombre de créations limité par tâche : ne crée que ce qui est utile, une tâche à la fois. Le résultat donne l'identifiant de la tâche créée, ou la raison du refus.`;
 
 /**
  * Gestionnaires des outils : transmettent l'entrée BRUTE au cœur (qui la valide). Un refus revient
@@ -155,7 +155,7 @@ export function createOrganisationServer(callbacks: OrganisationCallbacks) {
           officeId: z
             .string()
             .optional()
-            .describe("Bureau du Backlog si aucun agent n'est choisi (list_team)"),
+            .describe("Bureau de la Boîte à idées si aucun agent n'est choisi (list_team)"),
           ...(withWorkflows
             ? {
                 workflowId: z

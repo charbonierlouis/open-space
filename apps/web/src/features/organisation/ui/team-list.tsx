@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import type { Id } from "@open-space/shared/domain";
+import { BUTTON, chipClass } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ChevronRightIcon, PlusIcon } from "@/shared/ui/icons";
 import { useOrganisation } from "./organisation-provider";
@@ -20,7 +21,7 @@ import {
 } from "./team-list-view";
 
 const field =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink " +
   FOCUS_RING;
 
 /**
@@ -52,70 +53,48 @@ export function TeamList({
   const empty = teamEmptyMessage(filter, total, shown);
 
   return (
-    <section
-      aria-labelledby={`${uid}-title`}
-      className="flex flex-col gap-4 px-6 pt-5 pb-6 max-sm:px-5"
-    >
-      <header className="pr-12">
-        <h2
-          id={`${uid}-title`}
-          ref={(element) => registry.listHeading(element)}
-          tabIndex={-1}
-          className="text-2xl font-bold outline-none"
-        >
-          Mon équipe
-        </h2>
-        <p className="text-sm text-[#5B5A66]">
-          {status === "ready"
-            ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
-            : "Vos agents, par bureau."}
-        </p>
-      </header>
-
-      <button
-        type="button"
-        disabled={status !== "ready"}
-        onClick={onHire}
-        className={`flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+    <section aria-label="Liste de l'équipe" className="flex flex-col gap-4 px-6 pb-6 max-sm:px-5">
+      {/* Le titre est celui de la fenêtre ; ce résumé reçoit le focus à l'ouverture et au retour. */}
+      <p
+        ref={(element) => registry.listHeading(element)}
+        tabIndex={-1}
+        className={status === "ready" ? "text-sm font-medium text-muted outline-none" : "sr-only"}
       >
-        <PlusIcon className="size-4" />
-        Embaucher un agent
-      </button>
+        {status === "ready"
+          ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
+          : "Mon équipe"}
+      </p>
 
       {/* Le texte est annoncé par la région vocale de `TeamPanel` (toujours montée) : pas de doublon. */}
       {notice && (
         <p
           aria-hidden="true"
-          className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-sm font-medium text-[#065F46]"
+          className="rounded-xl bg-success/10 px-3 py-2 text-sm font-medium text-success"
         >
           {notice}
         </p>
       )}
 
       {status === "loading" && (
-        <p role="status" className="text-sm text-[#5B5A66]">
+        <p role="status" className="text-sm text-muted">
           Chargement de l&apos;équipe…
         </p>
       )}
 
       {status === "unavailable" && (
         <div role="status" className="text-sm">
-          <p className="font-medium text-amber-800">{UNAVAILABLE_TITLE}</p>
-          <p className="mt-1 text-xs text-[#5B5A66]">{UNAVAILABLE_DETAIL}</p>
-          <button
-            type="button"
-            onClick={reload}
-            className={`mt-2 min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
-          >
+          <p className="font-medium text-warning">{UNAVAILABLE_TITLE}</p>
+          <p className="mt-1 text-xs text-muted">{UNAVAILABLE_DETAIL}</p>
+          <button type="button" onClick={reload} className={`${BUTTON.secondary} mt-2`}>
             Réessayer
           </button>
         </div>
       )}
 
       {status === "ready" && total > 0 && (
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="min-w-0 flex-1">
-            <label htmlFor={`${uid}-query`} className="mb-1 block text-sm font-bold">
+        <div className="flex flex-col gap-3">
+          <div className="relative">
+            <label htmlFor={`${uid}-query`} className="sr-only">
               Rechercher
             </label>
             <input
@@ -126,7 +105,7 @@ export function TeamList({
               autoComplete="off"
               onChange={(event) => onFilterChange({ ...filter, query: event.target.value })}
               onKeyDown={(event) => {
-                // Échap vide la recherche ; le tiroir ne se ferme qu'à l'Échap suivant (champ vide).
+                // Échap vide la recherche ; la fenêtre ne se ferme qu'à l'Échap suivant (champ vide).
                 if (event.key !== "Escape" || searchEscape(filter.query) === "close") return;
                 event.preventDefault();
                 onFilterChange({ ...filter, query: "" });
@@ -134,33 +113,29 @@ export function TeamList({
               className={field}
             />
           </div>
-          <div className="sm:w-44">
-            <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
-              Bureau
-            </label>
-            <select
-              id={`${uid}-office`}
-              value={filter.officeId ?? ""}
-              onChange={(event) =>
-                onFilterChange({
-                  ...filter,
-                  officeId: event.target.value === "" ? null : (event.target.value as Id),
-                })
-              }
-              className={field}
-            >
-              {officeFilterChoices(offices).map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
+          <div role="group" aria-label="Filtrer par bureau" className="flex flex-wrap gap-2">
+            {officeFilterChoices(offices).map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={(filter.officeId ?? "") === choice.value}
+                onClick={() =>
+                  onFilterChange({
+                    ...filter,
+                    officeId: choice.value === "" ? null : (choice.value as Id),
+                  })
+                }
+                className={chipClass((filter.officeId ?? "") === choice.value)}
+              >
+                {choice.label}
+              </button>
+            ))}
           </div>
         </div>
       )}
 
       {status === "ready" && (
-        <p role="status" className={empty ? "text-sm text-[#5B5A66]" : "sr-only"}>
+        <p role="status" className={empty ? "text-sm text-muted" : "sr-only"}>
           {empty}
         </p>
       )}
@@ -168,27 +143,22 @@ export function TeamList({
       {status === "ready" &&
         groups.map((group) => (
           <section key={group.officeId} aria-labelledby={`${uid}-${group.officeId}`}>
-            <h3
-              id={`${uid}-${group.officeId}`}
-              className="mb-1 text-xs font-bold tracking-wide text-[#5B5A66] uppercase"
-            >
+            <h3 id={`${uid}-${group.officeId}`} className="mb-2 text-[13px] font-medium text-muted">
               {group.countLabel}
             </h3>
             {group.rows.length === 0 ? (
               groupEmptyMessage(group, empty) && (
-                <p className="px-1 py-2 text-sm text-[#5B5A66]">
-                  {groupEmptyMessage(group, empty)}
-                </p>
+                <p className="px-1 py-2 text-sm text-muted">{groupEmptyMessage(group, empty)}</p>
               )
             ) : (
-              <ul className="flex flex-col">
+              <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {group.rows.map((row) => (
                   <li key={row.id}>
                     <button
                       type="button"
                       ref={(element) => registry.row(row.id, element)}
                       onClick={() => onOpenAgent(row)}
-                      className={`flex min-h-14 w-full items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-zinc-50 ${FOCUS_RING}`}
+                      className={`flex h-full min-h-14 w-full flex-wrap content-start items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface2 p-3.5 text-left hover:border-line-strong ${FOCUS_RING}`}
                     >
                       <span
                         aria-hidden="true"
@@ -196,30 +166,30 @@ export function TeamList({
                           background: row.background,
                           boxShadow: `inset 0 0 0 2px ${row.color}`,
                         }}
-                        className="flex size-10 shrink-0 items-center justify-center rounded-full text-base font-bold text-[#1C1B22]"
+                        className="flex size-10 shrink-0 items-center justify-center rounded-full text-base font-bold text-night"
                       >
                         {row.initial}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-bold">{row.name}</span>
-                        <span className="block truncate text-sm text-[#5B5A66]">{row.role}</span>
+                        <span className="block truncate text-sm text-muted">{row.role}</span>
                       </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-[#3F3E4B]">
+                      <span className="order-last flex basis-full flex-wrap gap-1.5">
+                        <span className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-bold text-ink">
                           {row.badge}
                         </span>
                         {row.unrestricted && (
-                          <span className="rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#78350F]">
+                          <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">
                             <span className="sr-only">{PERMISSIONS_BADGE_PREFIX}</span>
                             {UNRESTRICTED_BADGE}
                           </span>
                         )}
-                        <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
+                        <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-bold text-accent">
                           <span className="sr-only">Modèle Claude : </span>
                           {row.modelBadge}
                         </span>
                       </span>
-                      <ChevronRightIcon className="size-4 shrink-0 text-[#5B5A66]" />
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted" />
                     </button>
                   </li>
                 ))}
@@ -227,6 +197,16 @@ export function TeamList({
             )}
           </section>
         ))}
+
+      <button
+        type="button"
+        disabled={status !== "ready"}
+        onClick={onHire}
+        className={`${BUTTON.primary} self-end max-sm:w-full`}
+      >
+        <PlusIcon className="size-4" />
+        Embaucher un agent
+      </button>
     </section>
   );
 }

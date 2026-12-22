@@ -34,11 +34,11 @@ export function TaskConfirmDialog({
       initialFocus="[data-autofocus]"
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-[#34333D]">{body}</p>
+        <p className="text-sm text-ink">{body}</p>
         {error && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {error}
           </p>
@@ -49,7 +49,7 @@ export function TaskConfirmDialog({
             data-autofocus=""
             disabled={pending}
             onClick={onClose}
-            className={`min-h-11 rounded-xl bg-[#EEF2FF] px-4 text-sm font-extrabold text-[#4338CA] enabled:hover:bg-[#E0E7FF] disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent/10 px-4 text-sm font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
           >
             {keepLabel}
           </button>
@@ -57,7 +57,7 @@ export function TaskConfirmDialog({
             type="button"
             disabled={pending}
             onClick={onConfirm}
-            className={`min-h-11 rounded-xl bg-[#B91C1C] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#991B1B] disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-danger px-4 text-sm font-bold text-on-danger enabled:hover:bg-danger disabled:opacity-50 ${FOCUS_RING}`}
           >
             {confirmLabel}
           </button>

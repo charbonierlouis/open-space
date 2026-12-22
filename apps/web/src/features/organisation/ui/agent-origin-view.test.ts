@@ -92,7 +92,7 @@ describe("createdTasksView : « Tâches créées » d'une tâche source", () => 
     );
     expect(createdTasksView(source, [source, second, other, first])).toEqual([
       { id: "a", title: "Écrire", statusLabel: "À valider" },
-      { id: "b", title: "Tester", statusLabel: "Backlog" },
+      { id: "b", title: "Tester", statusLabel: "Boîte à idées" },
     ]);
   });
   it("vide quand rien n'a été créé", () => {

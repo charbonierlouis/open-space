@@ -33,22 +33,22 @@ import {
 const COPY_MESSAGE_MS = 4000;
 
 const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
+  "focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 const button = `min-h-11 rounded-2xl px-5 text-sm font-bold ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
-const primary = `${button} bg-[#4F46E5] text-white enabled:hover:bg-[#4338CA]`;
-const secondary = `${button} border border-zinc-300 text-[#1C1B22] enabled:hover:bg-zinc-100`;
+const primary = `${button} bg-accent text-on-accent enabled:hover:bg-accent-hover`;
+const secondary = `${button} border border-line-strong text-ink enabled:hover:bg-surface2`;
 
 const TONE_DOT: Record<StatusTone, string> = {
-  ok: "bg-emerald-500",
-  pending: "bg-amber-500 motion-safe:animate-pulse",
-  problem: "bg-red-500",
-  neutral: "bg-zinc-400",
+  ok: "bg-success",
+  pending: "bg-warning motion-safe:animate-pulse",
+  problem: "bg-danger",
+  neutral: "bg-line-strong",
 };
 
 const STEP_BADGE: Record<StepStatus, string> = {
-  done: "bg-emerald-600 text-white",
-  current: "bg-[#4F46E5] text-white",
-  upcoming: "bg-zinc-200 text-[#5B5A66]",
+  done: "bg-success text-on-accent",
+  current: "bg-accent text-on-accent",
+  upcoming: "bg-line text-muted",
 };
 
 function StepBadge({ index, status }: { index: number; status: StepStatus }) {
@@ -73,16 +73,29 @@ function StepBadge({ index, status }: { index: number; status: StepStatus }) {
 function LinkIllustration() {
   return (
     <svg aria-hidden="true" viewBox="0 0 240 80" className="mt-6 w-full max-w-60" fill="none">
-      <rect x="10" y="14" width="56" height="38" rx="6" stroke="#4F46E5" strokeWidth="3" />
-      <path d="M28 64h20M38 52v12" stroke="#4F46E5" strokeWidth="3" strokeLinecap="round" />
+      <rect
+        x="10"
+        y="14"
+        width="56"
+        height="38"
+        rx="6"
+        stroke="var(--color-accent)"
+        strokeWidth="3"
+      />
+      <path
+        d="M28 64h20M38 52v12"
+        stroke="var(--color-accent)"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
       <path
         d="M78 33h82"
-        stroke="#4F46E5"
+        stroke="var(--color-accent)"
         strokeWidth="3"
         strokeDasharray="2 8"
         strokeLinecap="round"
       />
-      <circle cx="198" cy="33" r="22" fill="#16A34A" />
+      <circle cx="198" cy="33" r="22" fill="var(--color-success)" />
       <path
         d="M187 33.5l8 8 15-16"
         stroke="#fff"
@@ -169,9 +182,9 @@ export function ConnectionGuide({
 
   return (
     <form onSubmit={submit} className="grid gap-6 sm:grid-cols-[17rem_1fr]">
-      <aside className="flex flex-col items-start rounded-3xl bg-[#EEF2FF] p-6 max-sm:p-5">
-        <p className="text-lg leading-snug font-bold text-[#1C1B22]">{GUIDE_TEXT.sideTitle}</p>
-        <p className="mt-3 text-sm leading-relaxed text-[#3F3E4A]">{GUIDE_TEXT.reassurance}</p>
+      <aside className="flex flex-col items-start rounded-3xl bg-accent/10 p-6 max-sm:p-5">
+        <p className="text-lg leading-snug font-bold text-ink">{GUIDE_TEXT.sideTitle}</p>
+        <p className="mt-3 text-sm leading-relaxed text-ink">{GUIDE_TEXT.reassurance}</p>
         <LinkIllustration />
       </aside>
 
@@ -187,7 +200,7 @@ export function ConnectionGuide({
                 <div className="mt-2 flex items-stretch gap-2 max-sm:flex-col">
                   <code
                     ref={commandRef}
-                    className="min-w-0 flex-1 rounded-xl bg-[#1C1B22] px-3 py-2.5 font-mono text-sm break-all text-white select-all"
+                    className="min-w-0 flex-1 rounded-xl bg-surface2 px-3 py-2.5 font-mono text-sm break-all text-ink select-all"
                   >
                     {ASSISTANT_COMMAND}
                   </code>
@@ -195,11 +208,11 @@ export function ConnectionGuide({
                     {GUIDE_TEXT.copy}
                   </button>
                 </div>
-                <p role="status" className="mt-1 min-h-5 text-sm font-semibold text-[#166534]">
+                <p role="status" className="mt-1 min-h-5 text-sm font-semibold text-success">
                   {copy ? COPY_MESSAGES[copy] : ""}
                 </p>
-                <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step1Help}</p>
-                <p className="mt-1 text-sm text-[#5B5A66]">{GUIDE_TEXT.commandTip}</p>
+                <p className="text-sm text-muted">{GUIDE_TEXT.step1Help}</p>
+                <p className="mt-1 text-sm text-muted">{GUIDE_TEXT.commandTip}</p>
               </div>
             </li>
 
@@ -207,7 +220,7 @@ export function ConnectionGuide({
               <StepBadge index={2} status={steps[1]} />
               <div className="min-w-0 flex-1">
                 <h3 className="font-bold">{GUIDE_TEXT.step2Title}</h3>
-                <label htmlFor={`${uid}-code`} className="mt-1 mb-1 block text-sm text-[#5B5A66]">
+                <label htmlFor={`${uid}-code`} className="mt-1 mb-1 block text-sm text-muted">
                   {GUIDE_TEXT.codeLabel}
                 </label>
                 <div className="flex items-stretch gap-2">
@@ -223,7 +236,7 @@ export function ConnectionGuide({
                     aria-invalid={tooLong}
                     aria-describedby={tooLong ? `${uid}-code-err` : undefined}
                     disabled={connected}
-                    className={`min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-[#1C1B22] disabled:bg-zinc-100 ${focusRing}`}
+                    className={`min-h-11 min-w-0 flex-1 rounded-xl border border-line-strong bg-night px-3 py-2 font-mono text-sm text-ink disabled:bg-surface2 ${focusRing}`}
                   />
                   {!connected && !isShortCodeInput(code) && (
                     <button
@@ -238,7 +251,7 @@ export function ConnectionGuide({
                   )}
                 </div>
                 {tooLong && (
-                  <p id={`${uid}-code-err`} role="alert" className="mt-1 text-sm text-red-700">
+                  <p id={`${uid}-code-err`} role="alert" className="mt-1 text-sm text-danger">
                     {tokenTooLongMessage()}
                   </p>
                 )}
@@ -246,19 +259,19 @@ export function ConnectionGuide({
             </li>
 
             <li
-              className={`flex gap-3 rounded-2xl ${connected ? "bg-emerald-50 p-3 ring-2 ring-emerald-500" : ""}`}
+              className={`flex gap-3 rounded-2xl ${connected ? "bg-success/10 p-3 ring-2 ring-success" : ""}`}
             >
               <StepBadge index={3} status={steps[2]} />
               <div className="min-w-0 flex-1">
                 <h3 className="font-bold">{GUIDE_TEXT.step3Title}</h3>
-                <p className="text-sm text-[#5B5A66]">{GUIDE_TEXT.step3Help}</p>
+                <p className="text-sm text-muted">{GUIDE_TEXT.step3Help}</p>
               </div>
             </li>
           </ol>
         )}
 
         {shouldShowSafariHint(state, safari, currentProtocol()) && (
-          <p role="note" className="text-sm text-amber-800">
+          <p role="note" className="text-sm text-warning">
             {GUIDE_TEXT.safariHint}
           </p>
         )}
@@ -271,8 +284,8 @@ export function ConnectionGuide({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
-          <p className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-sm font-semibold text-[#1C1B22]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-sm font-semibold text-ink">
             <span
               aria-hidden="true"
               className={`mt-1.5 size-2.5 shrink-0 rounded-full ${TONE_DOT[status.tone]}`}

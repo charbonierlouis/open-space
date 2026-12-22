@@ -35,8 +35,8 @@ export function AgentModelSection({ agent }: { agent: Agent }) {
       <h3 id={`${uid}-title`} className="text-sm font-bold">
         Modèle Claude
       </h3>
-      <p className="flex flex-wrap items-center gap-2 text-sm text-[#4B4A55]">
-        <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-bold text-accent">
           {modelBadgeLabel(agent.model)}
         </span>
         {isCeoAgent(agent) && <span>Le modèle du CEO n&apos;est pas modifiable.</span>}
@@ -51,7 +51,7 @@ export function AgentModelSection({ agent }: { agent: Agent }) {
               setError(null);
               setDone(null);
             }}
-            className={`min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold text-ink hover:bg-line ${FOCUS_RING}`}
           >
             Modifier le modèle
           </button>
@@ -82,7 +82,7 @@ export function AgentModelSection({ agent }: { agent: Agent }) {
           }}
         />
       )}
-      <p role="status" className={done ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+      <p role="status" className={done ? "text-sm font-medium text-success" : "sr-only"}>
         {done}
       </p>
     </section>
@@ -123,11 +123,11 @@ function ModelEditor({
         disabled={pending}
         describedBy={`${uid}-effect`}
       />
-      <p id={`${uid}-effect`} className="text-sm text-[#4B4A55]">
+      <p id={`${uid}-effect`} className="text-sm text-muted">
         {MODEL_EFFECT_NOTE}
       </p>
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {error}
         </p>
       )}
@@ -136,7 +136,7 @@ function ModelEditor({
           type="button"
           disabled={pending || unchanged}
           onClick={() => choice !== null && void onSave(choice)}
-          className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           {pending ? "Enregistrement…" : "Enregistrer le modèle"}
         </button>
@@ -144,7 +144,7 @@ function ModelEditor({
           type="button"
           disabled={pending}
           onClick={onCancel}
-          className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 py-2 text-sm font-bold hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
         >
           Annuler
         </button>
