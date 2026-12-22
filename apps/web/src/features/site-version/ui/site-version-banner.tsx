@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { NoticeCard } from "@/shared/ui/notice-card";
 import { WatchSiteVersion } from "../application/watch-site-version";
 import { BrowserVersionClock, BrowserVisibility } from "../infrastructure/browser-version-triggers";
 import { DomRunningVersion } from "../infrastructure/dom-running-version";
@@ -28,18 +30,16 @@ export function SiteVersionBanner({ refusedByAssistant }: { refusedByAssistant: 
   const banner = siteVersionBanner({ newVersionDetected, refusedByAssistant });
   if (!banner) return null;
   return (
-    <div
-      role="status"
-      className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-3 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white"
-    >
-      <span>{banner.message}</span>
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-        className="min-h-11 rounded-2xl bg-white px-4 font-bold text-[#4F46E5] hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-      >
-        {banner.actionLabel}
-      </button>
+    <div role="status">
+      <NoticeCard tone="info" message={banner.message}>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
+        >
+          {banner.actionLabel}
+        </button>
+      </NoticeCard>
     </div>
   );
 }

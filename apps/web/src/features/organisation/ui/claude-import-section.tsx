@@ -16,9 +16,9 @@ import type { ToolRef } from "../domain/tool";
 import type { ClaudeDesktopImportAccess, ClaudeImportAccess } from "./claude-import-access";
 import { useClaudeImport } from "./use-claude-import";
 
-const secondary = `min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
+const secondary = `min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const primary = `min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
 
 const UI_TEXT = {
   loading: "Recherche des plugins installés sur votre ordinateur…",
@@ -60,7 +60,7 @@ function EntryRow({
     .filter(Boolean)
     .join(" ");
   return (
-    <li className="flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-3">
+    <li className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-surface p-3">
       <div className="flex items-start gap-3">
         <input
           id={`${uid}-check`}
@@ -69,15 +69,15 @@ function EntryRow({
           disabled={entry.disabled || disabled}
           onChange={onToggle}
           aria-describedby={describedBy || undefined}
-          className={`mt-1 size-6 shrink-0 accent-[#4F46E5] ${FOCUS_RING}`}
+          className={`mt-1 size-6 shrink-0 accent-accent ${FOCUS_RING}`}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <label htmlFor={`${uid}-check`} className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-sm font-bold break-words">{entry.name}</span>
-            <span className="text-xs font-semibold text-[#4338CA]">{entry.kindLabel}</span>
+            <span className="text-xs font-semibold text-accent">{entry.kindLabel}</span>
           </label>
           {(entry.originalName || entry.secretsNote) && (
-            <div id={`${uid}-source`} className="flex flex-col gap-0.5 text-xs text-[#3F3E4A]">
+            <div id={`${uid}-source`} className="flex flex-col gap-0.5 text-xs text-ink">
               {entry.originalName && (
                 <p className="break-words">Nom dans Claude Desktop : {entry.originalName}</p>
               )}
@@ -85,23 +85,23 @@ function EntryRow({
             </div>
           )}
           {entry.detail && (
-            <p id={`${uid}-detail`} className="text-xs break-all text-[#3F3E4A]">
+            <p id={`${uid}-detail`} className="text-xs break-all text-ink">
               {entry.detail}
             </p>
           )}
           <div id={hint} className="flex flex-col gap-0.5 text-xs">
             {entry.disabledReason && (
-              <p className="font-semibold text-[#991B1B]">Non cochable : {entry.disabledReason}</p>
+              <p className="font-semibold text-danger">Non cochable : {entry.disabledReason}</p>
             )}
             {entry.notes
               .filter((note) => note !== entry.disabledReason)
               .map((note) => (
-                <p key={note} className="text-[#3F3E4A]">
+                <p key={note} className="text-ink">
                   {note}
                 </p>
               ))}
             {entry.warnings.map((warning) => (
-              <p key={warning} className="font-semibold text-[#78350F]">
+              <p key={warning} className="font-semibold text-warning">
                 {warning}
               </p>
             ))}
@@ -139,21 +139,19 @@ function Group({
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="mb-2 text-base font-bold">{label}</legend>
-      {mention && <p className="text-sm text-[#3F3E4A]">{mention}</p>}
+      {mention && <p className="text-sm text-ink">{mention}</p>}
       {states.map((state) => (
         <p
           key={`${state.scope ?? ""}-${state.text}`}
           className={
-            state.severity === "info"
-              ? "text-sm text-[#5B5A66]"
-              : "text-sm font-medium text-[#78350F]"
+            state.severity === "info" ? "text-sm text-muted" : "text-sm font-medium text-warning"
           }
         >
           {state.scope ? `${state.scope} : ` : ""}
           {state.text}
         </p>
       ))}
-      {notice && <p className="text-sm font-semibold text-[#78350F]">{notice}</p>}
+      {notice && <p className="text-sm font-semibold text-warning">{notice}</p>}
       {entries.length > 0 && (
         <ul className="flex flex-col gap-2">
           {entries.map((entry) => (
@@ -231,17 +229,15 @@ function Result({
           <li
             key={`${index}:${row.entryId}`}
             className={`rounded-2xl border p-3 text-sm ${
-              row.status === "failed" ? "border-[#FCA5A5] bg-[#FEF2F2]" : "border-[#D4D4DE]"
+              row.status === "failed" ? "border-danger/10 bg-danger/10" : "border-line-strong"
             }`}
           >
             <p className="font-bold break-words">{row.name}</p>
-            <p className={row.status === "failed" ? "font-semibold text-[#991B1B]" : ""}>
-              {row.text}
-            </p>
+            <p className={row.status === "failed" ? "font-semibold text-danger" : ""}>{row.text}</p>
           </li>
         ))}
       </ul>
-      {view.linkNotice && <p className="text-sm text-[#3F3E4A]">{view.linkNotice}</p>}
+      {view.linkNotice && <p className="text-sm text-ink">{view.linkNotice}</p>}
       <div className="flex flex-wrap gap-2">
         {view.retryable && (
           <button type="button" onClick={onRetry} className={secondary}>
@@ -334,13 +330,13 @@ export function ClaudeImportSection({
           <div ref={content} tabIndex={-1} className="flex flex-col gap-4 pb-1 outline-none">
             <Announcer text={importAnnouncement(state)} />
             {state.phase === "loading" && (
-              <p className="text-sm text-[#3F3E4A]">
+              <p className="text-sm text-ink">
                 {state.desktop ? UI_TEXT.loadingWithDesktop : UI_TEXT.loading}
               </p>
             )}
             {state.phase === "unavailable" && (
               <div role="alert" className="flex flex-col items-start gap-3 text-sm">
-                <p className="font-semibold text-[#991B1B]">{UI_TEXT.unavailable}</p>
+                <p className="font-semibold text-danger">{UI_TEXT.unavailable}</p>
                 <div className="flex flex-wrap gap-2">
                   {access.available && (
                     <button type="button" onClick={flow.open} className={secondary}>
@@ -356,10 +352,10 @@ export function ClaudeImportSection({
             {list && (
               <>
                 <p className="text-sm font-semibold">{list.subtitle}</p>
-                <p className="text-sm text-[#3F3E4A]">{IMPORT_TEXT.intro}</p>
+                <p className="text-sm text-ink">{IMPORT_TEXT.intro}</p>
                 {list.emptyText && <p className="text-sm font-semibold">{list.emptyText}</p>}
                 {list.truncatedNotice && (
-                  <p className="text-sm font-semibold text-[#78350F]">{list.truncatedNotice}</p>
+                  <p className="text-sm font-semibold text-warning">{list.truncatedNotice}</p>
                 )}
                 <div className="flex flex-col gap-4">
                   {list.groups.map((group) => (
@@ -381,11 +377,11 @@ export function ClaudeImportSection({
                   )}
                 </div>
                 {state.phase === "importing" && state.waiting && (
-                  <p className="text-sm font-semibold text-[#4338CA]">
+                  <p className="text-sm font-semibold text-accent">
                     {confirmAddition(state.waiting)}
                   </p>
                 )}
-                <p className="text-sm text-[#3F3E4A]">{list.claudeAiNotice}</p>
+                <p className="text-sm text-ink">{list.claudeAiNotice}</p>
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"

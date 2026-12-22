@@ -1,9 +1,8 @@
+import { BUTTON } from "@/shared/ui/button";
+import { CARD } from "@/shared/ui/surface";
 import { DESKTOP_DOWNLOAD_URLS } from "../infrastructure/desktop-downloads.config";
 import { ClaudeLoginPanel } from "./claude-login-panel";
-import { desktopDownloadButtons } from "./download-screen-view";
-
-const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
+import { desktopDownloadGroups } from "./download-screen-view";
 
 /**
  * Fenêtre « Reliez votre ordinateur » (#201) : télécharger la dernière version de l'application de
@@ -11,28 +10,30 @@ const focusRing =
  */
 export function DesktopDownloadPanel({ onLater }: { onLater: () => void }) {
   return (
-    <div className="flex flex-col gap-4 text-[#1C1B22]">
+    <div className="flex flex-col gap-4 text-ink">
       <ClaudeLoginPanel />
-      <ul className="flex flex-col gap-3">
-        {desktopDownloadButtons(DESKTOP_DOWNLOAD_URLS).map((button) => (
-          <li key={button.href}>
-            <a
-              href={button.href}
-              className={`flex min-h-12 items-center justify-center rounded-2xl bg-[#4F46E5] px-5 text-base font-bold text-white hover:bg-[#4338CA] ${focusRing}`}
-            >
-              {button.label}
-            </a>
+      <ul className="flex flex-col gap-2">
+        {desktopDownloadGroups(DESKTOP_DOWNLOAD_URLS).map((group, index) => (
+          <li key={group.name} className={`flex flex-col gap-2 ${CARD}`}>
+            <h3 className="text-base font-bold">{group.name}</h3>
+            <div className="flex flex-wrap justify-end gap-2">
+              {group.buttons.map((button) => (
+                <a
+                  key={button.href}
+                  href={button.href}
+                  className={`max-sm:w-full ${index === 0 ? `${BUTTON.primary} hover:bg-accent-hover` : `${BUTTON.secondary} hover:bg-line`}`}
+                >
+                  {button.label}
+                </a>
+              ))}
+            </div>
           </li>
         ))}
       </ul>
-      <p className="text-sm text-[#3F3E4A]">
+      <p className="text-sm text-muted">
         Installez l&apos;application puis ouvrez-la : elle vous ramène ici, relié.
       </p>
-      <button
-        type="button"
-        onClick={onLater}
-        className={`min-h-11 self-end rounded-2xl border border-[#D4D2E0] px-5 text-sm font-semibold ${focusRing}`}
-      >
+      <button type="button" onClick={onLater} className={`self-end ${BUTTON.secondary}`}>
         Plus tard
       </button>
     </div>

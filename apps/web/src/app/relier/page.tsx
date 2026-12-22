@@ -12,5 +12,9 @@ export const metadata: Metadata = {
  * d'analyse ici, et aucune redirection serveur (voir `access-decision`).
  */
 export default function RelierPage() {
-  return <LinkComputer />;
+  return (
+    <div className="theme-nuit flex flex-1 flex-col">
+      <LinkComputer />
+    </div>
+  );
 }

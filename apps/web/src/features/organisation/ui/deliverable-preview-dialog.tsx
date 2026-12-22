@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { ok } from "../domain/result";
@@ -18,12 +19,8 @@ import {
 import { DeliverableContent, DownloadCard } from "./deliverable-renderers";
 import { useDeliverableContent } from "./use-deliverable-content";
 
-const ACTION =
-  "min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold text-[#1C1B22] " +
-  `enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
-const PRIMARY =
-  "min-h-11 rounded-xl bg-[#4338CA] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#3730A3] " +
-  `disabled:opacity-50 ${FOCUS_RING}`;
+const ACTION = BUTTON.secondary;
+const PRIMARY = BUTTON.primary;
 
 function Message({
   view,
@@ -39,8 +36,8 @@ function Message({
       role={view.tone === "error" ? "alert" : "status"}
       className={`flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border p-8 text-center ${
         view.tone === "error"
-          ? "border-red-200 bg-red-50 text-red-900"
-          : "border-[#E6E3DC] bg-[#FAF9F6] text-[#1C1B22]"
+          ? "border-danger/40 bg-danger/10 text-danger"
+          : "border-line bg-surface2 text-ink"
       }`}
     >
       <p className="text-base font-bold">{view.title}</p>
@@ -105,8 +102,8 @@ function PreviewPane({
   return (
     <section aria-label="Aperçu du livrable" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm text-[#4B4A55] max-sm:basis-full">
-          <span className="font-bold text-[#1C1B22]">{kindLabel(deliverable.kind)}</span> ·{" "}
+        <p className="min-w-0 flex-1 text-sm text-muted max-sm:basis-full">
+          <span className="font-bold text-ink">{kindLabel(deliverable.kind)}</span> ·{" "}
           {formatBytes(deliverable.bytes)} ·{" "}
           <span className="font-mono text-xs break-all">{deliverable.path}</span>
         </p>
@@ -136,7 +133,7 @@ function PreviewPane({
         <p
           role={notice.kind === "error" ? "alert" : "status"}
           className={`rounded-xl px-3 py-2 text-sm font-medium ${
-            notice.kind === "error" ? "bg-red-50 text-red-800" : "bg-[#DCFCE7] text-[#14532D]"
+            notice.kind === "error" ? "bg-danger/10 text-danger" : "bg-success/10 text-success"
           }`}
         >
           {notice.text}
@@ -145,7 +142,7 @@ function PreviewPane({
       {view.type === "loading" && (
         <div
           role="status"
-          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-[#4B4A55]"
+          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted"
         >
           <p>{view.label}</p>
           {(view.progress !== undefined || view.indeterminate === true) && (
@@ -248,12 +245,12 @@ export function DeliverablePreviewDialog({
                     onClick={() => onSelect(d.id)}
                     className={`flex min-h-11 w-full flex-col rounded-xl px-3 py-1.5 text-left text-sm ${FOCUS_RING} ${
                       d.id === selected.id
-                        ? "bg-[#EEF2FF] font-bold text-[#312E81]"
-                        : "bg-[#F5F3EF] text-[#1C1B22] hover:bg-zinc-200"
+                        ? "bg-accent/10 font-bold text-accent"
+                        : "bg-surface2 text-ink hover:bg-line"
                     }`}
                   >
                     <span className="max-w-56 truncate">{d.title}</span>
-                    <span className="text-xs font-medium text-[#4B4A55]">
+                    <span className="text-xs font-medium text-muted">
                       {kindLabel(d.kind)} · {formatBytes(d.bytes)}
                     </span>
                   </button>

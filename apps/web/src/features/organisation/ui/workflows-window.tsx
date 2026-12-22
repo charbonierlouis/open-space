@@ -1,8 +1,8 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
+import { BUTTON } from "@/shared/ui/button";
 import { useId, useMemo, useRef, useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { PlusIcon } from "@/shared/ui/icons";
 import type { Workflow } from "../domain/workflow";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { useOrganisation } from "./organisation-provider";
@@ -24,7 +24,7 @@ import {
 
 const EMPTY_SCHEMA = { name: "", steps: [], startStepId: "" } as const;
 
-const outlined = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 text-sm font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
+const outlined = BUTTON.secondary;
 
 type Dialog =
   | { kind: "editor"; editing: Workflow | null; initial: EditorForm | null }
@@ -113,43 +113,43 @@ export function WorkflowsWindow() {
   const renderCard = (card: WorkflowCard) => (
     <li
       key={card.id}
-      className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3"
+      className={`${CARD} flex flex-col gap-3 ${card.needsRepair ? "border-warning" : ""}`}
     >
       <div className="flex min-w-0 flex-col gap-2">
-        <h4 className="text-base font-extrabold break-words">
+        <h4 className="text-sm font-bold break-words">
           {card.name}
           {card.needsRepair && (
-            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-bold text-amber-900">
+            <span className="ml-2 rounded-full bg-warning/10 px-2 py-0.5 align-middle text-xs font-bold text-warning">
               À réparer
             </span>
           )}
         </h4>
-        <p className="text-sm text-[#5B5A66]">{card.summary}</p>
+        <p className="text-sm text-muted">{card.summary}</p>
         {card.origin && <WorkflowOriginLine origin={card.origin} />}
         {card.needsRepair && (
-          <p className="mt-1 text-sm font-medium text-amber-900">
+          <p className="mt-1 text-sm font-medium text-warning">
             Un agent a été renvoyé ou n&apos;est pas choisi : modifiez le workflow pour en choisir
             un autre. Il ne se lance pas tant que ce n&apos;est pas fait.
           </p>
         )}
         {card.description && (
-          <p className="mt-1 text-sm break-words text-[#34333D]">{card.description}</p>
+          <p className="mt-1 text-sm break-words text-ink">{card.description}</p>
         )}
       </div>
       <WorkflowSchema workflow={find(card.id) ?? EMPTY_SCHEMA} />
       {card.use.hint && (
-        <p id={`${uid}-use-hint-${card.id}`} className="text-sm text-amber-900">
+        <p id={`${uid}-use-hint-${card.id}`} className="text-sm text-warning">
           {card.use.hint}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="mt-auto flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={busy || !agentsReady || card.use.disabled}
           aria-label={`Utiliser « ${card.name} »`}
           aria-describedby={card.use.hint ? `${uid}-use-hint-${card.id}` : undefined}
           onClick={(event) => chooseWorkflow(card, event.currentTarget)}
-          className={`min-h-11 rounded-xl bg-[#4F46E5] px-3 text-sm font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+          className={BUTTON.primary}
         >
           Utiliser
         </button>
@@ -171,7 +171,7 @@ export function WorkflowsWindow() {
           disabled={busy || !agentsReady}
           aria-label={`Dupliquer « ${card.name} »`}
           onClick={(event) => duplicateAndEdit(card, event.currentTarget)}
-          className={outlined}
+          className={BUTTON.discrete}
         >
           Dupliquer
         </button>
@@ -181,7 +181,7 @@ export function WorkflowsWindow() {
             disabled={busy}
             aria-label={`Supprimer « ${card.name} »`}
             onClick={(event) => open({ kind: "delete", card }, event.currentTarget)}
-            className={`${outlined} text-[#991B1B]`}
+            className={`${BUTTON.discrete} text-danger`}
           >
             Supprimer
           </button>
@@ -192,40 +192,25 @@ export function WorkflowsWindow() {
 
   return (
     <section aria-label="Workflows" className="flex flex-col gap-5 text-left">
-      <div className="flex justify-end">
-        <button
-          ref={createButton}
-          type="button"
-          disabled={state.status !== "ready" || !agentsReady}
-          onClick={(event) =>
-            open({ kind: "editor", editing: null, initial: null }, event.currentTarget)
-          }
-          className={`flex min-h-11 items-center gap-2 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          <PlusIcon className="size-4" />
-          Créer un workflow
-        </button>
-      </div>
-
-      <p role="status" className={info ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+      <p role="status" className={info ? "text-sm font-medium text-success" : "sr-only"}>
         {info}
       </p>
 
       {failure && (
-        <p role="alert" className="text-sm font-medium text-red-800">
+        <p role="alert" className="text-sm font-medium text-danger">
           {failure}
         </p>
       )}
 
       {state.status === "loading" && (
-        <p role="status" className="text-sm text-[#5B5A66]">
+        <p role="status" className="text-sm text-muted">
           Chargement des workflows…
         </p>
       )}
 
       {state.status === "error" && (
         <div role="alert" className="text-sm">
-          <p className="font-medium text-amber-800">
+          <p className="font-medium text-warning">
             Les workflows n&apos;ont pas pu être chargés. {failureMessage(state.failure)}
           </p>
           <button type="button" onClick={retry} className={`mt-2 ${outlined}`}>
@@ -241,7 +226,7 @@ export function WorkflowsWindow() {
               Mes workflows
             </h3>
             {sections.mine.length === 0 ? (
-              <p className="text-sm text-[#5B5A66]">{emptyMineMessage}</p>
+              <p className="text-sm text-muted">{emptyMineMessage}</p>
             ) : (
               <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {sections.mine.map(renderCard)}
@@ -258,6 +243,20 @@ export function WorkflowsWindow() {
           </section>
         </>
       )}
+
+      <div className="flex justify-end">
+        <button
+          ref={createButton}
+          type="button"
+          disabled={state.status !== "ready" || !agentsReady}
+          onClick={(event) =>
+            open({ kind: "editor", editing: null, initial: null }, event.currentTarget)
+          }
+          className={`${BUTTON.primary} max-sm:w-full`}
+        >
+          Créer un workflow
+        </button>
+      </div>
 
       {dialog?.kind === "editor" && (
         <WorkflowEditorDialog

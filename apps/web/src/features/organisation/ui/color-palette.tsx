@@ -37,7 +37,7 @@ export function ColorPalette({
           <span
             aria-hidden="true"
             style={{ background: choice.color }}
-            className="size-8 rounded-full border border-black/45 peer-checked:ring-2 peer-checked:ring-[#1C1B22] peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[#4F46E5]"
+            className="size-8 rounded-lg border border-line-strong peer-checked:ring-2 peer-checked:ring-ink peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-focus"
           />
           <span className="sr-only">{choice.name}</span>
         </label>

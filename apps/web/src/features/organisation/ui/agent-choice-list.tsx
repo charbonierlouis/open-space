@@ -74,12 +74,12 @@ export function AgentChoiceList({
               event.preventDefault();
               refs.current[0]?.focus();
             }}
-            className={`min-h-11 w-full rounded-lg bg-white px-3 py-2 text-sm text-[#1C1B22] ring-1 ring-[#8B8798] ${FOCUS_RING}`}
+            className={`min-h-11 w-full rounded-xl bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong ${FOCUS_RING}`}
           />
         </div>
       )}
       {shown.length === 0 ? (
-        <p role="status" className="px-1 py-2 text-sm text-[#4B4A55]">
+        <p role="status" className="px-1 py-2 text-sm text-muted">
           Aucun agent ne correspond
         </p>
       ) : (
@@ -101,8 +101,8 @@ export function AgentChoiceList({
               onClick={() => onChoose(choice.agentId)}
               className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING} ${
                 index === initial
-                  ? "border-[#6366F1] bg-[#EEF2FF]"
-                  : "border-transparent hover:bg-[#F5F3EF]"
+                  ? "border-accent bg-accent/10"
+                  : "border-transparent hover:bg-surface2"
               }`}
             >
               <AgentDot
@@ -113,14 +113,12 @@ export function AgentChoiceList({
               <span className="min-w-0 flex-1">
                 <span className="line-clamp-2 block text-sm font-bold break-words">
                   {choice.name}
-                  {choice.current && <span className="font-medium text-[#5B5A66]"> (actuel)</span>}
+                  {choice.current && <span className="font-medium text-muted"> (actuel)</span>}
                 </span>
                 {choice.role !== "" && (
-                  <span className="block truncate text-xs text-[#4B4A55]">{choice.role}</span>
+                  <span className="block truncate text-xs text-muted">{choice.role}</span>
                 )}
-                <span
-                  className={`block text-xs ${choice.busy ? "text-[#92400E]" : "text-[#166534]"}`}
-                >
+                <span className={`block text-xs ${choice.busy ? "text-warning" : "text-success"}`}>
                   {choice.detail}
                 </span>
               </span>

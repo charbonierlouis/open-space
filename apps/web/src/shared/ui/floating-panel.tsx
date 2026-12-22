@@ -83,7 +83,7 @@ export function FloatingPanel({
           ? { left: position.left, top: position.top }
           : { left: 0, top: 0, opacity: 0, pointerEvents: "none" }
       }
-      className={`fixed z-50 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl bg-white shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-[#E6E3DC] max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-2 max-sm:w-auto! ${className}`}
+      className={`fixed z-50 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl bg-surface shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-2 max-sm:w-auto! ${className}`}
     >
       {children}
     </div>

@@ -48,11 +48,11 @@ createRoot(document.getElementById("root")).render(
     <h1 className="text-2xl font-bold">Workflows</h1>
     <h2 className="text-xl font-bold">Liste</h2>
     <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      <li className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3">
+      <li className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 max-sm:p-3">
         <h3 className="text-base font-extrabold break-words">Relecture croisée</h3>
         <WorkflowOriginLine origin={{ badge: "Créé par Ada", detail: "depuis « Préparer la sortie »" }} />
       </li>
-      <li className="flex flex-col gap-3 rounded-2xl border border-[#D4D4DE] bg-white p-4 max-sm:p-3">
+      <li className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 max-sm:p-3">
         <h3 className="text-base font-extrabold break-words">Autre flux</h3>
         <WorkflowOriginLine origin={{ badge: "Créé par un agent", detail: "depuis une tâche supprimée" }} />
       </li>
@@ -85,6 +85,8 @@ async function stylesheet(): Promise<string> {
       path.join(UI, "agent-dot.tsx"),
       path.join(SRC, "shared/ui/icons.tsx"),
       path.join(SRC, "shared/ui/focus-ring.ts"),
+
+      path.join(SRC, "shared/ui/button.ts"),
     ].map((file) => readFile(file, "utf8")),
   );
   const words = new Set((sources.join("\n") + HARNESS).split(/[\s"'`]+/).filter(Boolean));
@@ -117,7 +119,7 @@ describe.skipIf(!available)("workflows d'agent : axe-core — Chromium réel", (
     http = createServer((request, response) => {
       response.setHeader("content-type", "text/html; charset=utf-8");
       response.end(
-        `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Space</title><style>${css}</style></head><body class="bg-white text-[#1C1B22]"><div id="root"></div><script>${bundle.replaceAll("</script", "<\\/script")}</script></body></html>`,
+        `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Space</title><style>${css}</style></head><body class="theme-nuit"><div id="root"></div><script>${bundle.replaceAll("</script", "<\\/script")}</script></body></html>`,
       );
     });
     await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));

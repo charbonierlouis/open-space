@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, type MouseEventHandler, type Ref } from "react";
+import { MonitorIcon } from "@/shared/ui/icons";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { FLOATING_SURFACE, navTabClass } from "@/shared/ui/nav-tab";
 import { isRestarting, type BridgeState } from "../domain/connection-state";
 import { trackAnnouncement, type TrackedAnnouncement } from "./connection-announcement";
 import { connectionPill, type PillTone } from "./connection-pill-view";
@@ -8,16 +11,16 @@ import { useSharedBridgeConnection } from "./bridge-connection-provider";
 import { useClaudeConnection } from "./claude-connection-provider";
 
 const DOT: Record<PillTone, string> = {
-  connected: "bg-emerald-500",
-  pending: "bg-amber-500 motion-safe:animate-pulse",
-  offline: "bg-zinc-400",
-  warning: "bg-amber-500",
+  connected: "bg-success",
+  pending: "bg-warning motion-safe:animate-pulse",
+  offline: "bg-line-strong",
+  warning: "bg-warning",
 };
 const TEXT: Record<PillTone, string> = {
-  connected: "text-[#166534]",
-  pending: "text-[#92400E]",
-  offline: "text-[#5B5A66]",
-  warning: "text-[#92400E]",
+  connected: "text-success",
+  pending: "text-warning",
+  offline: "text-muted",
+  warning: "text-warning",
 };
 
 /** Explication au survol quand Claude n'est pas connecté sur l'ordinateur (#163). */
@@ -55,7 +58,7 @@ export function ConnectionAnnouncer() {
 }
 
 /**
- * Pastille de l'en-tête : état du bridge ; un clic ouvre la fenêtre de connexion. Tant qu'aucune
+ * « Ordinateur relié » (onglet de la barre ou bouton de l'en-tête) : état du bridge ; un clic ouvre la fenêtre de connexion. Tant qu'aucune
  * fenêtre n'est ouverte (`announce`), elle porte la région d'annonce des changements d'état ; une
  * fenêtre ouverte rend l'en-tête inerte et héberge alors sa propre région (`ConnectionAnnouncer`).
  */
@@ -63,10 +66,15 @@ export function ConnectionPill({
   onClick,
   buttonRef,
   announce = true,
+  variant = "header",
+  active = false,
 }: {
   onClick: MouseEventHandler<HTMLButtonElement>;
   buttonRef?: Ref<HTMLButtonElement>;
   announce?: boolean;
+  variant?: "bar" | "header";
+  /** La fenêtre de connexion est ouverte : l'onglet de la barre est marqué. */
+  active?: boolean;
 }) {
   const { state } = useSharedBridgeConnection();
   const { signIn, login } = useClaudeConnection();
@@ -81,11 +89,24 @@ export function ConnectionPill({
         title={pill.tone === "warning" ? CLAUDE_SIGNED_OUT_HINT : undefined}
         aria-haspopup="dialog"
         onClick={onClick}
-        className={`flex h-12 items-center gap-2 rounded-2xl bg-white px-4 text-sm font-semibold shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] max-sm:px-3 ${TEXT[pill.tone]}`}
+        aria-current={active ? "true" : undefined}
+        className={
+          variant === "bar"
+            ? `${navTabClass(active)} !w-[6.75rem] text-[11px]`
+            : `flex h-12 items-center gap-2 rounded-2xl px-3 text-sm font-semibold text-ink hover:bg-surface2 ${FLOATING_SURFACE} ${FOCUS_RING}`
+        }
       >
-        <span aria-hidden="true" className={`size-2.5 rounded-full ${DOT[pill.tone]}`} />
-        <span className="max-sm:hidden">{pill.label}</span>
-        <span className="sm:hidden">{pill.compactLabel}</span>
+        <span aria-hidden="true" className="relative">
+          <MonitorIcon className="size-[22px]" />
+          <span
+            className={`absolute -top-1 -right-1 size-2.5 rounded-full ring-2 ring-surface ${DOT[pill.tone]}`}
+          />
+        </span>
+        {variant === "bar" ? (
+          <span>{pill.label}</span>
+        ) : (
+          <span className={`${TEXT[pill.tone]} max-[359px]:sr-only`}>{pill.compactLabel}</span>
+        )}
       </button>
     </>
   );

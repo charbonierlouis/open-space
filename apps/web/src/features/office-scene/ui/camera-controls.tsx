@@ -22,7 +22,7 @@ function CameraButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex size-11 items-center justify-center rounded-[14px] bg-white text-[#1C1B22] shadow-[0_2px_12px_rgba(28,27,34,0.2)] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] enabled:hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+      className="flex size-11 items-center justify-center rounded-[14px] border border-line bg-surface text-ink shadow-[0_8px_24px_rgba(0,0,0,0.5)] focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {children}
     </button>

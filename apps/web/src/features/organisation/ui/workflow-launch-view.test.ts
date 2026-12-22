@@ -135,13 +135,13 @@ describe("tâches à confier à un workflow (depuis la boutique)", () => {
   it("Backlog et À faire seulement, la plus ancienne d'abord, avec la colonne", () => {
     expect(launchableTasks([backlog, todo, running, review, elsewhere])).toEqual([
       { id: "t", title: "À faire", column: "À faire" },
-      { id: "b", title: "Idée", column: "Backlog" },
+      { id: "b", title: "Idée", column: "Boîte à idées" },
     ]);
   });
 
   it("message quand il n'y en a aucune", () => {
     expect(launchableTasks([running])).toEqual([]);
-    expect(LAUNCH_EMPTY_TASKS).toContain("Backlog");
+    expect(LAUNCH_EMPTY_TASKS).toContain("boîte à idées");
   });
 });
 

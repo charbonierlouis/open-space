@@ -1,7 +1,7 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useEffect, useMemo, useRef } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
 import { composeConnectorSearch } from "./compose-connector-search";
@@ -76,7 +76,7 @@ export function CompanyToolsWindow({
 
   if (state.status === "loading") {
     return (
-      <p role="status" className="text-sm text-[#5B5A66]">
+      <p role="status" className="text-sm text-muted">
         Chargement des outils…
       </p>
     );
@@ -84,14 +84,10 @@ export function CompanyToolsWindow({
   if (state.status === "unavailable") {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-        <p className="font-medium text-amber-800">
+        <p className="font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
-        <button
-          type="button"
-          onClick={retry}
-          className={`min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={retry} className={BUTTON.secondary}>
           Réessayer
         </button>
       </div>

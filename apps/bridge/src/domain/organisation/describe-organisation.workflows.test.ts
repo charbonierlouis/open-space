@@ -146,7 +146,7 @@ describe("describeCreatedTask — tâche lancée dans un workflow (#213)", () =>
         { kind: "create_task", taskId: "t9", taskStatus: "backlog", officeId: "o2" },
         context,
       ),
-    ).toMatch(/Backlog/);
+    ).toMatch(/Boîte à idées/);
   });
 });
 

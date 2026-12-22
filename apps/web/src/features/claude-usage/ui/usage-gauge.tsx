@@ -5,29 +5,24 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { GaugeTone, GaugeView } from "./usage-view";
 
 const FILL: Readonly<Record<GaugeTone, string>> = {
-  neutral: "bg-[#8E8EA0]",
-  normal: "bg-[#4F46E5]",
-  warning: "bg-[#D97706]",
-  danger: "bg-[#DC2626]",
+  neutral: "bg-line-strong",
+  normal: "bg-accent",
+  warning: "bg-warning",
+  danger: "bg-danger",
 };
 
 /**
  * Jauge « Utilisation Claude » : un bouton qui ouvre « Ma journée ». Le nom accessible dit le
- * pourcentage ou le niveau (la couleur seule ne porte jamais l'information). `compact` : pastille
- * de l'en-tête des petits écrans (sans libellé).
+ * pourcentage ou le niveau (la couleur seule ne porte jamais l'information).
  */
 export function UsageGauge({
   view,
   onClick,
   buttonRef,
-  compact = false,
-  className = "",
 }: {
   view: GaugeView;
   onClick: MouseEventHandler<HTMLButtonElement>;
   buttonRef?: Ref<HTMLButtonElement>;
-  compact?: boolean;
-  className?: string;
 }) {
   return (
     <button
@@ -36,12 +31,14 @@ export function UsageGauge({
       aria-label={view.accessibleLabel}
       aria-haspopup="dialog"
       onClick={onClick}
-      className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full bg-white ${compact ? "px-3" : "px-4"} text-sm font-semibold text-[#1C1B22] shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING} ${className}`}
+      className={`flex min-h-11 items-center gap-2 rounded-2xl px-3 text-sm font-medium text-ink hover:bg-surface2 ${FOCUS_RING}`}
     >
-      {!compact && <span className="whitespace-nowrap">Utilisation Claude</span>}
+      <span aria-hidden="true" className="text-xs text-muted">
+        Claude
+      </span>
       <span
         aria-hidden="true"
-        className="h-1.5 w-14 overflow-hidden rounded-full bg-[#E4E1DA] max-sm:w-6"
+        className="h-1.5 w-14 overflow-hidden rounded-full bg-surface2 max-sm:w-8"
       >
         <span
           className={`block h-full rounded-full ${FILL[view.tone]}`}

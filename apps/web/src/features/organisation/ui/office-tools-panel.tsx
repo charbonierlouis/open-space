@@ -1,8 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useState } from "react";
 import type { Id } from "@open-space/shared/domain";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { describeToolsFailure } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
 import { ToolAccessField } from "./tool-access-field";
@@ -35,7 +35,7 @@ export function OfficeToolsPanel({
 
   if (state.status === "loading" || !office) {
     return (
-      <p role="status" className="text-sm text-[#5B5A66]">
+      <p role="status" className="text-sm text-muted">
         Chargement des outils…
       </p>
     );
@@ -43,14 +43,10 @@ export function OfficeToolsPanel({
   if (state.status === "unavailable") {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-        <p className="font-medium text-amber-800">
+        <p className="font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
-        <button
-          type="button"
-          onClick={retry}
-          className={`min-h-11 rounded-xl px-4 py-2 font-bold underline ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={retry} className={BUTTON.secondary}>
           Réessayer
         </button>
       </div>
@@ -88,7 +84,7 @@ export function OfficeToolsPanel({
         disabled={pending}
       />
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {error}
         </p>
       )}
@@ -97,16 +93,11 @@ export function OfficeToolsPanel({
           type="button"
           disabled={pending || !changed}
           onClick={() => void save()}
-          className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+          className={BUTTON.primary}
         >
           {pending ? "Enregistrement…" : "Enregistrer les outils"}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={pending}
-          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={onCancel} disabled={pending} className={BUTTON.secondary}>
           Annuler
         </button>
       </div>

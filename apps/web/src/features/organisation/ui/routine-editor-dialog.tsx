@@ -1,8 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Id } from "@open-space/shared/domain";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { RoutineListing } from "../application/routine-api";
 import type { Result } from "../domain/result";
@@ -29,7 +29,7 @@ import { RoutineScheduleFields } from "./routine-schedule-fields";
 import type { RoutineSaveError } from "./routine-save";
 import { useRoutinePreview } from "./use-routine-preview";
 
-const outlined = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-bold text-[#1C1B22] enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`;
+const outlined = BUTTON.secondary;
 
 /**
  * Fenêtre « Nouvelle routine » (aussi « Modifier ») : titre et consigne, destinataire (un agent, le CEO
@@ -219,7 +219,7 @@ export function RoutineEditorDialog({
               </option>
             ))}
           </select>
-          <p id={`${uid}-assignee-hint`} className="mt-1 text-xs text-[#4B4A55]">
+          <p id={`${uid}-assignee-hint`} className="mt-1 text-xs text-muted">
             {ASSIGNEE_HINT}
           </p>
           <FieldError id={errorId("assignee")} message={errors.assignee} />
@@ -235,7 +235,7 @@ export function RoutineEditorDialog({
             describedBy={`${uid}-missed-hint`}
             onChange={(missedPolicy) => set({ missedPolicy })}
           />
-          <p id={`${uid}-missed-hint`} className="text-xs text-[#4B4A55]">
+          <p id={`${uid}-missed-hint`} className="text-xs text-muted">
             {MISSED_POLICY_CHOICES.find((choice) => choice.value === values.missedPolicy)?.detail}
           </p>
         </div>
@@ -244,7 +244,7 @@ export function RoutineEditorDialog({
           <p className="mb-1 text-sm font-bold">{PREVIOUS_RUN_POLICY.legend}</p>
           <p className="flex flex-wrap items-center gap-2 text-sm">
             {PREVIOUS_RUN_POLICY.label}
-            <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-xs font-bold text-[#065F46]">
+            <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-bold text-success">
               {PREVIOUS_RUN_POLICY.badge}
             </span>
           </p>
@@ -298,19 +298,19 @@ export function RoutineEditorDialog({
         <RoutinePreviewPanel preview={preview} headingId={`${uid}-preview`} />
 
         {errors.form && (
-          <p role="alert" className="text-sm font-medium text-red-800">
+          <p role="alert" className="text-sm font-medium text-danger">
             {errors.form}
           </p>
         )}
         {summary && Object.keys(errors).length === 0 && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {summary}
           </p>
         )}
-        <p role="status" className={info ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+        <p role="status" className={info ? "text-sm font-medium text-success" : "sr-only"}>
           {info}
         </p>
 
@@ -320,7 +320,7 @@ export function RoutineEditorDialog({
               type="button"
               disabled={pending}
               onClick={() => onDelete(editing)}
-              className={`${outlined} mr-auto text-[#991B1B]`}
+              className={`${outlined} mr-auto text-danger`}
             >
               Supprimer la routine
             </button>
@@ -347,11 +347,7 @@ export function RoutineEditorDialog({
               Créer et lancer une fois
             </button>
           )}
-          <button
-            type="submit"
-            disabled={pending}
-            className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
-          >
+          <button type="submit" disabled={pending} className={BUTTON.primary}>
             {editing ? "Enregistrer" : "Créer la routine"}
           </button>
         </div>

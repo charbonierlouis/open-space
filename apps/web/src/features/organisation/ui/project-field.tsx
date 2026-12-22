@@ -1,7 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import {
   PROJECT_TEXT,
@@ -11,9 +12,7 @@ import {
 } from "./project-choice-view";
 import { useProjectList } from "./use-project-list";
 
-const control =
-  "min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
-  FOCUS_RING;
+const control = FIELD;
 
 /** Identifiants des deux contrôles : le champ de saisie garde celui que le formulaire met au point. */
 export const projectFieldIds = (uid: string) => ({
@@ -78,7 +77,7 @@ export function ProjectField({
             onClick={refresh}
             disabled={!view.canRefresh}
             aria-label="Actualiser la liste des projets"
-            className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={BUTTON.discrete}
           >
             {PROJECT_TEXT.refresh}
           </button>
@@ -129,19 +128,19 @@ export function ProjectField({
         role="status"
         className={
           view.message
-            ? `mt-1 text-sm ${view.message.tone === "warning" ? "text-amber-800" : "text-[#5B5A66]"}`
+            ? `mt-1 text-sm ${view.message.tone === "warning" ? "text-warning" : "text-muted"}`
             : "sr-only"
         }
       >
         {view.message?.text}
       </p>
-      <p id={`${ids.input}-help`} className="mt-1 text-xs text-[#5B5A66]">
+      <p id={`${ids.input}-help`} className="mt-1 text-xs text-muted">
         {PROJECT_TEXT.freeHelp}
       </p>
       <p
         id={`${ids.input}-err`}
         role="alert"
-        className={error ? "mt-1 text-sm text-red-700" : "sr-only"}
+        className={error ? "mt-1 text-sm text-danger" : "sr-only"}
       >
         {error}
       </p>

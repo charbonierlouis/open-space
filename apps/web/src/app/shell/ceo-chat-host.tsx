@@ -20,14 +20,12 @@ export function CeoChatHost({
   onClose,
   onOpenTask,
   returnFocus,
-  rightOffset,
 }: {
   minimized: boolean;
   onToggleMinimized: () => void;
   onClose: () => void;
   onOpenTask: (taskId: Id) => void;
   returnFocus: () => HTMLElement | null;
-  rightOffset?: number;
 }) {
   const { state, actions } = useCeoChat();
   const { offices, agentsByOffice } = useOrganisation();
@@ -54,7 +52,6 @@ export function CeoChatHost({
       onClose={onClose}
       onOpenTask={onOpenTask}
       returnFocus={returnFocus}
-      {...(rightOffset !== undefined && { rightOffset })}
     />
   );
 }

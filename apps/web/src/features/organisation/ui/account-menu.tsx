@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { FLOATING_SURFACE, navTabClass } from "@/shared/ui/nav-tab";
 import type { AccountMenuKey, AccountMenuView } from "./account-menu-view";
 
 /**
@@ -15,12 +17,15 @@ export function AccountMenu({
   imageUrl,
   onPick,
   triggerRef,
+  variant = "header",
 }: {
   view: AccountMenuView;
   imageUrl: string | null;
   onPick: (key: AccountMenuKey) => void;
   /** Bouton du menu : l'appelant y rend le focus après une fenêtre ouverte depuis le menu. */
   triggerRef: RefObject<HTMLButtonElement | null>;
+  /** `bar` : onglet de la barre du bas, le menu s'ouvre vers le haut. */
+  variant?: "bar" | "header";
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -34,11 +39,11 @@ export function AccountMenu({
     }
   };
 
-  const avatar = (
+  const avatar = (size: string) => (
     <span
       aria-hidden="true"
       style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}
-      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E0E7FF] bg-cover bg-center text-xs font-bold text-[#4338CA]"
+      className={`flex shrink-0 items-center justify-center rounded-full bg-surface2 bg-cover bg-center font-bold text-accent ${size}`}
     >
       {imageUrl ? null : view.header.initials}
     </span>
@@ -60,9 +65,14 @@ export function AccountMenu({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className={`flex size-12 items-center justify-center rounded-2xl bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING}`}
+        className={
+          variant === "bar"
+            ? navTabClass(open)
+            : `flex size-12 items-center justify-center rounded-2xl hover:bg-surface2 ${FLOATING_SURFACE} ${FOCUS_RING}`
+        }
       >
-        {avatar}
+        {avatar(variant === "bar" ? "size-[22px] text-[9px]" : "size-9 text-xs")}
+        {variant === "bar" && <span aria-hidden="true">Mon compte</span>}
       </button>
       {open && (
         <div
@@ -70,16 +80,16 @@ export function AccountMenu({
           role="region"
           tabIndex={-1}
           aria-label={view.triggerLabel}
-          className="absolute top-[calc(100%+0.5rem)] right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl bg-white p-2 text-left shadow-[0_16px_48px_rgba(28,27,34,0.35)] outline-none"
+          className={`absolute right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-[18px] p-3 text-left outline-none ${variant === "bar" ? "bottom-[calc(100%+0.75rem)]" : "top-[calc(100%+0.5rem)]"} ${FLOATING_SURFACE}`}
         >
           <div className="flex items-center gap-3 px-3 py-2">
-            {avatar}
+            {avatar("size-9 text-xs")}
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-[#1C1B22]">{view.header.name}</p>
-              <p className="truncate text-xs text-[#5B5A66]">{view.header.detail}</p>
+              <p className="truncate text-sm font-bold text-ink">{view.header.name}</p>
+              <p className="truncate text-xs text-muted">{view.header.detail}</p>
             </div>
           </div>
-          <p className="mx-1 rounded-xl bg-zinc-100 px-3 py-2 text-sm font-semibold text-[#1C1B22]">
+          <p className="rounded-xl bg-surface2 px-3 py-2 text-sm font-semibold text-ink">
             {view.companyLine}
           </p>
           {view.items.map((item) => (
@@ -90,14 +100,12 @@ export function AccountMenu({
                 setOpen(false);
                 onPick(item.key);
               }}
-              className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-zinc-100 ${
-                item.danger ? "text-[#991B1B]" : "text-[#1C1B22]"
-              } ${FOCUS_RING}`}
+              className={item.danger ? BUTTON.danger : BUTTON.secondary}
             >
               {item.label}
             </button>
           ))}
-          <p className="px-3 pt-1 pb-2 text-xs text-[#5B5A66]">{view.deviceNote}</p>
+          <p className="px-3 pt-1 pb-2 text-xs text-muted">{view.deviceNote}</p>
         </div>
       )}
     </div>

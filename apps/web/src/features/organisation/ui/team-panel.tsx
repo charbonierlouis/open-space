@@ -24,8 +24,8 @@ interface Dismissal {
 }
 
 /**
- * Contenu du tiroir « Mon équipe » : la liste, la fiche d'un agent et la confirmation du renvoi. Le
- * panneau est monté seulement quand le tiroir est ouvert (il repart donc de la liste).
+ * Contenu de la fenêtre « Mon équipe » : la liste, la fiche d'un agent et la confirmation du renvoi. Le
+ * panneau est monté seulement quand la fenêtre est ouverte (il repart donc de la liste).
  *
  * Focus rendu : à l'ouverture, le titre de la liste ; fiche refermée, la ligne de l'agent ; confirmation
  * ouverte, « Garder X » ; confirmation annulée, « Renvoyer X » ; après un renvoi ou si l'agent a

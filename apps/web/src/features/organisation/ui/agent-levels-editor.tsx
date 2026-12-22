@@ -31,8 +31,8 @@ import {
   withLevel,
 } from "./agent-levels-view";
 
-const field = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm ${FOCUS_RING}`;
-const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
+const field = `min-h-11 rounded-xl border border-line-strong bg-night px-3 py-2 text-sm ${FOCUS_RING}`;
+const primary = `min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
 
 /**
  * Réglage des droits d'un agent (#203, #209) : un sélecteur par capacité (agent restreint), un
@@ -108,7 +108,7 @@ export function AgentLevelsEditor({
   return (
     <div ref={root} className="flex flex-col gap-3">
       {restricted && (
-        <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
+        <ul className="flex flex-col gap-2 text-sm text-muted">
           {levelRows(draft).map((row) => (
             <li key={row.capability} className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor={`${uid}-${row.capability}`}>{row.label}</label>
@@ -147,7 +147,7 @@ export function AgentLevelsEditor({
       {skillList.length > 0 && (
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-bold">Skills</legend>
-          <ul className="flex flex-col gap-2 text-sm text-[#4B4A55]">
+          <ul className="flex flex-col gap-2 text-sm text-muted">
             {skillList.map((row) => (
               <li key={row.name} className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor={`${uid}-skill-${row.name}`}>{row.name}</label>
@@ -182,7 +182,7 @@ export function AgentLevelsEditor({
                       setRemoved(nextAnnouncement(removed, skillRemovedMessage(row.name)));
                       pendingFocus.current = focusAfterSkillRemoval(skillList, row.name);
                     }}
-                    className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm font-bold hover:bg-zinc-50 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-xl border border-line-strong bg-night px-3 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
                   >
                     Retirer
                   </button>
@@ -193,7 +193,7 @@ export function AgentLevelsEditor({
         </fieldset>
       )}
       {/* Région présente dès le rendu : un avertissement qui apparaît est annoncé. */}
-      <div aria-live="polite" className="flex flex-col gap-1 text-sm font-medium text-[#78350F]">
+      <div aria-live="polite" className="flex flex-col gap-1 text-sm font-medium text-warning">
         {warnings.map((warning) => (
           <p key={warning.capability} id={warningId(warning.capability)}>
             {warning.message}
@@ -206,7 +206,7 @@ export function AgentLevelsEditor({
         )}
       </div>
       {blocked && (
-        <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
+        <p id={`${uid}-blocked`} className="text-sm text-warning">
           {blocked}
         </p>
       )}
@@ -223,11 +223,11 @@ export function AgentLevelsEditor({
         </button>
       </div>
       {failure && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           <span>{failure}</span>
         </p>
       )}
-      <p role="status" className={done ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+      <p role="status" className={done ? "text-sm font-medium text-success" : "sr-only"}>
         {done}
       </p>
     </div>

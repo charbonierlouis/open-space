@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type MouseEvent,
   type PointerEvent,
@@ -16,10 +16,8 @@ import { canRequestClose, closeButtonLabel } from "./modal-close";
 export interface ModalWindowProps {
   title: string;
   subtitle: string;
-  /** Pastille d'icône de l'en-tête (décorative). */
-  icon: ReactNode;
-  /** Classes de couleur de la pastille (fond et icône). */
-  iconClassName: string;
+  /** Portrait de l'en-tête (décoratif) : l'agent qui demande une autorisation. */
+  icon?: ReactNode;
   /** `wide` : fenêtre large (grille de cartes, plan) ; par défaut une colonne de 40 rem. */
   wide?: boolean;
   /**
@@ -27,8 +25,11 @@ export interface ModalWindowProps {
    * remplit la place (il gère son propre défilement) ; une feuille quasi plein écran sous 640 px.
    */
   board?: boolean;
-  /** Demande de fermeture : Échap, bouton Fermer, clic sur le fond. */
-  onClose: () => void;
+  /**
+   * Demande de fermeture : Échap, bouton Fermer, clic sur le fond. `false` : l'appelant la retient
+   * (saisie non enregistrée), la fenêtre reste ouverte.
+   */
+  onClose: () => unknown;
   /**
    * Raison qui empêche de fermer (opération en cours) : Fermer est désactivé et porte ce libellé,
    * Échap et le clic sur le fond sont ignorés.
@@ -39,6 +40,8 @@ export interface ModalWindowProps {
    * celle de l'en-tête, est inerte tant que la fenêtre est ouverte.
    */
   liveRegion?: ReactNode;
+  /** Bandeau sous l'en-tête, visible quel que soit le défilement du contenu. */
+  banner?: ReactNode;
   children: ReactNode;
 }
 
@@ -56,10 +59,10 @@ export function ModalWindow({
   title,
   subtitle,
   icon,
-  iconClassName,
   onClose,
   closeBlockedReason,
   liveRegion,
+  banner,
   wide = false,
   board = false,
   children,
@@ -72,7 +75,8 @@ export function ModalWindow({
   // que provoquerait notre propre `dialog.close()` au démontage.
   const closing = useRef(false);
 
-  useEffect(() => {
+  // Avant les effets du contenu : le focus qu'il pose ensuite n'est pas écrasé par l'ouverture native.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     closing.current = false;
@@ -89,7 +93,7 @@ export function ModalWindow({
       return;
     }
     closing.current = true;
-    onClose();
+    if (onClose() === false) closing.current = false;
   };
 
   const onBackdropPointerDown = (event: PointerEvent<HTMLDialogElement>) => {
@@ -128,30 +132,35 @@ export function ModalWindow({
         if (dialog?.open) return;
         // Fermeture bloquée : la fenêtre se rouvre (l'état de React ne l'a pas fermée).
         if (closeBlockedReason !== undefined && !closing.current) dialog?.showModal();
-        else requestClose();
+        else {
+          requestClose();
+          // Demande retenue par l'appelant alors que le navigateur a déjà fermé : on rouvre.
+          if (!closing.current) dialog?.showModal();
+        }
       }}
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
       onKeyDown={trapTabKey}
-      className={`m-auto ${board ? "h-[min(46rem,88dvh)] w-[min(76rem,calc(100vw-2rem))] max-sm:h-[94dvh]" : `max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"}`} overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
+      className={`m-auto ${board ? "h-[min(46rem,88dvh)] w-[min(76rem,calc(100vw-2rem))] max-sm:h-[94dvh]" : `max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"}`} overflow-hidden rounded-[18px] border border-line bg-surface p-0 text-left text-ink shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-night/60 max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
     >
       <div className={`flex flex-col ${board ? "h-full" : "max-h-[85dvh]"}`}>
         <span
           aria-hidden="true"
-          className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-zinc-300 max-sm:block"
+          className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-line max-sm:block"
         />
-        <header className="flex shrink-0 items-start gap-4 px-6 pt-5 pb-4 max-sm:px-5">
-          <span
-            aria-hidden="true"
-            className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${iconClassName}`}
-          >
-            {icon}
-          </span>
+        <header className="flex shrink-0 items-start gap-4 p-6 pb-3.5 max-sm:px-5 max-sm:pt-4">
+          {icon && (
+            <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center">
+              {icon}
+            </span>
+          )}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-2xl font-bold">
+            <h2 id={titleId} className="text-[28px] leading-[34px] font-bold max-sm:text-xl">
               {title}
             </h2>
-            <p className={`text-sm text-[#5B5A66] ${board ? "max-[819px]:hidden" : ""}`}>
+            <p
+              className={`mt-0.5 text-[13px] leading-[18px] text-muted ${board ? "max-[819px]:hidden" : ""}`}
+            >
               {subtitle}
             </p>
           </div>
@@ -160,11 +169,12 @@ export function ModalWindow({
             aria-label={closeButtonLabel(closeBlockedReason)}
             disabled={closeBlockedReason !== undefined}
             onClick={requestClose}
-            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface2 text-ink focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:hover:bg-line disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloseIcon />
           </button>
         </header>
+        {banner}
         <div
           data-modal-scroll=""
           className={`min-h-0 flex-1 overscroll-contain px-6 pb-6 max-sm:px-5 ${board ? "flex flex-col overflow-hidden max-sm:pb-4" : "overflow-y-auto"}`}

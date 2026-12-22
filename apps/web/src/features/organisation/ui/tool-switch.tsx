@@ -34,11 +34,11 @@ export function ToolSwitch({
         aria-hidden="true"
         className={`flex h-7 w-12 items-center rounded-full border-2 px-0.5 transition-colors ${
           checked
-            ? "justify-end border-[#4F46E5] bg-[#4F46E5]"
-            : "justify-start border-[#8E8EA0] bg-white"
+            ? "justify-end border-accent bg-accent"
+            : "justify-start border-line-strong bg-surface"
         }`}
       >
-        <span className={`size-5 rounded-full ${checked ? "bg-white" : "bg-[#8E8EA0]"}`} />
+        <span className={`size-5 rounded-full ${checked ? "bg-surface" : "bg-line-strong"}`} />
       </span>
     </button>
   );
@@ -49,7 +49,7 @@ export function ToolBadge({ initial }: { initial: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E0E7FF] text-sm font-bold text-[#3730A3]"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-sm font-bold text-accent"
     >
       {initial}
     </span>

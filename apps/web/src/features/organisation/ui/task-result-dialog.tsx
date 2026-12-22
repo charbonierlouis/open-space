@@ -86,10 +86,10 @@ export function TaskResultDialog({
           </section>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-extrabold text-[#78350F]">
+          <span className="rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-bold text-warning">
             À valider
           </span>
-          <span className="flex items-center gap-2 text-sm text-[#4B4A55]">
+          <span className="flex items-center gap-2 text-sm text-muted">
             {agent && (
               <AgentDot
                 initial={agent.initial}
@@ -105,7 +105,7 @@ export function TaskResultDialog({
         {labels.note && (
           <p
             role="note"
-            className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-bold text-[#78350F]"
+            className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-bold text-warning"
           >
             {labels.note}
           </p>
@@ -120,12 +120,12 @@ export function TaskResultDialog({
           aria-labelledby={`${uid}-result`}
           tabIndex={0}
           data-autofocus=""
-          className={`max-h-64 overflow-y-auto rounded-2xl border border-[#E6E3DC] bg-[#FAF9F6] px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap ${FOCUS_RING}`}
+          className={`max-h-64 overflow-y-auto rounded-xl border border-line bg-surface2 px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap ${FOCUS_RING}`}
         >
           {view.text}
         </div>
         {view.truncatedNote && (
-          <p className="text-sm font-medium text-[#92400E]">{view.truncatedNote}</p>
+          <p className="text-sm font-medium text-warning">{view.truncatedNote}</p>
         )}
 
         <DeliverableChips taskId={taskId} />
@@ -144,18 +144,18 @@ export function TaskResultDialog({
             onChange={(event) => setFeedback(event.target.value)}
             aria-describedby={`${uid}-count`}
             placeholder="Ex. : ajoute aussi le numéro SIRET"
-            className={`min-h-20 w-full resize-y rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm ${FOCUS_RING}`}
+            className={`min-h-20 w-full resize-y rounded-xl border border-line-strong bg-night px-3 py-2 text-sm ${FOCUS_RING}`}
           />
           <p
             id={`${uid}-count`}
-            className={`mt-1 text-xs ${count.over ? "font-bold text-red-800" : "text-[#4B4A55]"}`}
+            className={`mt-1 text-xs ${count.over ? "font-bold text-danger" : "text-muted"}`}
           >
             {count.text}
           </p>
         </div>
 
         {approveHint && (
-          <p id={`${uid}-hint`} className="text-sm font-medium text-[#92400E]">
+          <p id={`${uid}-hint`} className="text-sm font-medium text-warning">
             {approveHint}
           </p>
         )}
@@ -163,18 +163,18 @@ export function TaskResultDialog({
         {error && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {error}
           </p>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-[#E6E3DC] pt-3">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
           <button
             type="button"
             disabled={pending}
             onClick={() => onRework(feedback)}
-            className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-5 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-5 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
           >
             {labels.reworkLabel}
           </button>
@@ -183,7 +183,7 @@ export function TaskResultDialog({
             disabled={pending || approveDisabled}
             aria-describedby={approveHint ? `${uid}-hint` : undefined}
             onClick={onApprove}
-            className={`min-h-11 rounded-xl bg-[#15803D] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#166534] disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-success px-5 text-sm font-bold text-on-accent enabled:hover:bg-success disabled:opacity-50 ${FOCUS_RING}`}
           >
             {labels.approveLabel}
           </button>
