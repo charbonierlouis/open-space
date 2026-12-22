@@ -122,7 +122,7 @@ export function describeCreatedTask(
   const status =
     result.taskStatus === "todo"
       ? "« À faire » (elle partira dès que l'agent sera libre)"
-      : "dans le Backlog";
+      : "dans la Boîte à idées";
   return `Tâche créée : identifiant ${result.taskId}, ${status}, bureau ${office}.`;
 }
 
