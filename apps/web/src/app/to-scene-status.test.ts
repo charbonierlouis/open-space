@@ -1,27 +1,50 @@
 import { describe, expect, it } from "vitest";
+import type { TaskFailure } from "@/features/organisation/domain/task";
 import { isBridgeOffline, toAgentFlags } from "./to-scene-status";
 
-const task = (agentId: string | null, status: "todo" | "in_progress" | "review" | "done") => ({
-  agentId,
-  status,
-});
+const task = (
+  agentId: string | null,
+  status: "todo" | "in_progress" | "review" | "done",
+  failure: TaskFailure | null = null,
+) => ({ agentId, status, failure, officeId: "o1" });
+
+const offices = [{ id: "o1", workingDirectory: "/projet" }];
+const flagsOf = (
+  tasks: Parameters<typeof toAgentFlags>[0],
+  usagePaused: boolean,
+): ReturnType<typeof toAgentFlags> => toAgentFlags(tasks, offices, usagePaused);
 
 describe("toAgentFlags : les états tirés des tâches", () => {
   it("tâche en cours, résultat à relire", () => {
-    expect(toAgentFlags([task("a", "in_progress"), task("b", "review")], false)).toEqual({
+    expect(flagsOf([task("a", "in_progress"), task("b", "review")], false)).toEqual({
       a: { working: true },
       b: { toReview: true },
     });
   });
 
   it("en pause : seulement avec la limite atteinte et une tâche en attente", () => {
-    expect(toAgentFlags([task("a", "todo")], true)).toEqual({ a: { paused: true } });
-    expect(toAgentFlags([task("a", "todo")], false)).toEqual({});
-    expect(toAgentFlags([task("a", "done")], true)).toEqual({});
+    expect(flagsOf([task("a", "todo")], true)).toEqual({ a: { paused: true } });
+    expect(flagsOf([task("a", "todo")], false)).toEqual({});
+    expect(flagsOf([task("a", "done")], true)).toEqual({});
+  });
+
+  it("en pause : la tâche interrompue par la limite repartira seule", () => {
+    const failure = { kind: "failed", reason: "usage_limit", message: "Limite" } as const;
+    expect(flagsOf([task("a", "todo", failure)], true)).toEqual({ a: { paused: true } });
+  });
+
+  it("pas en pause : la tâche attend un « Relancer » (échec bloquant)", () => {
+    const failure = { kind: "failed", reason: "session_lost", message: "Session perdue" } as const;
+    expect(flagsOf([task("a", "todo", failure)], true)).toEqual({});
+  });
+
+  it("pas en pause : le bureau n'a pas de projet, la tâche ne partira pas seule", () => {
+    const noProject = [{ id: "o1", workingDirectory: "" }];
+    expect(toAgentFlags([task("a", "todo")], noProject, true)).toEqual({});
   });
 
   it("ignore une tâche sans agent", () => {
-    expect(toAgentFlags([task(null, "in_progress")], true)).toEqual({});
+    expect(flagsOf([task(null, "in_progress")], true)).toEqual({});
   });
 });
 
