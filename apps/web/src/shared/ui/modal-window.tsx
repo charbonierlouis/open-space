@@ -40,6 +40,8 @@ export interface ModalWindowProps {
    * celle de l'en-tête, est inerte tant que la fenêtre est ouverte.
    */
   liveRegion?: ReactNode;
+  /** Bandeau sous l'en-tête, visible quel que soit le défilement du contenu. */
+  banner?: ReactNode;
   children: ReactNode;
 }
 
@@ -60,6 +62,7 @@ export function ModalWindow({
   onClose,
   closeBlockedReason,
   liveRegion,
+  banner,
   wide = false,
   board = false,
   children,
@@ -171,6 +174,7 @@ export function ModalWindow({
             <CloseIcon />
           </button>
         </header>
+        {banner}
         <div
           data-modal-scroll=""
           className={`min-h-0 flex-1 overscroll-contain px-6 pb-6 max-sm:px-5 ${board ? "flex flex-col overflow-hidden max-sm:pb-4" : "overflow-y-auto"}`}

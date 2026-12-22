@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { BUTTON } from "@/shared/ui/button";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { PermissionRequest } from "../domain/session-events";
@@ -51,9 +52,12 @@ type Trigger = "notification" | "pill";
  * haut, et fenêtre de détail. Fermer ou Échap ne répond pas : la demande reste en attente.
  * `blocked` : une fenêtre modale est ouverte, on n'empile rien par-dessus. Les agents et les bureaux
  * viennent de l'appelant (`requesterOf`, `renderAvatar`) : aucun import d'un autre contexte.
+ * `host` : la notification et la pastille sont rendues dans cet élément (celui d'une fenêtre ouverte,
+ * le reste de la page étant inerte) plutôt que sur la page.
  */
 export function PermissionsLayer({
   blocked,
+  host = null,
   permissions,
   answerPermission,
   requesterOf,
@@ -65,6 +69,7 @@ export function PermissionsLayer({
   trustConnector,
 }: {
   blocked: boolean;
+  host?: HTMLElement | null;
   permissions: readonly PermissionRequest[];
   answerPermission: (
     requestId: string,
@@ -128,6 +133,7 @@ export function PermissionsLayer({
   // À la fermeture de la fenêtre (Fermer, Échap, file vide, autre fenêtre), le focus revient au
   // déclencheur, sinon à la pastille, sinon au bouton « Tâches ».
   const wasShown = useRef(false);
+  // Dans une fenêtre, le repli est `host` : hors d'elle, rien ne peut recevoir le focus.
   useEffect(() => {
     if (wasShown.current && !shown) {
       const where = focusReturn(triggerRef.current, {
@@ -139,11 +145,11 @@ export function PermissionsLayer({
           ? notificationRef.current
           : where === "pill"
             ? pillRef.current
-            : fallbackFocusRef.current;
+            : (host ?? fallbackFocusRef.current);
       target?.focus();
     }
     wasShown.current = shown;
-  }, [shown, fallbackFocusRef]);
+  }, [shown, host, fallbackFocusRef]);
 
   const target = notificationTarget(pending, later);
   const show = (focus: Focus, from: Trigger | null = triggerRef.current) => {
@@ -245,12 +251,13 @@ export function PermissionsLayer({
       : null;
   const waiting = !blocked && !shown;
 
-  return (
+  const signals = (
     <>
       <p role="status" className="sr-only">
         {announcement}
       </p>
       <PermissionStatus
+        inline={host !== null}
         notification={
           waiting && target
             ? { request: target, requester: requesterOf(target.agentId), now }
@@ -265,7 +272,13 @@ export function PermissionsLayer({
         onDismiss={() => setSendFailed(false)}
       />
       {waiting && pending.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 top-[7.5rem] z-20 flex justify-center px-3 lg:top-[5.25rem]">
+        <div
+          className={
+            host
+              ? "flex justify-center px-6 pb-3"
+              : "pointer-events-none fixed inset-x-0 top-[7.5rem] z-20 flex justify-center px-3 lg:top-[5.25rem]"
+          }
+        >
           <button
             ref={pillRef}
             type="button"
@@ -278,6 +291,12 @@ export function PermissionsLayer({
           </button>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      {host ? createPortal(signals, host) : signals}
       {current && (
         <ModalWindow
           title={view ? view.headline : "Cette demande n'attend plus"}

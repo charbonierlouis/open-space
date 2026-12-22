@@ -17,6 +17,7 @@ export interface NotificationData {
  * plus ancienne ; les boutons sont à côté, hors de la région annoncée.
  */
 export function PermissionStatus({
+  inline,
   notification,
   sendFailed,
   seeRef,
@@ -24,6 +25,8 @@ export function PermissionStatus({
   onLater,
   onDismiss,
 }: {
+  /** Rendu dans le flux d'une fenêtre, et non en carte posée sur la page. */
+  inline: boolean;
   notification: NotificationData | null;
   sendFailed: boolean;
   seeRef: Ref<HTMLButtonElement>;
@@ -37,7 +40,9 @@ export function PermissionStatus({
     <div
       className={
         visible
-          ? "fixed top-[8.5rem] left-6 z-30 w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl bg-surface p-4 shadow-[0_16px_40px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up max-sm:left-3"
+          ? inline
+            ? "mx-6 mb-3 rounded-2xl border border-line-strong bg-surface2 p-4 max-sm:mx-5"
+            : "fixed top-[8.5rem] left-6 z-30 w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl bg-surface p-4 shadow-[0_16px_40px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up max-sm:left-3"
           : "sr-only"
       }
     >

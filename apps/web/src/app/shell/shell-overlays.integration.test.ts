@@ -48,7 +48,7 @@ function Team() {
         title="Mon équipe"
         subtitle="Vos agents, par bureau."
         wide
-        banner={<div ref={setHost} />}
+        banner={<div ref={setHost} tabIndex={-1} />}
         onClose={() => { window.__CLOSES__ += 1; return false; }}
       >
         <button type="button">Fiche</button>

@@ -137,3 +137,13 @@ export function announcementHost(panel: OpenPanel): "header" | "window" {
 /** Texte de la fenêtre Réglages (pas encore de réglages propres hors « Réglages avancés »). */
 export const SETTINGS_HELP =
   "Les réglages arrivent bientôt. En attendant, les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";
+
+/**
+ * Où s'affichent les demandes d'autorisation : sur la page, dans la fenêtre ouverte, ou nulle part
+ * jusqu'à sa fermeture. « Mon équipe » les accueille : on y suit les agents en direct, et une demande
+ * sans réponse expire.
+ */
+export function permissionsPlacement(panel: OpenPanel): "page" | "window" | "hidden" {
+  if (panel === null) return "page";
+  return panel === "team" ? "window" : "hidden";
+}

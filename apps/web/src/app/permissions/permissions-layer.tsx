@@ -21,9 +21,11 @@ const UNKNOWN = { initial: "?", color: "#97a3bd", background: "#e5e8ef" };
  */
 export function PermissionsLayer({
   blocked,
+  host,
   tasksRef,
 }: {
   blocked: boolean;
+  host: HTMLElement | null;
   tasksRef: RefObject<HTMLElement | null>;
 }) {
   const { permissions, answerPermission, skillLevelsSupported, connectorTrust } = useLiveWork();
@@ -67,6 +69,7 @@ export function PermissionsLayer({
   return (
     <AgentPermissionsLayer
       blocked={blocked}
+      host={host}
       permissions={permissions}
       answerPermission={answerPermission}
       requesterOf={requesterOf}

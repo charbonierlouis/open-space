@@ -71,6 +71,7 @@ import {
   type PanelAction,
   panelReducer,
   PANEL_VIEWS,
+  permissionsPlacement,
   SETTINGS_HELP,
   type OpenPanel,
   type PanelId,
@@ -243,6 +244,8 @@ export function AppShell() {
   // Modifications non enregistrées de la fiche ouverte dans « Mon équipe », et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
   const [closeAttempt, setCloseAttempt] = useState(0);
+  // Emplacement des demandes d'autorisation dans la fenêtre « Mon équipe ».
+  const [permissionHost, setPermissionHost] = useState<HTMLDivElement | null>(null);
 
   // Garde unique : toute action qui ferait quitter « Mon équipe » passe ici ; avec des modifications en
   // attente, la fenêtre reste ouverte et la fiche affiche l'avertissement (comme Échap).
@@ -454,6 +457,7 @@ export function AppShell() {
         </div>
       )}
       <BottomStack
+        chatOpen={chatOpen}
         notices={
           <>
             <SiteVersionBanner
@@ -516,7 +520,11 @@ export function AppShell() {
         linked={linked}
         claudeImport={claudeImport}
       />
-      <PermissionsLayer blocked={openPanel !== null} tasksRef={tasksRef} />
+      <PermissionsLayer
+        blocked={permissionsPlacement(openPanel) === "hidden"}
+        host={permissionsPlacement(openPanel) === "window" ? permissionHost : null}
+        tasksRef={tasksRef}
+      />
       {openPanel && view && (
         <ModalWindow
           key={openPanel}
@@ -530,6 +538,12 @@ export function AppShell() {
           closeBlockedReason={blockedReason}
           // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
           liveRegion={<ConnectionAnnouncer />}
+          // Les demandes d'autorisation s'affichent dans la fenêtre : la page, derrière, est inerte.
+          banner={
+            permissionsPlacement(openPanel) === "window" && (
+              <div ref={setPermissionHost} tabIndex={-1} className="shrink-0" />
+            )
+          }
           wide={view.wide}
           board={openPanel === "tasks"}
         >
