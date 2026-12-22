@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ArrowLeftIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
@@ -211,7 +212,7 @@ export function AgentSheet({
             background: avatarBackground(agent.appearance.color),
             boxShadow: `inset 0 0 0 3px ${agent.appearance.color}`,
           }}
-          className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-ink"
+          className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-night"
         >
           {agent.name.trim().charAt(0).toLocaleUpperCase("fr") || "?"}
         </span>
@@ -245,7 +246,7 @@ export function AgentSheet({
             focusOffice(post.officeId);
             onViewPost();
           }}
-          className={`min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${FOCUS_RING}`}
+          className={BUTTON.secondary}
         >
           Voir son poste
         </button>
@@ -433,7 +434,7 @@ export function AgentSheet({
               ref={saveButton}
               type="submit"
               disabled={pending || changes.count === 0}
-              className={`min-h-12 w-full rounded-2xl bg-accent px-5 py-3 text-base font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={`${BUTTON.primary} w-full`}
             >
               {pending ? "Enregistrement…" : saveLabel(changes.count)}
             </button>
@@ -459,7 +460,7 @@ export function AgentSheet({
             ref={(element) => registry.dismissButton(element)}
             disabled={pending}
             onClick={onAskDismiss}
-            className={`min-h-11 w-full rounded-2xl border border-danger px-4 py-2 text-sm font-bold text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={`${BUTTON.discrete} w-full text-danger`}
           >
             Renvoyer {agent.name}
           </button>

@@ -34,7 +34,7 @@ export function AgentDeliverables({
           <button
             type="button"
             onClick={retry}
-            className={`min-h-11 rounded-xl border border-danger/40 bg-surface px-4 font-extrabold ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-danger/40 bg-surface px-4 font-bold ${FOCUS_RING}`}
           >
             Réessayer
           </button>
@@ -55,7 +55,7 @@ export function AgentDeliverables({
                 type="button"
                 disabled={state.loadingMore}
                 onClick={loadMore}
-                className={`min-h-11 self-center rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 self-center rounded-xl border border-line-strong bg-surface2 px-5 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Voir plus
               </button>

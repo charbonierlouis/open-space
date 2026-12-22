@@ -29,7 +29,7 @@ export function ToolAccessPicker({
       ) : (
         <>
           <div
-            className={`flex items-center gap-2 rounded-2xl border-2 p-2 ${
+            className={`flex items-center gap-2 rounded-xl border-2 p-2 ${
               view.inherited ? "border-accent bg-accent/10" : "border-line-strong bg-surface"
             }`}
           >

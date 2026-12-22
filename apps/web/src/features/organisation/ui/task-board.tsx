@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { Id, TaskStatus } from "@open-space/shared/domain";
+import { BUTTON, chipClass } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import type { OrganisationStatus, TasksStatus } from "../application/organisation-session";
@@ -354,7 +355,7 @@ export function TaskBoard({
   const unassign = async (taskId: Id) => {
     const done = await run(actions.unassignTask(taskId));
     followCard(taskId, done.ok ? done.value.status : null);
-    if (done.ok) setInfo(`« ${done.value.title} » est retournée dans le Backlog.`);
+    if (done.ok) setInfo(`« ${done.value.title} » est retournée dans la boîte à idées.`);
     else setNotice(done.message);
   };
 
@@ -463,7 +464,7 @@ export function TaskBoard({
       editing
         ? `« ${done.value.title} » est enregistrée.`
         : submission.agentId === undefined
-          ? `« ${done.value.title} » est dans le Backlog.`
+          ? `« ${done.value.title} » est dans la boîte à idées.`
           : `« ${done.value.title} » est confiée à ${agentName(submission.agentId)}.`,
     );
   };
@@ -591,7 +592,7 @@ export function TaskBoard({
             data-focus-key="idea"
             disabled={!canCreate}
             onClick={() => startCreation("idea")}
-            className={`min-h-11 rounded-xl border border-dashed border-line bg-transparent px-3 text-[13px] font-bold text-muted enabled:hover:bg-surface/70 disabled:opacity-50 ${FOCUS_RING}`}
+            className={BUTTON.secondary}
           >
             + Noter une idée
           </button>
@@ -608,7 +609,7 @@ export function TaskBoard({
       data-focus-key="new"
       disabled={!canCreate}
       onClick={() => startCreation("new")}
-      className={`min-h-11 shrink-0 rounded-[14px] bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 max-[819px]:w-full ${FOCUS_RING}`}
+      className={`${BUTTON.primary} shrink-0 max-[819px]:w-full`}
     >
       + Nouvelle tâche
     </button>
@@ -620,7 +621,7 @@ export function TaskBoard({
       type="button"
       aria-label={routinesLabel.label}
       onClick={() => routines.open(null)}
-      className={`min-h-11 shrink-0 rounded-[14px] border border-line-strong bg-surface px-4 text-sm font-extrabold text-ink hover:bg-surface2 max-[819px]:flex-1 ${FOCUS_RING}`}
+      className={`${BUTTON.secondary} shrink-0 max-[819px]:flex-1`}
     >
       {routinesLabel.text}
     </button>
@@ -705,11 +706,7 @@ export function TaskBoard({
                     type="button"
                     aria-pressed={chip.pressed}
                     onClick={() => setFilter(chip.officeId)}
-                    className={`min-h-11 shrink-0 rounded-full px-3.5 text-[13px] ${FOCUS_RING} ${
-                      chip.pressed
-                        ? "bg-accent font-bold text-on-accent"
-                        : "border border-line-strong bg-surface font-semibold text-ink hover:bg-surface2"
-                    }`}
+                    className={chipClass(chip.pressed)}
                   >
                     {chip.label}
                   </button>
@@ -737,7 +734,7 @@ export function TaskBoard({
               <button
                 type="button"
                 onClick={() => setNotice(null)}
-                className={`-my-1 min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold underline ${FOCUS_RING}`}
+                className={`-my-1 min-h-11 shrink-0 rounded-xl px-2 text-xs font-bold underline ${FOCUS_RING}`}
               >
                 Fermer ce message
               </button>
@@ -769,14 +766,10 @@ export function TaskBoard({
                       aria-controls={`${uid}-panel`}
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setTab(column.status)}
-                      className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
-                        selected ? "bg-accent text-on-accent" : "bg-surface2 text-ink"
-                      }`}
+                      className={chipClass(selected)}
                     >
                       {column.title}{" "}
-                      <span className={selected ? "text-ink/80" : "text-muted"}>
-                        {column.count}
-                      </span>
+                      <span className={selected ? "text-night" : "text-muted"}>{column.count}</span>
                     </button>
                   );
                 })}

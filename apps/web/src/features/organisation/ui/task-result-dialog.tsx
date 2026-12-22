@@ -86,7 +86,7 @@ export function TaskResultDialog({
           </section>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-extrabold text-warning">
+          <span className="rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-bold text-warning">
             À valider
           </span>
           <span className="flex items-center gap-2 text-sm text-muted">
@@ -120,7 +120,7 @@ export function TaskResultDialog({
           aria-labelledby={`${uid}-result`}
           tabIndex={0}
           data-autofocus=""
-          className={`max-h-64 overflow-y-auto rounded-2xl border border-line bg-surface2 px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap ${FOCUS_RING}`}
+          className={`max-h-64 overflow-y-auto rounded-xl border border-line bg-surface2 px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap ${FOCUS_RING}`}
         >
           {view.text}
         </div>
@@ -174,7 +174,7 @@ export function TaskResultDialog({
             type="button"
             disabled={pending}
             onClick={() => onRework(feedback)}
-            className={`min-h-11 rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-5 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
           >
             {labels.reworkLabel}
           </button>
@@ -183,7 +183,7 @@ export function TaskResultDialog({
             disabled={pending || approveDisabled}
             aria-describedby={approveHint ? `${uid}-hint` : undefined}
             onClick={onApprove}
-            className={`min-h-11 rounded-xl bg-success px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-success disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-success px-5 text-sm font-bold text-on-accent enabled:hover:bg-success disabled:opacity-50 ${FOCUS_RING}`}
           >
             {labels.approveLabel}
           </button>

@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { BUTTON } from "@/shared/ui/button";
 import { CustomAgentDialog } from "./custom-agent-dialog";
 import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
@@ -59,11 +60,7 @@ function AgentsTab({
       <div className="flex flex-col items-start gap-2 text-sm text-warning">
         <p role="status">{availability.message}</p>
         {status === "unavailable" && (
-          <button
-            type="button"
-            onClick={reload}
-            className="min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          >
+          <button type="button" onClick={reload} className={BUTTON.secondary}>
             Réessayer
           </button>
         )}

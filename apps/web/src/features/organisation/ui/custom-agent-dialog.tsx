@@ -135,7 +135,7 @@ export function CustomAgentDialog({
                     key={template.id}
                     type="button"
                     onClick={() => setForm(applyTemplate(form, template.id))}
-                    className={`min-h-11 rounded-full border border-line-strong bg-surface px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-full border border-line-strong bg-surface2 px-4 text-sm font-bold hover:bg-line ${FOCUS_RING}`}
                   >
                     {template.label}
                   </button>
@@ -206,11 +206,11 @@ export function CustomAgentDialog({
 
           <aside
             aria-label="Aperçu de sa carte dans la boutique"
-            className="flex h-fit flex-col gap-3 rounded-[22px] bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] md:sticky md:top-0"
+            className="flex h-fit flex-col gap-3 rounded-xl bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] md:sticky md:top-0"
           >
             <span
               aria-hidden="true"
-              className="flex size-[52px] items-center justify-center rounded-full text-xl font-bold text-ink"
+              className="flex size-[52px] items-center justify-center rounded-full text-xl font-bold text-night"
               style={{ background: preview.avatarBackground }}
             >
               {preview.initial}
@@ -240,14 +240,14 @@ export function CustomAgentDialog({
             type="button"
             disabled={pending}
             onClick={onClose}
-            className={`min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
           >
             Annuler
           </button>
           <button
             type="submit"
             disabled={pending}
-            className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
           >
             {pending ? "Création…" : "Créer l'agent"}
           </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { PermissionRequest } from "../domain/session-events";
 import {
@@ -292,7 +293,7 @@ export function PermissionsLayer({
                   aria-label="Demande précédente"
                   disabled={current.index === 0}
                   onClick={() => show(stepFocus(pending, current.index, -1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ‹
                 </button>
@@ -304,7 +305,7 @@ export function PermissionsLayer({
                   aria-label="Demande suivante"
                   disabled={current.index === pending.length - 1}
                   onClick={() => show(stepFocus(pending, current.index, 1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ›
                 </button>
@@ -329,7 +330,7 @@ export function PermissionsLayer({
                     if (next) show(next);
                     else setOpen(null);
                   }}
-                  className={`h-11 rounded-2xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
+                  className={BUTTON.primary}
                 >
                   Demande suivante
                 </button>
@@ -357,12 +358,12 @@ export function PermissionsLayer({
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
               <p className="text-sm text-muted">{view?.countdown ?? ""}</p>
-              <div className="flex gap-3 max-sm:w-full">
+              <div className="ml-auto flex flex-wrap justify-end gap-2 max-sm:w-full">
                 <button
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(false)}
-                  className={`h-12 rounded-2xl border border-line-strong px-6 font-bold text-danger enabled:hover:bg-surface2 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`${BUTTON.danger} max-sm:flex-1`}
                 >
                   Refuser
                 </button>
@@ -372,7 +373,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="connector-trust-hint"
                     onClick={() => void trustThisConnector()}
-                    className={`min-h-12 rounded-2xl border border-accent px-6 font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`${BUTTON.secondary} max-sm:flex-1`}
                   >
                     {awaitingConsent ? "Accord en attente…" : connectorOffer.buttonLabel}
                   </button>
@@ -383,7 +384,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="always-allow-hint"
                     onClick={() => void grant()}
-                    className={`h-12 rounded-2xl border border-accent px-6 font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`${BUTTON.secondary} max-sm:flex-1`}
                   >
                     {granting && !awaitingConsent ? "Enregistrement…" : offer.buttonLabel}
                   </button>
@@ -392,7 +393,7 @@ export function PermissionsLayer({
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(true)}
-                  className={`h-12 rounded-2xl bg-accent px-6 font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`${BUTTON.primary} max-sm:flex-1`}
                 >
                   Autoriser
                 </button>

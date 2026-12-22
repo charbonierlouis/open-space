@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { AGENT_COLORS } from "../domain/agent-palette";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import {
   CHOOSE_PROJECT_LABEL,
@@ -144,5 +146,26 @@ describe("bureau sans projet : « Choisir un projet » (#138)", () => {
     expect(view.explanation).toBe(
       "Reliez votre ordinateur pour choisir un dossier : le projet se choisit depuis ses dossiers.",
     );
+  });
+});
+
+describe("avatarBackground sous le thème sombre", () => {
+  // L'initiale est écrite en `text-night` sur la pastille : contraste AA pour chaque couleur d'agent.
+  const night = /--color-night:\s*(#[0-9a-f]{6})/i.exec(
+    readFileSync(new URL("../../../app/globals.css", import.meta.url), "utf8"),
+  )?.[1];
+  const luminance = (hex: string) => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((start) => {
+      const channel = parseInt(hex.slice(start, start + 2), 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  it.each(AGENT_COLORS)("l'initiale reste lisible sur la pastille %s", (color) => {
+    expect(night).toBeDefined();
+    const ratio =
+      (luminance(avatarBackground(color)) + 0.05) / (luminance(night ?? "#000000") + 0.05);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -6,6 +6,7 @@ import type { ProposalCorrections } from "../application/conversation-api";
 import { MAX_CHAT_TITLE_LENGTH } from "../domain/ceo-chat";
 import type { ConversationMessage } from "../domain/conversation";
 import { CheckIcon } from "@/shared/ui/icons";
+import { BUTTON as ACTION } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { agentLabel } from "./task-assign-view";
 import {
@@ -23,10 +24,9 @@ export interface ChatTeamMember {
   readonly officeName: string;
 }
 
-const BUTTON = `rounded-xl px-3 py-2 text-sm font-bold ${FOCUS_RING} disabled:cursor-not-allowed disabled:opacity-60`;
-const PRIMARY = `${BUTTON} min-h-11 bg-accent text-on-accent hover:bg-accent-hover`;
-const SECONDARY = `${BUTTON} min-h-11 bg-surface text-ink ring-1 ring-line hover:bg-surface2`;
-const FIELD = `w-full rounded-lg bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong ${FOCUS_RING}`;
+const PRIMARY = ACTION.primary;
+const SECONDARY = ACTION.secondary;
+const FIELD = `min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink ${FOCUS_RING}`;
 
 /**
  * Formulaire « Modifier » : le titre, la description et l'agent proposés, corrigeables avant de créer
@@ -174,7 +174,7 @@ export function CeoChatProposalCard({
   return (
     <article
       aria-label={`${kindLabel} : ${card.title}`}
-      className="mt-2 rounded-2xl bg-surface p-3 text-ink shadow-sm ring-1 ring-line"
+      className="mt-2 rounded-xl border border-accent bg-surface2 p-3 text-ink"
     >
       <p className="text-xs font-bold tracking-wide text-accent uppercase">{kindLabel}</p>
       <h3 className="mt-1 text-sm font-bold break-words">{card.title}</h3>

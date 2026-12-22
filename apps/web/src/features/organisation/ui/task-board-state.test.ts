@@ -145,9 +145,9 @@ describe("reviewOutcomeMessage : ce que l'on annonce après la relecture", () =>
     );
   });
 
-  it("redemander alors que l'agent est parti : la tâche est retournée dans le Backlog", () => {
+  it("redemander alors que l'agent est parti : la tâche est retournée dans la boîte à idées", () => {
     expect(reviewOutcomeMessage("rework", done("backlog"), "l'agent")).toBe(
-      "« Tarifs » est retournée dans le Backlog (son agent a changé de bureau).",
+      "« Tarifs » est retournée dans la boîte à idées (son agent a changé de bureau).",
     );
   });
 });

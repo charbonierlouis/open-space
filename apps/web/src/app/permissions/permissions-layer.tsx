@@ -13,7 +13,7 @@ import { useLiveWork } from "../live-work-provider";
 import { alwaysAllowAdapter, grantAgentOf } from "./always-allow-composition";
 import { connectorTrustOffer, trustAdapter } from "./connector-trust-composition";
 
-const UNKNOWN = { initial: "?", color: "#97a3bd", background: "#1b2333" };
+const UNKNOWN = { initial: "?", color: "#97a3bd", background: "#e5e8ef" };
 
 /**
  * Composition : croise la demande (agent-sessions) avec l'agent et son bureau (organisation).

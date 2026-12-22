@@ -174,7 +174,7 @@ export const COLUMNS: readonly {
   readonly title: string;
   readonly subtitle: string;
 }[] = [
-  { status: "backlog", title: "Backlog", subtitle: "Idées à préparer" },
+  { status: "backlog", title: "Boîte à idées", subtitle: "Idées à préparer" },
   { status: "todo", title: "À faire", subtitle: "Confiées, en attente" },
   { status: "in_progress", title: "En cours", subtitle: "Ils y travaillent" },
   { status: "review", title: "À valider", subtitle: "Résultat prêt" },
@@ -519,7 +519,7 @@ export type DropDecision =
   | { readonly kind: "refused"; readonly message: string };
 
 export const DROP_REFUSED_MESSAGE =
-  "Une carte ne se déplace que du Backlog vers « À faire » (pour la confier) ou en sens inverse. Le reste suit le travail des agents.";
+  "Une carte ne se déplace que de la boîte à idées vers « À faire » (pour la confier) ou en sens inverse. Le reste suit le travail des agents.";
 
 export function dropDecision(from: TaskStatus, to: TaskStatus): DropDecision {
   if (from === to) return { kind: "ignore" };

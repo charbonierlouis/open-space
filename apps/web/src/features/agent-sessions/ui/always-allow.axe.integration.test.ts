@@ -101,6 +101,8 @@ async function stylesheet(): Promise<string> {
     "shared/ui/modal-window.tsx",
     "shared/ui/icons.tsx",
     "shared/ui/focus-ring.ts",
+
+    "shared/ui/button.ts",
   ];
   const sources = await Promise.all(files.map((file) => readFile(path.join(SRC, file), "utf8")));
   const words = new Set((sources.join("\n") + HARNESS).split(/[\s"'`]+/).filter(Boolean));

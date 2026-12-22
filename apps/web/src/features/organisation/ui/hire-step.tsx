@@ -185,7 +185,7 @@ export function HireStep({
             type="button"
             id={`${uid}-back`}
             onClick={onBack}
-            className={`min-h-11 rounded-2xl px-3 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl px-3 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
           >
             <span aria-hidden="true">← </span>Boutique
           </button>
@@ -194,7 +194,7 @@ export function HireStep({
         <div className="flex items-center gap-4">
           <span
             aria-hidden="true"
-            className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-ink"
+            className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-night"
             style={{ background: card.avatarBackground }}
           >
             {card.initial}
@@ -234,14 +234,14 @@ export function HireStep({
                     className="peer sr-only"
                   />
                   <span
-                    className={`flex h-full min-h-14 flex-col gap-2 rounded-2xl border-2 border-transparent p-4 shadow-[0_0_0_1px_var(--color-line)] peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus ${
+                    className={`flex h-full min-h-14 flex-col gap-2 rounded-xl border-2 border-transparent p-4 shadow-[0_0_0_1px_var(--color-line)] peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus ${
                       choice.full ? "bg-surface2 text-muted" : "bg-surface"
                     }`}
                   >
                     <span className="flex items-start justify-between gap-2">
                       <span className="min-w-0 text-base font-bold break-words">{choice.name}</span>
                       {choice.full && (
-                        <span className="shrink-0 rounded-full bg-line px-2.5 py-0.5 text-xs font-bold text-ink">
+                        <span className="shrink-0 rounded-full bg-line px-2.5 py-0.5 text-xs font-bold text-night">
                           Complet
                         </span>
                       )}
@@ -276,7 +276,7 @@ export function HireStep({
               <button
                 type="button"
                 onClick={onBuild}
-                className={`flex h-full min-h-14 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line p-4 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
+                className={`flex h-full min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line p-4 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
               >
                 <PlusIcon className="size-4" />
                 Ouvrir un nouveau bureau
@@ -319,7 +319,7 @@ export function HireStep({
 
         <div
           id={`${uid}-reminder`}
-          className="flex items-start gap-3 rounded-2xl bg-warning/10 p-4 text-sm text-warning"
+          className="flex items-start gap-3 rounded-xl bg-warning/10 p-4 text-sm text-warning"
         >
           <HandIcon className="mt-0.5 size-5 shrink-0 text-warning" />
           <div className="flex flex-col gap-1">
@@ -342,7 +342,7 @@ export function HireStep({
             type="submit"
             disabled={selected === null}
             aria-describedby={`${uid}-reminder`}
-            className={`min-h-11 rounded-2xl bg-accent px-5 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent px-5 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
           >
             {hired ? (
               "Continuer"
@@ -362,7 +362,7 @@ export function HireStep({
               type="button"
               onClick={() => void retryAccess()}
               disabled={retrying}
-              className={`min-h-11 rounded-2xl bg-accent/10 px-5 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-5 py-2 text-sm font-bold text-ink hover:bg-line disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
             >
               {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
             </button>

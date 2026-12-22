@@ -74,7 +74,7 @@ export function AgentChoiceList({
               event.preventDefault();
               refs.current[0]?.focus();
             }}
-            className={`min-h-11 w-full rounded-lg bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong ${FOCUS_RING}`}
+            className={`min-h-11 w-full rounded-xl bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong ${FOCUS_RING}`}
           />
         </div>
       )}

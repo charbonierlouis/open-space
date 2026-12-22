@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ProposalCorrections } from "../application/conversation-api";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ClaudeLoginCta, useResendGate } from "./claude-login-invitation";
 import { CeoChatProposalCard, type ChatTeamMember } from "./ceo-chat-proposal-card";
@@ -19,7 +20,7 @@ import {
   type ProposalDirectory,
 } from "./ceo-chat-view";
 
-const SECONDARY = `min-h-11 rounded-xl bg-surface px-3 py-2 text-sm font-bold text-ink ring-1 ring-line hover:bg-surface2 ${FOCUS_RING}`;
+const SECONDARY = BUTTON.secondary;
 const SUGGESTIONS = ["Où en est l'équipe ?", "Qui est libre ?", "Qu'y a-t-il à valider ?"];
 /** Distance au bas (px) en dessous de laquelle le fil suit les nouveaux messages. */
 const STICKY_PX = 80;
@@ -51,7 +52,7 @@ export function ClaudeLoginFailure({
   return (
     <div
       role="alert"
-      className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-warning/10 px-4 py-3.5"
+      className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-xl border border-warning bg-surface2 px-4 py-3.5"
     >
       <p className="text-sm font-bold text-warning">{title}</p>
       <p className="text-sm leading-relaxed text-warning">{detail}</p>
@@ -74,7 +75,7 @@ export function ClaudeLoginFailure({
 }
 
 /** Texte du modèle ou de l'utilisateur : toujours du texte brut, avec ses retours à la ligne. */
-const BUBBLE = "max-w-[85%] rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap";
+const BUBBLE = "max-w-[85%] rounded-xl px-3 py-2.5 text-sm break-words whitespace-pre-wrap";
 
 /**
  * Corps de la fenêtre : l'état (chargement, erreur, vide) ou le fil `role="log"` (annoncé poliment :

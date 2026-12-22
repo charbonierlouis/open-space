@@ -51,7 +51,7 @@ export function AgentModelSection({ agent }: { agent: Agent }) {
               setError(null);
               setDone(null);
             }}
-            className={`min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold text-ink hover:bg-line ${FOCUS_RING}`}
           >
             Modifier le modèle
           </button>
@@ -144,7 +144,7 @@ function ModelEditor({
           type="button"
           disabled={pending}
           onClick={onCancel}
-          className={`min-h-11 rounded-xl border border-line-strong bg-surface px-4 py-2 text-sm font-bold hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
         >
           Annuler
         </button>

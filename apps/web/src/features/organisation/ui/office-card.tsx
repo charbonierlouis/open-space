@@ -298,7 +298,7 @@ export function OfficeCard({
                 <li
                   key={avatar.id}
                   title={avatar.name}
-                  className="flex size-8 items-center justify-center rounded-full border-2 border-surface text-xs font-bold text-ink"
+                  className="flex size-8 items-center justify-center rounded-full border-2 border-surface text-xs font-bold text-night"
                   style={{ background: avatar.background }}
                 >
                   <span aria-hidden="true">{avatar.initial}</span>

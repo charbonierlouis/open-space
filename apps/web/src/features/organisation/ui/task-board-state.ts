@@ -112,6 +112,6 @@ export function reviewOutcomeMessage(
 ): string {
   if (action === "approve") return `« ${task.title} » est validée.`;
   return task.status === "backlog"
-    ? `« ${task.title} » est retournée dans le Backlog (son agent a changé de bureau).`
+    ? `« ${task.title} » est retournée dans la boîte à idées (son agent a changé de bureau).`
     : `« ${task.title} » est redemandée à ${agentName}.`;
 }

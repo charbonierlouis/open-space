@@ -5,6 +5,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ProposalCorrections } from "../application/conversation-api";
 import { CloseIcon, FitIcon, MinusIcon } from "@/shared/ui/icons";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { CeoChatComposer } from "./ceo-chat-composer";
 import type { ChatTeamMember } from "./ceo-chat-proposal-card";
@@ -111,7 +112,7 @@ export function CeoChatWindow({
       role="dialog"
       aria-label="Discussion avec le CEO"
       onKeyDown={onKeyDown}
-      className={`fixed right-6 bottom-[10rem] z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none lg:bottom-[6.75rem] ${
+      className={`fixed right-6 bottom-[10rem] z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[18px] bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none lg:bottom-[6.75rem] ${
         minimized ? "" : "h-[min(36rem,calc(100dvh-18rem))] lg:h-[min(36rem,calc(100dvh-12.5rem))]"
       }`}
     >
@@ -169,7 +170,7 @@ export function CeoChatWindow({
               type="button"
               onClick={actions.startNew}
               disabled={idle}
-              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-ink underline hover:bg-surface2 disabled:no-underline disabled:opacity-60 ${FOCUS_RING}`}
+              className={BUTTON.discrete}
             >
               Nouvelle conversation
             </button>

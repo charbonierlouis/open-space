@@ -14,7 +14,7 @@ export function AgentDot({
     <span
       aria-hidden="true"
       style={{ background, boxShadow: `inset 0 0 0 2px ${color}` }}
-      className={`flex shrink-0 items-center justify-center rounded-full font-bold text-ink ${size === "sm" ? "size-6 text-xs" : "size-8 text-sm"}`}
+      className={`flex shrink-0 items-center justify-center rounded-full font-bold text-night ${size === "sm" ? "size-6 text-xs" : "size-8 text-sm"}`}
     >
       {initial}
     </span>

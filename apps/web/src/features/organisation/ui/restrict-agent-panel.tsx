@@ -18,7 +18,7 @@ import {
 
 type Step = "closed" | "choosing" | "confirming";
 
-const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`;
+const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold hover:bg-line ${FOCUS_RING}`;
 const primary = `min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
 
 /**
@@ -85,7 +85,7 @@ export function RestrictAgentPanel({
             setSelected(DEFAULT_RESTRICTION);
             go("choosing");
           }}
-          className={`min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold text-ink hover:bg-line ${FOCUS_RING}`}
         >
           {restrictActionLabel(agent.name)}
         </button>

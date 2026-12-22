@@ -65,7 +65,7 @@ export function TaskOriginNote({
         <button
           type="button"
           onClick={() => onOpenSource(source.id)}
-          className={`min-h-11 rounded-lg px-1 text-left text-sm font-bold text-accent underline enabled:hover:bg-accent/10 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl px-1 text-left text-sm font-bold text-accent underline enabled:hover:bg-accent/10 ${FOCUS_RING}`}
         >
           Voir la tâche source
         </button>

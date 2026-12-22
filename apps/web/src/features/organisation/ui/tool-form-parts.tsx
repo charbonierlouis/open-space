@@ -19,7 +19,7 @@ export const input =
   FOCUS_RING;
 export const label = "mb-1.5 block text-sm font-bold";
 export const errorText = "mt-1 text-sm text-danger";
-export const secondary = `min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+export const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 py-2 text-sm font-bold text-ink hover:bg-line disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 export const primary = `min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 export const quiet = `min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
 

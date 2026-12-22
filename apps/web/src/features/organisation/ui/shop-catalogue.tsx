@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { chipClass } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
 import { RECRUITMENT_CATALOGUE, type RecruitmentProfile } from "../domain/recruitment-catalogue";
@@ -70,11 +71,7 @@ export function ShopCatalogue({
               type="button"
               aria-pressed={filter === item.id}
               onClick={() => onFilterChange(item.id)}
-              className={`min-h-11 shrink-0 rounded-full px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
-                filter === item.id
-                  ? "bg-accent text-on-accent"
-                  : "bg-accent/10 text-accent hover:bg-accent/10"
-              }`}
+              className={chipClass(filter === item.id)}
             >
               {item.label}
             </button>
@@ -112,7 +109,7 @@ export function ShopCatalogue({
                 type="button"
                 id={createButtonId}
                 onClick={onCreate}
-                className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-accent bg-accent/10 p-4 text-center text-accent hover:bg-accent/10 max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left ${FOCUS_RING}`}
+                className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-xl border border-accent bg-surface2 p-4 text-center text-accent hover:bg-accent/10 max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left ${FOCUS_RING}`}
               >
                 <span
                   aria-hidden="true"
@@ -178,11 +175,11 @@ function ShopCardItem({
     <li>
       <article
         aria-labelledby={`${uid}-${card.id}`}
-        className="flex h-full flex-col gap-3 rounded-[22px] bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
+        className="flex h-full flex-col gap-3 rounded-xl border border-line bg-surface2 p-4 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
       >
         <span
           aria-hidden="true"
-          className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-ink max-sm:size-11"
+          className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-night max-sm:size-11"
           style={{ background: card.avatarBackground }}
         >
           {card.initial}
@@ -194,7 +191,7 @@ function ShopCardItem({
             </p>
           )}
           {card.hired && (
-            <p className="mb-1 ml-1 inline-block rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-ink first:ml-0">
+            <p className="mb-1 ml-1 inline-block rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-night first:ml-0">
               Déjà embauché
             </p>
           )}
@@ -222,7 +219,7 @@ function ShopCardItem({
           onClick={() => {
             if (!card.hired) onHire(card.id);
           }}
-          className={`min-h-11 rounded-2xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
+          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
             card.hired
               ? "cursor-not-allowed bg-line text-ink"
               : "bg-accent text-on-accent hover:bg-accent-hover"

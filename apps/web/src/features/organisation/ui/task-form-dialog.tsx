@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState, type FormEvent } from "react";
 import type { Id } from "@open-space/shared/domain";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
@@ -222,7 +223,7 @@ export function TaskFormDialog({
           {choices.length === 0 ? (
             <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
               Aucun agent dans ce bureau : embauchez-en un depuis la Boutique, ou mettez la tâche
-              dans le Backlog.
+              dans la boîte à idées.
             </p>
           ) : (
             <AgentChoiceList
@@ -385,29 +386,21 @@ export function TaskFormDialog({
             {mode === "create" ? (
               <>
                 {!scheduled && (
-                  <button
-                    type="submit"
-                    disabled={pending}
-                    className={`min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
-                  >
-                    Mettre dans le Backlog
+                  <button type="submit" disabled={pending} className={BUTTON.discrete}>
+                    Mettre dans la boîte à idées
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={pending}
                   onClick={chooseAgent}
-                  className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+                  className={BUTTON.primary}
                 >
                   Confier à un agent…
                 </button>
               </>
             ) : (
-              <button
-                type="submit"
-                disabled={pending}
-                className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
-              >
+              <button type="submit" disabled={pending} className={BUTTON.primary}>
                 Enregistrer
               </button>
             )}

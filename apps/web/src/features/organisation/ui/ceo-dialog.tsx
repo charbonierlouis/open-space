@@ -18,8 +18,8 @@ import {
 } from "./ceo-view";
 import { avatarBackground } from "./office-cards-view";
 
-const primary = `min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`;
-const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
+const primary = `min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`;
+const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface2 px-4 text-sm font-bold enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`;
 const link = `min-h-11 rounded-xl px-3 text-sm font-bold text-accent underline enabled:hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`;
 
 /** Annonce vocale d'une étape (région `role="status"` toujours montée). */
@@ -259,9 +259,9 @@ export function CeoDialog({
           <Step key="proposal">
             <section
               aria-labelledby={`${uid}-proposal`}
-              className="flex flex-col gap-3 rounded-2xl border border-accent/10 bg-accent/10 p-4"
+              className="flex flex-col gap-3 rounded-xl border border-accent/10 bg-accent/10 p-4"
             >
-              <h3 id={`${uid}-proposal`} className="text-sm font-extrabold text-accent">
+              <h3 id={`${uid}-proposal`} className="text-sm font-bold text-accent">
                 <span aria-hidden="true">★ </span>Le CEO propose
               </h3>
               <p className="text-sm break-words">
