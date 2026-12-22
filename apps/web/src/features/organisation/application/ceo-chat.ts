@@ -134,6 +134,8 @@ export interface CeoChatDeps {
   timeZone: () => string;
   /** Une tâche vient d'être créée par « Créer la tâche » : relire les tâches. */
   onTaskCreated?: (task: TaskView) => void;
+  /** Un agent vient d'être recruté en acceptant une proposition : relire l'équipe. */
+  onAgentHired?: () => void;
 }
 
 /**
@@ -613,7 +615,7 @@ export class CeoChat {
 
   // --- Propositions de tâche -----------------------------------------------------------------------
 
-  /** « Créer la tâche » (avec les corrections de « Modifier » éventuelles) : le serveur crée la tâche. */
+  /** Accepte la proposition (avec les corrections de « Modifier » pour une tâche) : le serveur crée. */
   async accept(messageId: Id, corrections?: ProposalCorrections): Promise<void> {
     if (this.state.proposals[messageId]?.busy) return;
     this.setProposal(messageId, { busy: true, error: null });
@@ -622,12 +624,14 @@ export class CeoChat {
       this.setProposal(messageId, { busy: false, error: describe(result.error) });
       return;
     }
-    this.replaceMessage(result.value.message);
+    const { message, task } = result.value;
+    this.replaceMessage(message);
     this.setProposal(messageId, { busy: false, error: null });
-    if (result.value.task) this.deps.onTaskCreated?.(result.value.task);
+    if (task) this.deps.onTaskCreated?.(task);
+    if (message.proposal && "recruitment" in message.proposal) this.deps.onAgentHired?.();
   }
 
-  /** « Non merci » : aucune tâche ne sera créée. */
+  /** « Non merci » ou « Refuser » : rien ne sera créé. */
   async decline(messageId: Id): Promise<void> {
     if (this.state.proposals[messageId]?.busy) return;
     this.setProposal(messageId, { busy: true, error: null });

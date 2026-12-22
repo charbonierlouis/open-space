@@ -21,6 +21,7 @@ export function composeCeoChat(
   channel: ChannelLike,
   deps: {
     onTaskCreated: (task: TaskView) => void;
+    onAgentHired: () => void;
     /** Version du protocole négociée avec le bridge (`null` hors connexion), lue à chaque envoi. */
     negotiatedVersion?: () => number | null;
   },
@@ -39,5 +40,6 @@ export function composeCeoChat(
     clock: new SystemClock(),
     timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     onTaskCreated: deps.onTaskCreated,
+    onAgentHired: deps.onAgentHired,
   });
 }

@@ -1,4 +1,8 @@
-import { CEO_CHAT_TIMEOUT_MS, type CeoTaskProposal } from "@open-space/shared/domain";
+import {
+  CEO_CHAT_TIMEOUT_MS,
+  type CeoProposal,
+  type CeoTaskProposal,
+} from "@open-space/shared/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeCeoChatLink } from "../../../testing/fake-ceo-chat-link";
 import { FakeClock } from "../../../testing/fake-clock";
@@ -55,6 +59,7 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
   let link: FakeCeoChatLink;
   let chat: CeoChat;
   let created: TaskView[];
+  let hires: number;
   let stop: () => void;
   let routineFailure = false;
   let lock: FakeExchangeLock;
@@ -99,6 +104,7 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
     });
     link = new FakeCeoChatLink();
     created = [];
+    hires = 0;
     routineFailure = false;
     lock = new FakeExchangeLock();
     memory = new FakeExchangeMemory();
@@ -125,6 +131,7 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       clock: new FakeClock(5_000),
       timeZone: () => "Europe/Paris",
       onTaskCreated: (task) => created.push(task),
+      onAgentHired: () => (hires += 1),
     });
     chat.setAvailability("available");
     stop = chat.start();
@@ -925,6 +932,57 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       const second = chat.accept(message.id);
       await Promise.all([first, second]);
       expect(api.callsOf("accept")).toHaveLength(1);
+    });
+  });
+
+  describe("propositions de recrutement et de routine", () => {
+    const propose = async (proposal: CeoProposal) => {
+      await chat.send("Il manque quelqu'un ?");
+      link.emit({
+        type: "done",
+        requestId: lastRequestId(),
+        text: "Je propose.",
+        truncated: false,
+        proposal,
+      });
+      await flush();
+      return state().messages.at(-1) as ConversationMessage;
+    };
+    const RECRUITMENT = {
+      kind: "recruitment",
+      profileId: "reviewer",
+      officeId: "studio",
+      reason: "Personne ne relit.",
+    } as const;
+
+    it("accepter un recrutement : la carte est acceptée et l'équipe est relue, sans tâche", async () => {
+      const message = await propose(RECRUITMENT);
+      expect(hires).toBe(0);
+      await chat.accept(message.id);
+      expect(state().messages.at(-1)!.proposal?.decision).toMatchObject({
+        status: "accepted",
+        agentName: "Rose",
+      });
+      expect(state().proposals[message.id]).toEqual({ busy: false, error: null });
+      expect(hires).toBe(1);
+      expect(created).toEqual([]);
+    });
+
+    it("bureau devenu plein : l'explication s'affiche, la carte reste en attente", async () => {
+      const message = await propose(RECRUITMENT);
+      const full = "Le bureau n'a plus de place libre.";
+      api.failNext("accept", { kind: "rejected", code: "office_full", message: full });
+      await chat.accept(message.id);
+      expect(state().proposals[message.id]).toEqual({ busy: false, error: full });
+      expect(state().messages.at(-1)!.proposal?.decision.status).toBe("pending");
+      expect(hires).toBe(0);
+    });
+
+    it("refuser un recrutement : la carte est refusée, l'équipe n'est pas relue", async () => {
+      const message = await propose(RECRUITMENT);
+      await chat.decline(message.id);
+      expect(state().messages.at(-1)!.proposal?.decision.status).toBe("declined");
+      expect(hires).toBe(0);
     });
   });
 

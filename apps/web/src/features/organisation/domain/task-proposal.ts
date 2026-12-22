@@ -8,6 +8,7 @@ import { isCeoAgent } from "./ceo";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
+import type { RecruitmentProposal } from "./recruitment-proposal";
 import type { RoutineProposal } from "./routine-proposal";
 import { validateTaskDraft } from "./task";
 
@@ -46,20 +47,56 @@ export type RoutineProposalDecision =
   | { readonly status: "declined"; readonly at: number };
 
 /**
- * Proposition portée par un message du CEO, avec son sort. La clé donne la sorte (`task` ou
- * `routine`) : les lignes écrites avant #223 (clé `task`) restent lisibles telles quelles.
+ * Sort d'une proposition de recrutement (#302). `agentName` : le nom final, rendu unique par le
+ * serveur ; il reste affichable même si l'agent est renommé ou congédié ensuite.
+ */
+export type RecruitmentProposalDecision =
+  | { readonly status: "pending" }
+  | {
+      readonly status: "accepted";
+      readonly agentId: Id;
+      readonly agentName: string;
+      readonly at: number;
+    }
+  | { readonly status: "declined"; readonly at: number };
+
+/**
+ * Proposition portée par un message du CEO, avec son sort. La clé donne la sorte (`task`, `routine`
+ * ou `recruitment`) : les lignes déjà écrites restent lisibles telles quelles.
  */
 export type MessageProposal =
   | { readonly task: TaskProposal; readonly decision: ProposalDecision }
-  | { readonly routine: RoutineProposal; readonly decision: RoutineProposalDecision };
+  | { readonly routine: RoutineProposal; readonly decision: RoutineProposalDecision }
+  | {
+      readonly recruitment: RecruitmentProposal;
+      readonly decision: RecruitmentProposalDecision;
+    };
 
-/** Une routine porte un planning, une tâche non. */
-export const isRoutineProposal = (
-  proposal: TaskProposal | RoutineProposal,
-): proposal is RoutineProposal => "schedule" in proposal;
+/** Contenu d'une proposition validée, avant qu'elle ait un sort. */
+export type ProposalContent = TaskProposal | RoutineProposal | RecruitmentProposal;
 
-/** Sorte, titre et agent d'une proposition (contexte donné au CEO, historique). */
-export function proposalSummary(proposal: MessageProposal): {
+/** Range une proposition validée sous la clé de sa sorte, en attente de décision. */
+export function pendingMessageProposal(proposal: ProposalContent): MessageProposal {
+  const decision = { status: "pending" } as const;
+  if ("profileId" in proposal) return { recruitment: proposal, decision };
+  if ("schedule" in proposal) return { routine: proposal, decision };
+  return { task: proposal, decision };
+}
+
+const RECRUITMENT_OUTCOME = { pending: "en attente", accepted: "accepté", declined: "refusé" };
+
+/**
+ * Rappel d'un recrutement proposé et de son sort, en texte : le CEO le lit dans l'historique et le
+ * résumé (la trace structurée du protocole exige un agent, qu'un recrutement n'a pas encore).
+ */
+export const recruitmentRecall = ({
+  recruitment,
+  decision,
+}: Extract<MessageProposal, { recruitment: unknown }>): string =>
+  `[recrutement proposé « ${recruitment.jobTitle} » : ${RECRUITMENT_OUTCOME[decision.status]}]`;
+
+/** Sorte, titre et agent d'une tâche ou d'une routine proposée (contexte donné au CEO, historique). */
+export function proposalSummary(proposal: Exclude<MessageProposal, { recruitment: unknown }>): {
   readonly kind: "task" | "routine";
   readonly title: string;
   readonly agentId: Id;

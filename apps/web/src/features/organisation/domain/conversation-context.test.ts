@@ -140,3 +140,20 @@ describe("summariseMessages : un résumé déterministe, sans appel au modèle",
     expect(summariseMessages("a", messages(3))).toBe(summariseMessages("a", messages(3)));
   });
 });
+
+describe("recrutement proposé (#302)", () => {
+  it("le résumé en garde le métier et le sort", () => {
+    const recruitment = {
+      profileId: "reviewer",
+      jobTitle: "Relectrice de code",
+      officeId: "o",
+      reason: "r",
+    };
+    const decision = { status: "accepted", agentId: "a", agentName: "Rose", at: 1 } as const;
+    expect(
+      summariseMessages("", [
+        message(2, { content: "Je propose.", proposal: { recruitment, decision } }),
+      ]),
+    ).toBe("CEO : Je propose. [recrutement proposé « Relectrice de code » : accepté]");
+  });
+});

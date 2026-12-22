@@ -145,9 +145,9 @@ function EditForm({
 }
 
 /**
- * Carte « Tâche proposée » ou « Routine proposée » : le titre, la consigne, le bureau, l'agent et la
- * raison du choix ; pour une routine, aussi le planning et les prochaines exécutions. Puis Créer (la
- * tâche ou la routine), Modifier (tâches seulement) et Non merci. Rien n'est créé sans clic. Tout le
+ * Carte « Tâche proposée », « Routine proposée » ou « Recrutement proposé » : le titre (ou le métier),
+ * la consigne, le bureau, l'agent et la raison du choix ; pour une routine, aussi le planning et les
+ * prochaines exécutions. Puis Créer ou Accepter, Modifier (tâches seulement), Non merci ou Refuser. Rien n'est créé sans clic. Tout le
  * texte vient du modèle : affiché en texte brut (React échappe), jamais en HTML.
  */
 export function CeoChatProposalCard({
@@ -166,17 +166,16 @@ export function CeoChatProposalCard({
   onOpenTask: (taskId: Id) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const isRoutine = card.kind === "routine";
-  const form = !isRoutine && editing && card.status === "pending";
+  const editable = card.kind === "task";
+  const form = editable && editing && card.status === "pending";
   const errorId = useId();
-  const kindLabel = isRoutine ? "Routine proposée" : "Tâche proposée";
 
   return (
     <article
-      aria-label={`${kindLabel} : ${card.title}`}
+      aria-label={`${card.kindLabel} : ${card.title}`}
       className="mt-2 rounded-xl border border-accent bg-surface2 p-3 text-ink"
     >
-      <p className="text-xs font-bold tracking-wide text-accent uppercase">{kindLabel}</p>
+      <p className="text-xs font-bold tracking-wide text-accent uppercase">{card.kindLabel}</p>
       <h3 className="mt-1 text-sm font-bold break-words">{card.title}</h3>
       {card.description && !form && (
         <p className="mt-1 line-clamp-4 text-sm break-words whitespace-pre-wrap text-ink">
@@ -189,10 +188,12 @@ export function CeoChatProposalCard({
             <dt className="shrink-0 font-bold text-ink">Bureau</dt>
             <dd className="min-w-0 break-words">{card.officeName}</dd>
           </div>
-          <div className="flex gap-2">
-            <dt className="shrink-0 font-bold text-ink">Agent</dt>
-            <dd className="min-w-0 break-words">{card.agentName}</dd>
-          </div>
+          {card.agentName !== null && (
+            <div className="flex gap-2">
+              <dt className="shrink-0 font-bold text-ink">Agent</dt>
+              <dd className="min-w-0 break-words">{card.agentName}</dd>
+            </div>
+          )}
           {card.schedule !== null && (
             <div className="flex gap-2">
               <dt className="shrink-0 font-bold text-ink">Planning</dt>
@@ -215,7 +216,11 @@ export function CeoChatProposalCard({
           )}
           <div className="flex gap-2">
             <dt className="shrink-0 font-bold text-ink">Pourquoi</dt>
-            <dd className="min-w-0 break-words">{card.reason}</dd>
+            <dd
+              className={`min-w-0 break-words ${card.kind === "recruitment" ? "line-clamp-4" : ""}`}
+            >
+              {card.reason}
+            </dd>
           </div>
         </dl>
       )}
@@ -248,7 +253,7 @@ export function CeoChatProposalCard({
           >
             {card.createLabel}
           </button>
-          {!isRoutine && (
+          {editable && (
             <button
               type="button"
               disabled={!card.actions.edit}
@@ -264,7 +269,7 @@ export function CeoChatProposalCard({
             onClick={() => onDecline(message.id)}
             className={SECONDARY}
           >
-            Non merci
+            {card.declineLabel}
           </button>
         </div>
       ) : (

@@ -1,10 +1,24 @@
 import type { Id } from "@open-space/shared/domain";
-import { acceptMessageProposal, type ConversationMessage } from "../domain/conversation";
-import { conflict, invalid, notFound, type OrganisationError } from "../domain/errors";
+import type { Agent } from "../domain/agent";
+import {
+  acceptMessageProposal,
+  acceptRecruitmentProposal,
+  type ConversationMessage,
+} from "../domain/conversation";
+import {
+  conflict,
+  invalid,
+  notFound,
+  unknownReference,
+  type OrganisationError,
+} from "../domain/errors";
+import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { ok, type Result } from "../domain/result";
 import type { Task } from "../domain/task";
 import { createRoutineIn } from "./create-routine";
 import { createTaskIn } from "./create-task";
+import { HireAgent } from "./hire-agent";
+import { profileHire } from "./hire-profile";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { routineView, type RoutineView } from "./routine-view";
 
@@ -17,28 +31,35 @@ export interface ProposalOverrides {
 }
 
 /**
- * Résultat d'une acceptation, selon la sorte de la proposition. `task` / `routine` : ce qui a été
- * créé ; `null` si supprimé depuis (réponse à une acceptation déjà faite).
+ * Résultat d'une acceptation, selon la sorte de la proposition. `task` / `routine` / `agent` : ce qui
+ * a été créé ; `null` si supprimé depuis (réponse à une acceptation déjà faite).
  */
 export type AcceptedProposal =
   | { readonly message: ConversationMessage; readonly task: Task | null }
-  | { readonly message: ConversationMessage; readonly routine: RoutineView | null };
+  | { readonly message: ConversationMessage; readonly routine: RoutineView | null }
+  | { readonly message: ConversationMessage; readonly agent: Agent | null };
 
 /**
- * Cas d'usage : « Créer la tâche » / « Créer la routine ». La création passe par la brique du cas
- * d'usage homonyme (`createTaskIn`, `createRoutineIn` : mêmes règles), dans la MÊME transaction que la
+ * Cas d'usage : « Créer la tâche », « Créer la routine » ou « Accepter » un recrutement. La création
+ * passe par la brique du cas d'usage homonyme (`createTaskIn`, `createRoutineIn`,
+ * `HireAgent.executeIn` : mêmes règles, dont place libre, profil unique et nom unique), dans la MÊME transaction que la
  * décision de la proposition, qui garde l'identifiant créé. Idempotent : le message est verrouillé
  * (`getForUpdate`), donc deux clics (ou deux onglets) simultanés ne créent qu'un élément ; le second
  * reçoit celui du premier. Si la création est refusée (agent congédié depuis…), rien n'est écrit et
  * la proposition reste en attente. Une routine est créée telle que proposée (sans fin, rattrapage
- * `run_once`, agent proposé comme responsable) : les corrections ne s'y appliquent pas en v1.
+ * `run_once`, agent proposé comme responsable) : les corrections ne s'y appliquent pas en v1,
+ * ni à un recrutement.
  */
 export class AcceptMessageProposal {
+  private readonly hireAgent: HireAgent;
+
   constructor(
     private readonly uow: OrganisationUnitOfWork,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
-  ) {}
+  ) {
+    this.hireAgent = new HireAgent(uow, ids, clock);
+  }
 
   execute(input: {
     readonly messageId: Id;
@@ -53,6 +74,24 @@ export class AcceptMessageProposal {
         return conflict("proposal_decided", "Cette proposition a été refusée.");
       }
       const overrides = input.overrides ?? {};
+      const corrected = Object.values(overrides).some((value) => value !== undefined);
+      if ("recruitment" in proposal) {
+        if (decision.status === "accepted" && "agentId" in decision) {
+          return ok({ message, agent: await tx.agents.get(decision.agentId) });
+        }
+        if (corrected) {
+          return invalid("overrides", "Un recrutement proposé ne se modifie pas.");
+        }
+        const { profileId, officeId } = proposal.recruitment;
+        const profile = findRecruitmentProfile(profileId);
+        if (!profile) return unknownReference("profileId", "Profil introuvable.");
+        const hired = await this.hireAgent.executeIn(tx, profileHire(profile, officeId));
+        if (!hired.ok) return hired;
+        const accepted = acceptRecruitmentProposal(message, hired.value, this.clock.now());
+        if (!accepted.ok) return accepted;
+        await tx.conversationMessages.save(accepted.value);
+        return ok({ message: accepted.value, agent: hired.value });
+      }
       if ("routine" in proposal) {
         if (decision.status === "accepted" && "routineId" in decision) {
           const routine = await tx.routines.get(decision.routineId);
@@ -61,7 +100,7 @@ export class AcceptMessageProposal {
             routine: routine && (await routineView(tx, routine, this.clock.now())),
           });
         }
-        if (Object.values(overrides).some((value) => value !== undefined)) {
+        if (corrected) {
           return invalid("overrides", "Une routine proposée ne se modifie pas avant sa création.");
         }
         const { routine: draft } = proposal;

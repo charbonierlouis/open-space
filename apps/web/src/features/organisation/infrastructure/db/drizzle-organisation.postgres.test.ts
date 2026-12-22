@@ -28,6 +28,7 @@ import { RecordUserMessage } from "../../application/record-user-message";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
 import { HireAgent } from "../../application/hire-agent";
+import { HireProfile } from "../../application/hire-profile";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { CloseOffice } from "../../application/close-office";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
@@ -406,6 +407,81 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           "SELECT proposal FROM conversation_messages WHERE author = 'ceo'",
         );
         expect(decided.rows[0].proposal.decision.status).toBe("accepted");
+      }
+    });
+
+    /** Un bureau de trois places, ses occupants et une proposition de recrutement en attente. */
+    const recruitmentProposed = async (occupants: readonly string[]) => {
+      await resetTables(pool);
+      const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+      const deps = [uow, new CryptoIdGenerator(), new SystemClock()] as const;
+      await pool.query(
+        `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+         VALUES ('${TEST_COMPANY_ID}', '${OFFICE}', 'Web', 'web', 3, 0, 0, 'light_wood', now(), now())`,
+      );
+      for (const occupant of occupants) {
+        await pool.query(
+          `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, office_id, appearance, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_ID}', '${occupant}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '${OFFICE}', '{"color":"#112233"}', now(), now())`,
+        );
+      }
+      const sent = await new RecordUserMessage(...deps).execute({ content: "Qui recruter ?" });
+      if (!sent.ok) throw new Error(sent.error.message);
+      const reply = await new RecordCeoReply(...deps).execute({
+        conversationId: sent.value.conversation.id,
+        requestId: "req-1",
+        content: "",
+        proposal: {
+          kind: "recruitment",
+          profileId: "reviewer",
+          officeId: OFFICE,
+          reason: "Personne ne relit.",
+        },
+      });
+      if (!reply.ok) throw new Error(reply.error.message);
+      return {
+        deps,
+        messageId: reply.value.message.id,
+        accept: new AcceptMessageProposal(...deps),
+      };
+    };
+    const recruitmentState = async () =>
+      (
+        await pool.query(
+          `SELECT (SELECT count(*)::int FROM agents) AS agents,
+                  (SELECT count(*)::int FROM activity_entries WHERE kind = 'agent.hired') AS hired,
+                  (SELECT proposal->'decision'->>'status' FROM conversation_messages WHERE author = 'ceo') AS status`,
+        )
+      ).rows[0];
+
+    it("acceptations simultanées d'un recrutement : un seul agent, une seule activité", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { accept, messageId } = await recruitmentProposed([AGENT]);
+        const results = await Promise.all([1, 2, 3].map(() => accept.execute({ messageId })));
+        const ids = results.map((r) => (r.ok && "agent" in r.value ? r.value.agent?.id : "échec"));
+        expect(new Set(ids).size).toBe(1);
+        expect(ids[0]).not.toBe("échec");
+        expect(await recruitmentState()).toEqual({ agents: 2, hired: 1, status: "accepted" });
+      }
+    });
+
+    it("dernière place prise par une embauche simultanée : jamais de dépassement, la carte reste cohérente", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { accept, messageId, deps } = await recruitmentProposed([
+          AGENT,
+          "00000000-0000-4000-8000-0000000000a2",
+        ]);
+        const [accepted, hired] = await Promise.all([
+          accept.execute({ messageId }),
+          new HireProfile(...deps).execute({ profileId: "frontend-developer", officeId: OFFICE }),
+        ]);
+        expect([accepted.ok, hired.ok].filter(Boolean)).toHaveLength(1);
+        if (!accepted.ok) expect(accepted.error.code).toBe("office_full");
+        expect(await recruitmentState()).toEqual({
+          agents: 3,
+          hired: 1,
+          status: accepted.ok ? "accepted" : "pending",
+        });
       }
     });
 

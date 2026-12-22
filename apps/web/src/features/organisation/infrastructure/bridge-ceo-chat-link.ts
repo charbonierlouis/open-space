@@ -12,6 +12,7 @@ import {
   CEO_ROUTINE_MINUTE_MIN,
   CEO_ROUTINE_WEEKDAY_MAX,
   CEO_ROUTINE_WEEKDAY_MIN,
+  CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION,
   CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
   MAX_CEO_ROUTINE_WEEKDAYS,
   MIN_CEO_ROUTINE_WEEKDAYS,
@@ -21,6 +22,7 @@ import {
   MAX_CEO_REPLY_LENGTH,
   type CeoChatFailureReason,
   type CeoProposal,
+  type CeoRecruitmentProposal,
   type CeoRoutineSchedule,
   type CeoRoutineTime,
   type CeoTaskProposal,
@@ -99,14 +101,23 @@ function toSchedule(value: unknown): CeoRoutineSchedule | null {
 /**
  * Proposition du bridge (DTO non fiable) → proposition du domaine ; `null` si elle est hors forme ou
  * hors bornes. Le texte vient du modèle : borné ici, affiché en texte brut, revalidé par le serveur.
- * Une routine (`kind: "routine"`) porte en plus un planning et un fuseau ; toute autre valeur de
- * `kind` est refusée, une tâche n'en a pas.
+ * Une routine (`kind: "routine"`) porte en plus un planning et un fuseau ; un recrutement
+ * (`kind: "recruitment"`) porte un profil ; toute autre valeur est refusée, une tâche n'a pas de `kind`.
  */
 function toProposal(value: unknown): CeoProposal | null {
   if (!isObject(value)) return null;
   if (value.kind === "routine") return toRoutineProposal(value);
+  if (value.kind === "recruitment") return toRecruitmentProposal(value);
   if (value.kind !== undefined) return null;
   return toTaskProposal(value);
+}
+
+function toRecruitmentProposal(value: Record<string, unknown>): CeoRecruitmentProposal | null {
+  const profileId = id(value.profileId);
+  const officeId = id(value.officeId);
+  const reason = boundedText(value.reason, MAX_CEO_REASON_LENGTH);
+  if (profileId === null || officeId === null || reason === null) return null;
+  return { kind: "recruitment", profileId, officeId, reason };
 }
 
 /** Champs communs à une tâche et à une routine proposées (titre, consigne, bureau, agent, raison). */
@@ -199,6 +210,33 @@ export function toChatNotice(m: ChannelMessage): CeoChatNotice | null {
   }
 }
 
+/** Avant la v31 : ni profils recrutables, ni places des bureaux. */
+function withoutRecruitment(request: ChatRequest, version: number): ChatRequest {
+  if (version >= CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION) return request;
+  const context = { ...request.context };
+  delete context.recruitableProfiles;
+  context.offices = context.offices.map(({ officeId, name, project }) => ({
+    officeId,
+    name,
+    project,
+  }));
+  return { ...request, context };
+}
+
+/** Avant la v30, les traces d'historique perdent `kind` (le reste est intact). */
+function withoutRoutineKind(request: ChatRequest, version: number): ChatRequest {
+  if (version >= CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION) return request;
+  if (!request.history.some((turn) => turn.proposal?.kind !== undefined)) return request;
+  return {
+    ...request,
+    history: request.history.map(({ proposal, ...turn }) => {
+      if (!proposal) return turn;
+      const { title, agentId, outcome } = proposal;
+      return { ...turn, proposal: { title, agentId, outcome } };
+    }),
+  };
+}
+
 /** Suivi d'une demande envoyée : dernier morceau reçu et proposition déjà transmise. */
 interface Tracking {
   lastSeq: number;
@@ -218,8 +256,8 @@ export class BridgeCeoChatLink implements CeoChatLink {
 
   /**
    * `negotiatedVersion` : version du protocole négociée avec le bridge (`null` hors connexion). La
-   * trace d'une routine dans l'historique (`kind`) n'est envoyée qu'à partir de la v26 : un bridge
-   * plus ancien refuserait la clé inconnue.
+   * trace d'une routine dans l'historique (`kind`) n'est envoyée qu'à partir de la v30, les
+   * profils recrutables et les places des bureaux qu'à partir de la v31.
    */
   constructor(
     private readonly channel: ChannelLike,
@@ -263,19 +301,10 @@ export class BridgeCeoChatLink implements CeoChatLink {
     return true;
   }
 
-  /** Pour un bridge antérieur à la v26, les traces d'historique perdent `kind` (le reste est intact). */
+  /** La requête telle que ce bridge la connaît : ce qui est plus récent que lui est retiré. */
   private forBridge(request: ChatRequest): ChatRequest {
-    const version = this.negotiatedVersion();
-    if (version !== null && version >= CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION) return request;
-    if (!request.history.some((turn) => turn.proposal?.kind !== undefined)) return request;
-    return {
-      ...request,
-      history: request.history.map(({ proposal, ...turn }) => {
-        if (!proposal) return turn;
-        const { title, agentId, outcome } = proposal;
-        return { ...turn, proposal: { title, agentId, outcome } };
-      }),
-    };
+    const version = this.negotiatedVersion() ?? 0;
+    return withoutRoutineKind(withoutRecruitment(request, version), version);
   }
 
   cancel(requestId: string): boolean {
