@@ -43,6 +43,7 @@ import {
   type CeoProposal as CeoChatProposal,
   type CeoProposalOutcome,
   type CeoRoutineProposal,
+  type CeoRecruitmentProposal,
   type CeoRoutineSchedule,
   type CeoRoutineScheduleKind,
   type CeoRoutineTime,
@@ -67,6 +68,7 @@ import {
   type BridgeEventType,
   type CeoChatContext,
   type CeoChatOffice,
+  type CeoRecruitableProfile,
   type CeoChatProposalTrace,
   type CeoChatRoutine,
   type CeoChatTask,
@@ -159,7 +161,11 @@ export type CeoChatContractTypeTests = [
   Expect<Equal<CeoTaskProposal["kind"], undefined>>,
   // Proposition de routine (#223) : un agent responsable, un planning récurrent borné, le fuseau
   // de l'utilisateur ; jamais d'identifiant de routine, de fin ni de politique de rattrapage.
-  Expect<Equal<CeoChatProposal, CeoTaskProposal | CeoRoutineProposal>>,
+  Expect<Equal<CeoChatProposal, CeoTaskProposal | CeoRoutineProposal | CeoRecruitmentProposal>>,
+  // Proposition de recrutement (#301) : un profil, un bureau, une raison ; aucun nom ni agent.
+  Expect<Equal<keyof CeoRecruitmentProposal, "kind" | "profileId" | "officeId" | "reason">>,
+  Expect<Equal<CeoRecruitmentProposal["kind"], "recruitment">>,
+  Expect<Equal<keyof CeoRecruitableProfile, "profileId" | "role">>,
   Expect<
     Equal<
       keyof CeoRoutineProposal,
@@ -213,13 +219,14 @@ export type CeoChatContractTypeTests = [
       | "tasksTruncated"
       | "routines"
       | "routinesTruncated"
+      | "recruitableProfiles"
     >
   >,
   Expect<Equal<CeoChatContext["team"], CeoTeamMember[]>>,
   Expect<Equal<CeoChatContext["offices"], CeoChatOffice[]>>,
   Expect<Equal<CeoChatContext["tasks"], CeoChatTask[]>>,
   Expect<Equal<CeoChatContext["routines"], CeoChatRoutine[]>>,
-  Expect<Equal<keyof CeoChatOffice, "officeId" | "name" | "project">>,
+  Expect<Equal<keyof CeoChatOffice, "officeId" | "name" | "project" | "seats" | "headcount">>,
   Expect<
     Equal<keyof CeoChatTask, "taskId" | "title" | "status" | "officeId" | "agentId" | "failed">
   >,
@@ -274,6 +281,7 @@ const routineProposal: CeoRoutineProposal = {
 
 /** Discrimination de l'union : `kind === "routine"` d'un côté, tâche de l'autre. */
 export function describeProposal(p: CeoChatProposal): string {
+  if (p.kind === "recruitment") return p.profileId;
   return p.kind === "routine" ? `${p.title} (${p.schedule.kind}, ${p.timeZone})` : p.title;
 }
 

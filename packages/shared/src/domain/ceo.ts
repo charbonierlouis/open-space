@@ -208,13 +208,27 @@ export interface CeoRoutineProposal {
 }
 
 /**
- * Proposition du CEO : une tâche (sans `kind`, forme d'avant #223) ou une routine
- * (`kind: "routine"`). Discriminer par `proposal.kind === "routine"`. Une même réponse en porte au
- * plus `MAX_CEO_PROPOSALS_PER_REPLY`, toutes sortes confondues.
+ * Proposition de recrutement du CEO (objet-valeur, #301), rendue par l'outil interne
+ * `propose_recruitment`. Rien n'est créé sans clic.
+ *  - `profileId` : un des `ceo.message.context.recruitableProfiles` ;
+ *  - `officeId` : un bureau du contexte avec une place libre (`headcount < seats`) ;
+ *  - `reason` : 1 à `MAX_CEO_REASON_LENGTH` caractères, texte non fiable.
  */
-export type CeoProposal = CeoTaskProposal | CeoRoutineProposal;
+export interface CeoRecruitmentProposal {
+  kind: "recruitment";
+  profileId: string;
+  officeId: Id;
+  reason: string;
+}
 
-/** Sorte d'une proposition, telle qu'écrite sur le fil (`undefined` : tâche). */
+/**
+ * Proposition du CEO : une tâche (sans `kind`, forme d'avant #223), une routine
+ * (`kind: "routine"`) ou un recrutement (`kind: "recruitment"`). Une même réponse en porte au plus
+ * `MAX_CEO_PROPOSALS_PER_REPLY`, toutes sortes confondues.
+ */
+export type CeoProposal = CeoTaskProposal | CeoRoutineProposal | CeoRecruitmentProposal;
+
+/** Sorte rappelée dans l'historique (`CeoChatProposalTrace.kind`, `undefined` : tâche). */
 export type CeoProposalKind = CeoRoutineProposal["kind"];
 
 /**
@@ -316,6 +330,12 @@ export const MAX_CEO_CHAT_TASKS = 200;
 
 /** Nombre maximal de routines dans `ceo.message.context.routines` (au-delà : `routinesTruncated`). */
 export const MAX_CEO_CHAT_ROUTINES = 50;
+
+/** Nombre maximal de profils dans `ceo.message.context.recruitableProfiles`. */
+export const MAX_CEO_CHAT_RECRUITABLE_PROFILES = 100;
+
+/** Longueur maximale d'un `profileId` (même borne que l'API d'embauche du web). */
+export const MAX_CEO_PROFILE_ID_LENGTH = 200;
 
 /** Longueur maximale de `CeoTaskProposal.title` (borne du titre d'une tâche côté web). */
 export const MAX_CEO_PROPOSAL_TITLE_LENGTH = 200;

@@ -122,6 +122,7 @@ export {
   AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
+  CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION,
   CLAUDE_CONNECTORS_PROTOCOL_VERSION,
   CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
@@ -693,6 +694,9 @@ export interface CeoChatOffice {
   officeId: Id;
   name: string;
   project: string;
+  /** v31 : places et agents présents, entiers ≥ 0, envoyés ensemble ou pas du tout. */
+  seats?: number;
+  headcount?: number;
 }
 
 /**
@@ -727,6 +731,12 @@ export interface CeoChatRoutine {
   nextRunAt: number | null;
 }
 
+/** Profil que le CEO peut proposer de recruter (#301) ; `role` au plus `MAX_CEO_BRIEF_FIELD_LENGTH`. */
+export interface CeoRecruitableProfile {
+  profileId: string;
+  role: string;
+}
+
 /**
  * Données de l'entreprise transmises au CEO (`ceo.message.context`) : le bridge est sans état et n'a
  * pas accès au serveur. Le navigateur les compose à partir de l'API du serveur, limitée à
@@ -742,6 +752,11 @@ export interface CeoChatRoutine {
  *  - `routines` : au plus `MAX_CEO_CHAT_ROUTINES`, `routineId` uniques ; `routinesTruncated` idem.
  */
 export interface CeoChatContext {
+  /**
+   * v31 : profils du catalogue intégré pas encore embauchés, au plus
+   * `MAX_CEO_CHAT_RECRUITABLE_PROFILES`, `profileId` uniques.
+   */
+  recruitableProfiles?: CeoRecruitableProfile[];
   now: number;
   timeZone: string;
   offices: CeoChatOffice[];

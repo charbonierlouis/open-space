@@ -224,8 +224,14 @@
  *    (`CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION`) : un bridge v30 n'offre l'outil `propose_routine`
  *    qu'à un site v30 ; un site v30 n'envoie `kind` qu'à un bridge v30. `MIN_PROTOCOL_VERSION`
  *    reste à 27.
+ *  - v31 (#301) : proposition de recrutement par le CEO. `ceo.message.context` peut porter
+ *    `recruitableProfiles` et, par bureau, `seats` et `headcount` ; `ceo.proposal` et
+ *    `ceo.done.proposal` peuvent porter une `CeoRecruitmentProposal` (`kind: "recruitment"`). Ajout
+ *    pur, négocié (`CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION`) : un bridge v31 n'offre l'outil
+ *    `propose_recruitment` qu'à un site v31 ; un site n'envoie les nouveaux champs qu'à un bridge
+ *    v31. `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -382,6 +388,14 @@ export const CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29;
  * renuméroté v30 à la mise à jour de l'épopée sur `main` (v26 sautée, v27 à v29 prises).
  */
 export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 30;
+
+/**
+ * Version du protocole qui introduit la proposition de recrutement par le CEO (#301) : le bridge ne
+ * déclare l'outil `propose_recruitment` que si la version négociée l'atteint (et que le contexte
+ * porte des profils recrutables) ; le site n'envoie `recruitableProfiles`, `seats` et `headcount`
+ * qu'à partir de cette version.
+ */
+export const CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION = 31;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

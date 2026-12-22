@@ -129,7 +129,7 @@ export class FakeConversationApi implements ConversationApi {
     const message = this.append(
       "ceo",
       draft.content,
-      draft.proposal && !this.dropProposals
+      draft.proposal && draft.proposal.kind !== "recruitment" && !this.dropProposals
         ? {
             task: {
               title: draft.proposal.title,

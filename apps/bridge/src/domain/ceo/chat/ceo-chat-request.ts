@@ -20,6 +20,15 @@ export interface CeoChatOffice {
   name: string;
   /** Projet du bureau ; vide = aucun projet. */
   project: string;
+  /** Places et agents présents ; absents (site avant v31) : aucun recrutement possible. */
+  seats?: number;
+  headcount?: number;
+}
+
+/** Profil du catalogue pas encore embauché, que le CEO peut proposer. */
+export interface CeoRecruitableProfile {
+  profileId: string;
+  role: string;
 }
 
 /** Tâche de l'entreprise, réduite à ses métadonnées (ni description ni résultat). */
@@ -53,6 +62,7 @@ export interface CeoChatContext {
   tasksTruncated: boolean;
   routines: CeoChatRoutine[];
   routinesTruncated: boolean;
+  recruitableProfiles?: CeoRecruitableProfile[];
 }
 
 /** Demande de discussion validée : un message de l'utilisateur et tout ce qu'il faut pour y répondre. */
@@ -67,7 +77,7 @@ export interface CeoChatRequest {
   model: string;
   /**
    * Version du protocole négociée avec le site (posée par l'interface, jamais lue du fil) ; absente =
-   * ancienne : `propose_routine` n'est alors pas proposé au modèle.
+   * ancienne : ni `propose_routine` ni `propose_recruitment` ne sont alors proposés au modèle.
    */
   protocolVersion?: number;
 }

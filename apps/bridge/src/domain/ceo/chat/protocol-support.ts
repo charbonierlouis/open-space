@@ -1,5 +1,6 @@
 import {
   CEO_CHAT_PROTOCOL_VERSION,
+  CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION,
   CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
@@ -17,4 +18,9 @@ export function supportsCeoChat(negotiatedProtocolVersion: number): boolean {
  */
 export function supportsCeoRoutineProposal(negotiatedProtocolVersion: number): boolean {
   return negotiatedProtocolVersion >= CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION;
+}
+
+/** L'outil `propose_recruitment` n'est proposé au modèle que si le site annonce au moins la v31. */
+export function supportsCeoRecruitmentProposal(negotiatedProtocolVersion: number): boolean {
+  return negotiatedProtocolVersion >= CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION;
 }

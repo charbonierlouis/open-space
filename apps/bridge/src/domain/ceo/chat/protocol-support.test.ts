@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { supportsCeoChat, supportsCeoRoutineProposal , supportsCeoRecruitmentProposal } from "./protocol-support";
+import {
+  supportsCeoChat,
+  supportsCeoRoutineProposal,
+  supportsCeoRecruitmentProposal,
+} from "./protocol-support";
 
 describe("supportsCeoChat", () => {
   it("n'existe qu'à partir de la v17", () => {

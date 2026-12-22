@@ -15,6 +15,7 @@ const hooks = (over: Partial<CeoChatHooks> = {}): CeoChatHooks => ({
   onText: () => {},
   proposeTask: () => ({ accepted: true }),
   proposeRoutine: () => ({ accepted: true }),
+  proposeRecruitment: () => ({ accepted: true }),
   ...over,
 });
 
@@ -30,8 +31,8 @@ const build = (model = "") => {
 
 const signal = { signal: new AbortController().signal, toolUseID: "u1", requestId: "q1" };
 
-describe("buildCeoChatOptions : aucun outil du SDK, cinq outils internes", () => {
-  it("désactive tous les outils intégrés et pré-approuve seulement les quatre outils internes", () => {
+describe("buildCeoChatOptions : aucun outil du SDK, six outils internes", () => {
+  it("désactive tous les outils intégrés et pré-approuve seulement les six outils internes", () => {
     const o = build();
     expect(o.tools).toEqual([]);
     expect(o.allowedTools).toEqual([...CEO_CHAT_ALLOWED_TOOLS]);
@@ -43,9 +44,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, cinq outils internes", () =>
         "propose_task",
         "propose_routine",
         "propose_recruitment",
-      ].map(
-        (name) => `mcp__${CEO_CHAT_SERVER_NAME}__${name}`,
-      ),
+      ].map((name) => `mcp__${CEO_CHAT_SERVER_NAME}__${name}`),
     );
     expect([...CEO_CHAT_TOOL_NAMES]).toEqual([
       "list_team",
@@ -53,10 +52,11 @@ describe("buildCeoChatOptions : aucun outil du SDK, cinq outils internes", () =>
       "list_routines",
       "propose_task",
       "propose_routine",
+      "propose_recruitment",
     ]);
   });
 
-  it("un seul serveur MCP, en processus, qui n'expose que les quatre outils", () => {
+  it("un seul serveur MCP, en processus, qui n'expose que les quatre outils de base", () => {
     const o = build();
     expect(Object.keys(o.mcpServers ?? {})).toEqual([CEO_CHAT_SERVER_NAME]);
     expect(o.mcpServers?.[CEO_CHAT_SERVER_NAME]).toMatchObject({ type: "sdk" });
@@ -71,7 +71,9 @@ describe("buildCeoChatOptions : aucun outil du SDK, cinq outils internes", () =>
       }
     ).instance._registeredTools;
     expect(Object.keys(registered).sort()).toEqual(
-      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine" && n !== "propose_recruitment").sort(),
+      CEO_CHAT_TOOL_NAMES.filter(
+        (n) => n !== "propose_routine" && n !== "propose_recruitment",
+      ).sort(),
     );
   });
 

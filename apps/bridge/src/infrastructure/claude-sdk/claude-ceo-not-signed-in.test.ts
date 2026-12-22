@@ -30,6 +30,7 @@ const hooks: CeoChatHooks = {
   onText: () => {},
   proposeTask: () => ({ accepted: true }),
   proposeRoutine: () => ({ accepted: true }),
+  proposeRecruitment: () => ({ accepted: true }),
 };
 const decideRequest: CeoRequest = {
   requestId: "r1",

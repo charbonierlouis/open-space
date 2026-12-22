@@ -10,7 +10,10 @@ import {
 } from "../../application/ports/ceo-chat-responder";
 import type { CeoChatRequest } from "../../domain/ceo/chat/ceo-chat-request";
 import { ClaudeNotSignedInError, isNotSignedInText } from "../../domain/sessions/not-signed-in";
-import { supportsCeoRoutineProposal } from "../../domain/ceo/chat/protocol-support";
+import {
+  supportsCeoRecruitmentProposal,
+  supportsCeoRoutineProposal,
+} from "../../domain/ceo/chat/protocol-support";
 import { createCeoChatServer } from "./ceo-chat-server";
 import { buildCeoChatOptions, buildCeoChatPrompt } from "./ceo-chat-session-options";
 import type { QueryFn } from "./claude-agent-session-launcher";
@@ -73,17 +76,30 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
           if (verdict.accepted) proposed = true;
           return verdict;
         },
+        proposeRecruitment: (raw) => {
+          const verdict = hooks.proposeRecruitment(raw);
+          if (verdict.accepted) proposed = true;
+          return verdict;
+        },
       };
       const routineProposals = supportsCeoRoutineProposal(request.protocolVersion ?? 0);
+      // Sans profil recrutable (site sans catalogue, ou tous embauchés), l'outil n'a pas lieu d'être.
+      const recruitmentProposals =
+        supportsCeoRecruitmentProposal(request.protocolVersion ?? 0) &&
+        (request.context.recruitableProfiles?.length ?? 0) > 0;
       q = this.queryFn({
-        prompt: buildCeoChatPrompt(request),
+        prompt: buildCeoChatPrompt(request, { recruitmentProposals }),
         options: {
           ...buildCeoChatOptions({
             model: request.model,
             cwd,
             abortController: abort,
             routineProposals,
-            server: createCeoChatServer(request.context, tracked, { routineProposals }),
+            recruitmentProposals,
+            server: createCeoChatServer(request.context, tracked, {
+              routineProposals,
+              recruitmentProposals,
+            }),
           }),
           ...(this.options.claudeExecutable === undefined
             ? {}
