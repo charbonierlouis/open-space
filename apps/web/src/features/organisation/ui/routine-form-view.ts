@@ -26,6 +26,7 @@ import {
   zonedParts,
 } from "../domain/routine-time";
 import { displaySummary, runLabel } from "./routine-format";
+import type { WorkflowOption } from "./routine-workflow-options";
 import { agentLabel } from "./task-assign-view";
 
 // Modèle de vue du formulaire d'une routine (#122) : la saisie (chaînes de champs) est traduite en
@@ -44,10 +45,25 @@ export const SCHEDULE_CHOICES: readonly { value: ScheduleChoice; label: string }
   { value: "cron", label: "Avancé" },
 ];
 
-export const ASSIGNEE_CHOICES: readonly { value: AssigneeChoice; label: string }[] = [
-  { value: "agent", label: "Un agent" },
-  { value: "ceo", label: "Le CEO" },
-  { value: "workflow", label: "Un workflow" },
+/** La première question (#235) : une tâche (un agent ou le CEO), ou un workflow. Déduit du destinataire. */
+export type RoutineMode = "task" | "workflow";
+
+export const ROUTINE_MODE_LEGEND = "Que doit faire la routine ?";
+export const ROUTINE_MODE_CHOICES: readonly {
+  value: RoutineMode;
+  label: string;
+  detail: string;
+}[] = [
+  {
+    value: "task",
+    label: "Confier une tâche",
+    detail: "Un agent ou le CEO exécute la consigne.",
+  },
+  {
+    value: "workflow",
+    label: "Lancer un workflow",
+    detail: "Plusieurs agents enchaînent des étapes.",
+  },
 ];
 
 /** Lundi d'abord (affichage français) ; `value` est l'indice du planning (0 = dimanche). */
@@ -113,6 +129,8 @@ export interface RoutineFormContext {
   }[];
   /** Bureau du CEO, quand il existe. */
   readonly ceoOfficeId: Id | null;
+  /** Les workflows de l'entreprise ; absent ou `null` tant que la liste n'est pas connue. */
+  readonly workflows?: readonly WorkflowOption[] | null;
   /** La routine modifiée ; `null` pour une création. */
   readonly existing: Routine | null;
 }
@@ -369,6 +387,8 @@ export function checkRoutineForm(
   if (values.assignee === "workflow" && values.workflowId.trim() !== "" && values.officeId === "") {
     errors.officeId = "Choisissez le bureau où créer les tâches du workflow.";
   }
+  const workflowRefusal = refusedWorkflow(values, context);
+  if (workflowRefusal !== null) errors.assignee = workflowRefusal;
   // Une saisie illisible est remplacée par une valeur neutre, pour que le domaine juge le reste.
   const draft: RoutineDraft = {
     title: values.title,
@@ -401,6 +421,15 @@ export function checkRoutineForm(
     ...(routine.assignee.kind === "workflow" ? { officeId: values.officeId } : {}),
   };
   return ok({ request, routine });
+}
+
+/** Un workflow à réparer, à dupliquer ou supprimé ne s'enregistre pas ; `null` : rien à redire. */
+function refusedWorkflow(values: RoutineFormValues, { workflows }: RoutineFormContext) {
+  if (values.assignee !== "workflow" || values.workflowId === "" || !workflows) return null;
+  const option = workflows.find((candidate) => candidate.id === values.workflowId);
+  return option
+    ? (option.problem?.block ?? null)
+    : "Ce workflow n'existe plus : choisissez-en un autre.";
 }
 
 function validate(draft: RoutineDraft, context: RoutineFormContext) {
@@ -499,20 +528,52 @@ export function routinePreview(
   };
 }
 
+// --- « Que doit faire la routine ? » ------------------------------------------------------------------
+
+export const routineMode = (values: Pick<RoutineFormValues, "assignee">): RoutineMode =>
+  values.assignee === "workflow" ? "workflow" : "task";
+
+/** Change de mode : seul le destinataire est à rechoisir, tout le reste de la saisie est gardé. */
+export function withMode(values: RoutineFormValues, mode: RoutineMode): RoutineFormValues {
+  if (routineMode(values) === mode) return values;
+  return {
+    ...values,
+    assignee: mode === "workflow" ? "workflow" : "agent",
+    agentId: "",
+    workflowId: "",
+  };
+}
+
+export const modeChangeNotice = (mode: RoutineMode): string =>
+  `Le titre, la consigne et le planning sont conservés. ${
+    mode === "workflow" ? "Choisissez le workflow à lancer." : "Choisissez à qui confier la tâche."
+  }`;
+
+export const descriptionField = (mode: RoutineMode): { label: string; hint: string | null } =>
+  mode === "workflow"
+    ? {
+        label: "Consigne donnée à chaque étape",
+        hint: "Chaque agent la reçoit, avec le travail de l'étape précédente.",
+      }
+    : { label: "Ce qu'il faut faire à chaque exécution", hint: null };
+
+/** Le bureau d'un workflow : la tâche y naît, puis suit l'agent de chaque étape dans son bureau. */
+export const WORKFLOW_OFFICE_HINT =
+  "La tâche est créée dans ce bureau. Chaque étape se fait ensuite dans le bureau de son agent.";
+
 // --- « Confier à » -----------------------------------------------------------------------------------
 
-export const ASSIGNEE_HINT = "Vous pouvez aussi confier la routine au CEO ou lancer un workflow.";
+export const ASSIGNEE_HINT = "Les agents du bureau choisi, ou le CEO.";
 
 type AgentRef = RoutineFormContext["agents"][number];
 
 /**
- * Les choix de « Confier à » : les agents du bureau choisi, puis le CEO (s'il existe), puis les
- * workflows. La valeur est `agent:<id>`, `ceo` ou `workflow:<id>`.
+ * Les choix de « Confier à » : les agents du bureau choisi, puis le CEO (s'il existe). La valeur est
+ * `agent:<id>` ou `ceo`.
  */
 export function assigneeOptions(
   values: RoutineFormValues,
   agents: readonly AgentRef[],
-  workflows: readonly { id: string; name: string }[],
   hasCeo: boolean,
 ): { value: string; label: string }[] {
   return [
@@ -520,30 +581,17 @@ export function assigneeOptions(
       .filter((agent) => agent.officeId === values.officeId)
       .map((agent) => ({ value: `agent:${agent.id}`, label: agentLabel(agent) })),
     ...(hasCeo ? [{ value: "ceo", label: "Le CEO" }] : []),
-    ...workflows.map((workflow) => ({
-      value: `workflow:${workflow.id}`,
-      label: `Workflow : ${workflow.name}`,
-    })),
   ];
 }
 
 /** La valeur du choix « Confier à » ; vide : rien n'est choisi. */
 export function assigneeValue(values: RoutineFormValues): string {
-  switch (values.assignee) {
-    case "agent":
-      return values.agentId === "" ? "" : `agent:${values.agentId}`;
-    case "ceo":
-      return "ceo";
-    case "workflow":
-      return values.workflowId === "" ? "" : `workflow:${values.workflowId}`;
-  }
+  if (values.assignee === "ceo") return "ceo";
+  return values.agentId === "" ? "" : `agent:${values.agentId}`;
 }
 
 export function withAssignee(values: RoutineFormValues, value: string): RoutineFormValues {
   if (value === "ceo") return { ...values, assignee: "ceo", agentId: "", workflowId: "" };
-  if (value.startsWith("workflow:")) {
-    return { ...values, assignee: "workflow", agentId: "", workflowId: value.slice(9) };
-  }
   return { ...values, assignee: "agent", agentId: value.slice(6), workflowId: "" };
 }
 

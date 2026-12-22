@@ -28,6 +28,7 @@ export function WorkflowHistory({
       {items.map((item, index) => (
         <li
           key={item.key}
+          aria-current={item.tone === "running" || item.tone === "pending" ? "step" : undefined}
           className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
