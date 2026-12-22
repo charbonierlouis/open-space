@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { FLOATING_SURFACE, navTabClass } from "@/shared/ui/nav-tab";
 import type { AccountMenuKey, AccountMenuView } from "./account-menu-view";
@@ -79,7 +80,7 @@ export function AccountMenu({
           role="region"
           tabIndex={-1}
           aria-label={view.triggerLabel}
-          className={`absolute right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl p-2 text-left outline-none ${variant === "bar" ? "bottom-[calc(100%+0.75rem)]" : "top-[calc(100%+0.5rem)]"} ${FLOATING_SURFACE}`}
+          className={`absolute right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-[18px] p-3 text-left outline-none ${variant === "bar" ? "bottom-[calc(100%+0.75rem)]" : "top-[calc(100%+0.5rem)]"} ${FLOATING_SURFACE}`}
         >
           <div className="flex items-center gap-3 px-3 py-2">
             {avatar("size-9 text-xs")}
@@ -88,7 +89,7 @@ export function AccountMenu({
               <p className="truncate text-xs text-muted">{view.header.detail}</p>
             </div>
           </div>
-          <p className="mx-1 rounded-xl bg-surface2 px-3 py-2 text-sm font-semibold text-ink">
+          <p className="rounded-xl bg-surface2 px-3 py-2 text-sm font-semibold text-ink">
             {view.companyLine}
           </p>
           {view.items.map((item) => (
@@ -99,9 +100,7 @@ export function AccountMenu({
                 setOpen(false);
                 onPick(item.key);
               }}
-              className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-surface2 ${
-                item.danger ? "text-danger" : "text-ink"
-              } ${FOCUS_RING}`}
+              className={item.danger ? BUTTON.danger : BUTTON.secondary}
             >
               {item.label}
             </button>

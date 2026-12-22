@@ -32,12 +32,13 @@ export function MyDayPanel() {
   });
   return (
     <div className="flex flex-col gap-6">
-      <UsageSection view={usageView} headingId={`${uid}-usage`} />
       <DayFigures
         view={dayView}
         figuresHeadingId={`${uid}-figures`}
         rankingHeadingId={`${uid}-ranking`}
-      />
+      >
+        <UsageSection view={usageView} headingId={`${uid}-usage`} />
+      </DayFigures>
       {dayView.partialNotice && <p className="text-sm text-muted">{dayView.partialNotice}</p>}
       {day.state.status === "unavailable" && (
         <p className="text-sm text-muted">

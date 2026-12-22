@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { BUTTON } from "@/shared/ui/button";
+import { Callout } from "@/shared/ui/callout";
 import { ModalWindow } from "@/shared/ui/modal-window";
+import { FIELD } from "@/shared/ui/surface";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { Welcome } from "../application/load-company";
 import { useCompany } from "./company-provider";
@@ -51,12 +53,7 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
         {view.legacyNotice && (
-          <p
-            data-testid="legacy-notice"
-            className="rounded-2xl border border-success/10 bg-success/10 px-4 py-3 text-sm font-semibold text-success"
-          >
-            {view.legacyNotice}
-          </p>
+          <Callout tone="success" title={view.legacyNotice} testId="legacy-notice" />
         )}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={inputId} className="text-sm font-bold">
@@ -70,18 +67,15 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
             maxLength={80}
             aria-invalid={error !== null}
             aria-describedby={error ? errorId : undefined}
-            className={`h-12 rounded-2xl border border-line-strong px-4 text-base ${FOCUS_RING}`}
+            className={`${FIELD} text-base`}
           />
           <p id={errorId} role="alert" className="min-h-5 text-sm font-semibold text-danger">
+            {error && <span aria-hidden="true">⚠ </span>}
             {error}
           </p>
         </div>
         <p className="rounded-2xl bg-surface2 px-4 py-3 text-sm text-ink">{view.deviceNote}</p>
-        <button
-          type="submit"
-          disabled={saving}
-          className={`h-12 rounded-2xl bg-accent px-6 text-base font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-60 ${FOCUS_RING}`}
-        >
+        <button type="submit" disabled={saving} className={BUTTON.primary}>
           {saving ? "Enregistrement…" : view.confirmLabel}
         </button>
       </form>
