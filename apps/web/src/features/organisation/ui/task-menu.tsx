@@ -53,8 +53,8 @@ export function TaskMenu({
             type="button"
             role="menuitem"
             onClick={() => onPick(item.key)}
-            className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-zinc-100 ${
-              item.danger ? "text-[#991B1B]" : "text-[#1C1B22]"
+            className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-surface2 ${
+              item.danger ? "text-danger" : "text-ink"
             } ${FOCUS_RING}`}
           >
             {item.label}

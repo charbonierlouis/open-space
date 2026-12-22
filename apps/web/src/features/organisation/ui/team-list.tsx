@@ -20,7 +20,7 @@ import {
 } from "./team-list-view";
 
 const field =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink " +
   FOCUS_RING;
 
 /**
@@ -65,7 +65,7 @@ export function TeamList({
         >
           Mon équipe
         </h2>
-        <p className="text-sm text-[#5B5A66]">
+        <p className="text-sm text-muted">
           {status === "ready"
             ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
             : "Vos agents, par bureau."}
@@ -76,7 +76,7 @@ export function TeamList({
         type="button"
         disabled={status !== "ready"}
         onClick={onHire}
-        className={`flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+        className={`flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
       >
         <PlusIcon className="size-4" />
         Embaucher un agent
@@ -86,26 +86,26 @@ export function TeamList({
       {notice && (
         <p
           aria-hidden="true"
-          className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-sm font-medium text-[#065F46]"
+          className="rounded-xl bg-success/10 px-3 py-2 text-sm font-medium text-success"
         >
           {notice}
         </p>
       )}
 
       {status === "loading" && (
-        <p role="status" className="text-sm text-[#5B5A66]">
+        <p role="status" className="text-sm text-muted">
           Chargement de l&apos;équipe…
         </p>
       )}
 
       {status === "unavailable" && (
         <div role="status" className="text-sm">
-          <p className="font-medium text-amber-800">{UNAVAILABLE_TITLE}</p>
-          <p className="mt-1 text-xs text-[#5B5A66]">{UNAVAILABLE_DETAIL}</p>
+          <p className="font-medium text-warning">{UNAVAILABLE_TITLE}</p>
+          <p className="mt-1 text-xs text-muted">{UNAVAILABLE_DETAIL}</p>
           <button
             type="button"
             onClick={reload}
-            className={`mt-2 min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
+            className={`mt-2 min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
           >
             Réessayer
           </button>
@@ -160,7 +160,7 @@ export function TeamList({
       )}
 
       {status === "ready" && (
-        <p role="status" className={empty ? "text-sm text-[#5B5A66]" : "sr-only"}>
+        <p role="status" className={empty ? "text-sm text-muted" : "sr-only"}>
           {empty}
         </p>
       )}
@@ -170,15 +170,13 @@ export function TeamList({
           <section key={group.officeId} aria-labelledby={`${uid}-${group.officeId}`}>
             <h3
               id={`${uid}-${group.officeId}`}
-              className="mb-1 text-xs font-bold tracking-wide text-[#5B5A66] uppercase"
+              className="mb-1 text-xs font-bold tracking-wide text-muted uppercase"
             >
               {group.countLabel}
             </h3>
             {group.rows.length === 0 ? (
               groupEmptyMessage(group, empty) && (
-                <p className="px-1 py-2 text-sm text-[#5B5A66]">
-                  {groupEmptyMessage(group, empty)}
-                </p>
+                <p className="px-1 py-2 text-sm text-muted">{groupEmptyMessage(group, empty)}</p>
               )
             ) : (
               <ul className="flex flex-col">
@@ -188,7 +186,7 @@ export function TeamList({
                       type="button"
                       ref={(element) => registry.row(row.id, element)}
                       onClick={() => onOpenAgent(row)}
-                      className={`flex min-h-14 w-full items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-zinc-50 ${FOCUS_RING}`}
+                      className={`flex min-h-14 w-full items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-surface2 ${FOCUS_RING}`}
                     >
                       <span
                         aria-hidden="true"
@@ -196,30 +194,30 @@ export function TeamList({
                           background: row.background,
                           boxShadow: `inset 0 0 0 2px ${row.color}`,
                         }}
-                        className="flex size-10 shrink-0 items-center justify-center rounded-full text-base font-bold text-[#1C1B22]"
+                        className="flex size-10 shrink-0 items-center justify-center rounded-full text-base font-bold text-ink"
                       >
                         {row.initial}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-bold">{row.name}</span>
-                        <span className="block truncate text-sm text-[#5B5A66]">{row.role}</span>
+                        <span className="block truncate text-sm text-muted">{row.role}</span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-bold text-[#3F3E4B]">
+                        <span className="rounded-full bg-surface2 px-2.5 py-1 text-xs font-bold text-ink">
                           {row.badge}
                         </span>
                         {row.unrestricted && (
-                          <span className="rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#78350F]">
+                          <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">
                             <span className="sr-only">{PERMISSIONS_BADGE_PREFIX}</span>
                             {UNRESTRICTED_BADGE}
                           </span>
                         )}
-                        <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
+                        <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-bold text-accent">
                           <span className="sr-only">Modèle Claude : </span>
                           {row.modelBadge}
                         </span>
                       </span>
-                      <ChevronRightIcon className="size-4 shrink-0 text-[#5B5A66]" />
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted" />
                     </button>
                   </li>
                 ))}

@@ -4,7 +4,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { useClaudeLoginAccess } from "./claude-login-access";
 import { claudeLoginInvitation } from "./claude-login-invitation-view";
 
-const LOGIN_BUTTON = `min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-bold text-white hover:bg-[#4338CA] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-[#4F46E5] ${FOCUS_RING}`;
+const LOGIN_BUTTON = `min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-accent ${FOCUS_RING}`;
 
 /**
  * Ce que l'invitation « Claude n'est pas connecté » ajoute à un échec (#216) : le bouton « Se
@@ -22,10 +22,10 @@ export function ClaudeLoginCta({ describedBy }: { describedBy?: string }) {
   return (
     <>
       {failure && (
-        <div role="alert" className="flex flex-col gap-1.5 text-sm text-[#78350F]">
+        <div role="alert" className="flex flex-col gap-1.5 text-sm text-warning">
           <p>{failure.text}</p>
           {failure.command && (
-            <code className="rounded-[10px] bg-[#1C1B22] px-3 py-2 font-mono text-[13px] text-[#E4E2EC] select-all">
+            <code className="rounded-[10px] bg-surface2 px-3 py-2 font-mono text-[13px] text-muted select-all">
               {failure.command}
             </code>
           )}
@@ -45,7 +45,7 @@ export function ClaudeLoginCta({ describedBy }: { describedBy?: string }) {
       <span role="status" className="sr-only">
         {login?.disabled ? "Connexion à Claude en cours…" : ""}
       </span>
-      {invitation.manualHelp && <p className="text-sm text-[#78350F]">{invitation.manualHelp}</p>}
+      {invitation.manualHelp && <p className="text-sm text-warning">{invitation.manualHelp}</p>}
     </>
   );
 }

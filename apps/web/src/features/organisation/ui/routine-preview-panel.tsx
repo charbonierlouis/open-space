@@ -24,7 +24,7 @@ export function RoutinePreviewPanel({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-2 rounded-2xl bg-[#F5F3EF] p-3 text-sm"
+      className="flex flex-col gap-2 rounded-2xl bg-surface2 p-3 text-sm"
     >
       <h3 id={headingId} className="font-bold">
         Prochaines fois
@@ -34,13 +34,13 @@ export function RoutinePreviewPanel({
       </p>
       <div className="flex flex-col gap-2">
         {preview.status === "incomplete" ? (
-          <p className="text-[#4B4A55]">{preview.message}</p>
+          <p className="text-muted">{preview.message}</p>
         ) : (
           <>
             <p className="font-semibold">
               {preview.summary}
               {preview.approximateTime && (
-                <span className="font-normal text-[#4B4A55]"> · {preview.approximateTime}</span>
+                <span className="font-normal text-muted"> · {preview.approximateTime}</span>
               )}
             </p>
             {preview.runs.length === 0 ? (
@@ -52,16 +52,16 @@ export function RoutinePreviewPanel({
                 ))}
               </ol>
             )}
-            <p className="text-[#4B4A55]">{preview.cost.text}</p>
+            <p className="text-muted">{preview.cost.text}</p>
             {preview.cost.alert && (
-              <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 font-medium text-[#78350F]">
+              <p className="rounded-xl bg-warning/10 px-3 py-2 font-medium text-warning">
                 {preview.cost.alert}
               </p>
             )}
           </>
         )}
       </div>
-      <p className="text-xs text-[#4B4A55]">{GRANULARITY_NOTE}</p>
+      <p className="text-xs text-muted">{GRANULARITY_NOTE}</p>
     </section>
   );
 }

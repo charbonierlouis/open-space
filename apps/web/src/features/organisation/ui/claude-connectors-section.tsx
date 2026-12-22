@@ -19,10 +19,10 @@ import { useClaudeConnectors } from "./use-claude-connectors";
 
 /** Couleur de l'état selon son ton (contraste AA sur fond blanc). */
 const TONES: Record<ConnectorTone, string> = {
-  ok: "text-[#065F46]",
-  warning: "text-[#78350F]",
-  error: "text-[#B91C1C]",
-  neutral: "text-[#5B5A66]",
+  ok: "text-success",
+  warning: "text-warning",
+  error: "text-danger",
+  neutral: "text-muted",
 };
 
 function NoticeLine({
@@ -37,7 +37,7 @@ function NoticeLine({
   return (
     <div className="flex flex-wrap items-start gap-2">
       <p
-        className={`flex-1 text-sm font-medium ${tone === "error" ? "text-red-700" : "text-[#065F46]"}`}
+        className={`flex-1 text-sm font-medium ${tone === "error" ? "text-danger" : "text-success"}`}
       >
         {text}
       </p>
@@ -65,7 +65,7 @@ function Row({
   return (
     <li
       aria-busy={working || undefined}
-      className="flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2"
+      className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-surface p-2"
     >
       <div className="flex flex-wrap items-center gap-3">
         <ToolBadge initial={row.initial} />
@@ -73,17 +73,17 @@ function Row({
           <p id={`${uid}-name`} className="text-sm font-bold break-words">
             {row.name}
           </p>
-          <p className="text-xs text-[#5B5A66]">{row.scopeLabel}</p>
-          {row.detail && <p className="font-mono text-xs break-all text-[#5B5A66]">{row.detail}</p>}
+          <p className="text-xs text-muted">{row.scopeLabel}</p>
+          {row.detail && <p className="font-mono text-xs break-all text-muted">{row.detail}</p>}
           <p id={`${uid}-status`} className={`text-xs font-semibold ${TONES[row.tone]}`}>
             {row.statusLabel}
           </p>
           {row.awaitingConsent && (
-            <p role="status" className="text-xs font-semibold text-[#78350F]">
+            <p role="status" className="text-xs font-semibold text-warning">
               {CONNECTORS_TEXT.awaitingConsent}
             </p>
           )}
-          {row.note && <p className="text-xs text-[#5B5A66]">{row.note}</p>}
+          {row.note && <p className="text-xs text-muted">{row.note}</p>}
         </div>
         {row.login && (
           <button
@@ -114,7 +114,7 @@ function Row({
         )}
       </div>
       {row.autoAllow && (
-        <div className="flex flex-col gap-1 border-t border-[#E4E1DA] pt-2">
+        <div className="flex flex-col gap-1 border-t border-line pt-2">
           <button
             type="button"
             role="switch"
@@ -129,20 +129,20 @@ function Row({
           >
             <span
               aria-hidden="true"
-              className={`flex h-6 w-11 shrink-0 items-center rounded-full border-2 px-0.5 ${row.autoAllow.checked ? "justify-end border-[#4338CA] bg-[#4338CA]" : "justify-start border-[#5B5A66] bg-white"}`}
+              className={`flex h-6 w-11 shrink-0 items-center rounded-full border-2 px-0.5 ${row.autoAllow.checked ? "justify-end border-accent bg-accent-hover" : "justify-start border-line-strong bg-surface"}`}
             >
               <span
-                className={`size-4 rounded-full ${row.autoAllow.checked ? "bg-white" : "bg-[#5B5A66]"}`}
+                className={`size-4 rounded-full ${row.autoAllow.checked ? "bg-surface" : "bg-line-strong"}`}
               />
             </span>
             <span>{row.autoAllow.label}</span>
-            <span className="text-xs font-bold text-[#3F3E4A]">{row.autoAllow.stateLabel}</span>
+            <span className="text-xs font-bold text-ink">{row.autoAllow.stateLabel}</span>
           </button>
-          <p id={`${uid}-auto-warning`} className="text-xs text-[#5B5A66]">
+          <p id={`${uid}-auto-warning`} className="text-xs text-muted">
             {row.autoAllow.warning}
           </p>
           {row.autoAllow.reason && (
-            <p id={`${uid}-auto-reason`} className="text-xs font-semibold text-[#3F3E4A]">
+            <p id={`${uid}-auto-reason`} className="text-xs font-semibold text-ink">
               {row.autoAllow.reason}
             </p>
           )}
@@ -186,7 +186,7 @@ export function ClaudeConnectorsSection({
       <h3 id={`${uid}-title`} ref={heading} tabIndex={-1} className="text-lg font-bold">
         {CONNECTORS_TEXT.heading}
       </h3>
-      <p className="text-sm text-[#3F3E4A]">{CONNECTORS_TEXT.intro}</p>
+      <p className="text-sm text-ink">{CONNECTORS_TEXT.intro}</p>
 
       {/* Deux régions toujours présentes (une région dont le rôle change n'est pas annoncée). */}
       <div role="status" className={notice?.tone === "ok" ? "" : "sr-only"}>
@@ -200,20 +200,20 @@ export function ClaudeConnectorsSection({
         )}
       </div>
 
-      {view.kind === "not_linked" && <p className="text-sm text-[#5B5A66]">{view.message}</p>}
+      {view.kind === "not_linked" && <p className="text-sm text-muted">{view.message}</p>}
       {view.kind === "loading" && (
-        <p role="status" className="text-sm text-[#5B5A66]">
+        <p role="status" className="text-sm text-muted">
           Lecture des connecteurs de Claude Code…
         </p>
       )}
       {view.kind === "unavailable" && (
-        <p role="status" className="text-sm font-medium text-[#78350F]">
+        <p role="status" className="text-sm font-medium text-warning">
           {view.message}
         </p>
       )}
       {view.kind === "ready" && (
         <>
-          {view.empty && <p className="text-sm text-[#5B5A66]">{view.empty}</p>}
+          {view.empty && <p className="text-sm text-muted">{view.empty}</p>}
           {view.rows.length > 0 && (
             <ul aria-label="Connecteurs de Claude Code" className="flex flex-col gap-2">
               {view.rows.map((row) => (
@@ -232,7 +232,7 @@ export function ClaudeConnectorsSection({
               ))}
             </ul>
           )}
-          {view.truncatedNote && <p className="text-sm text-[#5B5A66]">{view.truncatedNote}</p>}
+          {view.truncatedNote && <p className="text-sm text-muted">{view.truncatedNote}</p>}
         </>
       )}
 

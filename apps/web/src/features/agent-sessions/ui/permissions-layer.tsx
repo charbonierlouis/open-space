@@ -269,7 +269,7 @@ export function PermissionsLayer({
             ref={pillRef}
             type="button"
             onClick={() => show({ id: pending[0]!.requestId, index: 0 }, "pill")}
-            className={`pointer-events-auto rounded-full bg-[#FEF3C7] px-4 py-2 text-sm font-bold text-[#92400E] shadow-[0_8px_24px_rgba(28,27,34,0.25)] ${FOCUS_RING}`}
+            className={`pointer-events-auto rounded-full bg-warning/10 px-4 py-2 text-sm font-bold text-warning shadow-[0_8px_24px_rgba(28,27,34,0.25)] ${FOCUS_RING}`}
           >
             {pending.length === 1
               ? "1 demande en attente"
@@ -293,7 +293,7 @@ export function PermissionsLayer({
                   aria-label="Demande précédente"
                   disabled={current.index === 0}
                   onClick={() => show(stepFocus(pending, current.index, -1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-zinc-100 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ‹
                 </button>
@@ -305,7 +305,7 @@ export function PermissionsLayer({
                   aria-label="Demande suivante"
                   disabled={current.index === pending.length - 1}
                   onClick={() => show(stepFocus(pending, current.index, 1))}
-                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-zinc-100 disabled:opacity-40 ${FOCUS_RING}`}
+                  className={`size-11 rounded-2xl text-lg enabled:hover:bg-surface2 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   ›
                 </button>
@@ -330,40 +330,40 @@ export function PermissionsLayer({
                     if (next) show(next);
                     else setOpen(null);
                   }}
-                  className={`h-11 rounded-2xl bg-[#4F46E5] px-4 text-sm font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+                  className={`h-11 rounded-2xl bg-accent px-4 text-sm font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
                 >
                   Demande suivante
                 </button>
               </div>
             )}
             {grantFailure && (
-              <p role="alert" className="text-sm font-bold text-[#B91C1C]">
+              <p role="alert" className="text-sm font-bold text-danger">
                 {grantFailure}
               </p>
             )}
             {awaitingConsent && (
-              <p role="status" className="text-sm font-bold text-[#78350F]">
+              <p role="status" className="text-sm font-bold text-warning">
                 Confirmez sur votre ordinateur…
               </p>
             )}
             {connectorOffer && (
-              <p id="connector-trust-hint" className="text-sm text-[#5B5A66]">
+              <p id="connector-trust-hint" className="text-sm text-muted">
                 {connectorOffer.hint}
               </p>
             )}
             {offer && (
-              <p id="always-allow-hint" className="text-sm text-[#5B5A66]">
+              <p id="always-allow-hint" className="text-sm text-muted">
                 {offer.hint}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
-              <p className="text-sm text-[#5B5A66]">{view?.countdown ?? ""}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+              <p className="text-sm text-muted">{view?.countdown ?? ""}</p>
               <div className="flex gap-3 max-sm:w-full">
                 <button
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(false)}
-                  className={`h-12 rounded-2xl border border-zinc-300 px-6 font-bold text-[#B91C1C] enabled:hover:bg-zinc-50 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`h-12 rounded-2xl border border-line-strong px-6 font-bold text-danger enabled:hover:bg-surface2 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                 >
                   Refuser
                 </button>
@@ -373,7 +373,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="connector-trust-hint"
                     onClick={() => void trustThisConnector()}
-                    className={`min-h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`min-h-12 rounded-2xl border border-accent px-6 font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                   >
                     {awaitingConsent ? "Accord en attente…" : connectorOffer.buttonLabel}
                   </button>
@@ -384,7 +384,7 @@ export function PermissionsLayer({
                     disabled={!view || granting}
                     aria-describedby="always-allow-hint"
                     onClick={() => void grant()}
-                    className={`h-12 rounded-2xl border border-[#4F46E5] px-6 font-bold text-[#4338CA] enabled:hover:bg-[#EEF2FF] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                    className={`h-12 rounded-2xl border border-accent px-6 font-bold text-accent enabled:hover:bg-accent/10 disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                   >
                     {granting && !awaitingConsent ? "Enregistrement…" : offer.buttonLabel}
                   </button>
@@ -393,7 +393,7 @@ export function PermissionsLayer({
                   type="button"
                   disabled={!view || granting}
                   onClick={() => respond(true)}
-                  className={`h-12 rounded-2xl bg-[#4F46E5] px-6 font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
+                  className={`h-12 rounded-2xl bg-accent px-6 font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-40 max-sm:flex-1 ${FOCUS_RING}`}
                 >
                   Autoriser
                 </button>

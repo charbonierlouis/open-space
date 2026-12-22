@@ -26,7 +26,7 @@ export function ClerkAccountMenu({
   const clerk = useClerk();
   // Identité pas encore chargée : un rond neutre, sans menu (ni faux « mode développement »).
   if (!isLoaded || !user) {
-    return <span aria-hidden="true" className="size-12 rounded-2xl bg-white/70" />;
+    return <span aria-hidden="true" className="size-12 rounded-2xl bg-surface/70" />;
   }
   const view = accountMenuView({
     mode: "clerk",

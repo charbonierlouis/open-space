@@ -154,7 +154,7 @@ export function RoutineScheduleFields({
             aria-invalid={scheduleError ? true : undefined}
             aria-describedby={`${uid}-cron-hint${scheduleError ? ` ${uid}-schedule-error` : ""}`}
           />
-          <p id={`${uid}-cron-hint`} className="mt-1 text-xs text-[#4B4A55]">
+          <p id={`${uid}-cron-hint`} className="mt-1 text-xs text-muted">
             Cinq champs : minute, heure, jour du mois, mois, jour de la semaine. Une exécution
             toutes les 15 minutes au plus.
           </p>

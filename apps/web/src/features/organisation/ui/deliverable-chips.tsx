@@ -31,7 +31,7 @@ export function DeliverableChips({ taskId }: { taskId: Id }) {
               aria-label={chip.description}
               aria-haspopup="dialog"
               onClick={() => setOpenId(chip.id)}
-              className={`min-h-11 max-w-full truncate rounded-full border border-[#C7D2FE] bg-[#EEF2FF] px-4 text-sm font-bold text-[#312E81] hover:bg-[#E0E7FF] ${FOCUS_RING}`}
+              className={`min-h-11 max-w-full truncate rounded-full border border-accent/10 bg-accent/10 px-4 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
             >
               {chip.label}
             </button>

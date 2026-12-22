@@ -48,10 +48,10 @@ export function AgentToolsSection({
     return (
       <section
         aria-labelledby={`${uid}-title`}
-        className="flex flex-col gap-2 border-t border-[#E4E4EB] pt-4"
+        className="flex flex-col gap-2 border-t border-line pt-4"
       >
         {heading}
-        <p role="status" className="text-sm text-[#5B5A66]">
+        <p role="status" className="text-sm text-muted">
           Chargement des outils…
         </p>
       </section>
@@ -61,16 +61,16 @@ export function AgentToolsSection({
     return (
       <section
         aria-labelledby={`${uid}-title`}
-        className="flex flex-col items-start gap-2 border-t border-[#E4E4EB] pt-4"
+        className="flex flex-col items-start gap-2 border-t border-line pt-4"
       >
         {heading}
-        <p role="alert" className="text-sm font-medium text-amber-800">
+        <p role="alert" className="text-sm font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
         <button
           type="button"
           onClick={retry}
-          className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] underline ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl px-3 text-sm font-bold text-accent underline ${FOCUS_RING}`}
         >
           Réessayer
         </button>
@@ -102,7 +102,7 @@ export function AgentToolsSection({
   return (
     <section
       aria-labelledby={`${uid}-title`}
-      className="flex flex-col gap-4 border-t border-[#E4E4EB] pt-4"
+      className="flex flex-col gap-4 border-t border-line pt-4"
     >
       {heading}
       <div className="flex flex-col gap-2">
@@ -112,17 +112,17 @@ export function AgentToolsSection({
             {effective.rows.map((row) => (
               <li
                 key={row.id}
-                className="flex items-center gap-2 rounded-full border border-[#D4D4DE] bg-white py-1 pr-3 pl-1"
+                className="flex items-center gap-2 rounded-full border border-line-strong bg-surface py-1 pr-3 pl-1"
               >
                 <ToolBadge initial={row.initial} />
                 <span className="text-sm font-semibold">{row.name}</span>
-                <span className="text-xs text-[#5B5A66]">{row.kindLabel}</span>
+                <span className="text-xs text-muted">{row.kindLabel}</span>
               </li>
             ))}
           </ul>
         )}
         {effective.limits.map((limit) => (
-          <p key={limit.level} className="text-sm text-[#3F3E4A]">
+          <p key={limit.level} className="text-sm text-ink">
             {limit.text}{" "}
             <button
               type="button"
@@ -131,7 +131,7 @@ export function AgentToolsSection({
                 else editor.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
               }}
               disabled={limit.level === "office" && !onOpenOffices}
-              className={`min-h-11 rounded-xl px-1 text-sm font-bold text-[#4338CA] underline disabled:no-underline disabled:opacity-60 ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl px-1 text-sm font-bold text-accent underline disabled:no-underline disabled:opacity-60 ${FOCUS_RING}`}
             >
               {limit.linkLabel}
             </button>
@@ -158,8 +158,8 @@ export function AgentToolsSection({
             className={
               message
                 ? message.ok
-                  ? "text-sm font-medium text-[#065F46]"
-                  : "text-sm font-medium text-red-700"
+                  ? "text-sm font-medium text-success"
+                  : "text-sm font-medium text-danger"
                 : "sr-only"
             }
           >
@@ -169,7 +169,7 @@ export function AgentToolsSection({
             type="button"
             disabled={pending || !changed}
             onClick={() => void save()}
-            className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
             {pending ? "Enregistrement…" : "Enregistrer les outils"}
           </button>

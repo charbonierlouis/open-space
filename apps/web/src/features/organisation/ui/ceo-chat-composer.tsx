@@ -56,13 +56,10 @@ export function CeoChatComposer({
         event.preventDefault();
         void submit();
       }}
-      className="grid gap-2 border-t border-[#E6E3DC] bg-white p-3"
+      className="grid gap-2 border-t border-line bg-surface p-3"
     >
       {sendError && (
-        <p
-          role="alert"
-          className="rounded-lg bg-[#FEE2E2] px-3 py-2 text-sm font-bold text-[#7F1D1D]"
-        >
+        <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm font-bold text-danger">
           {sendError}
         </p>
       )}
@@ -80,12 +77,12 @@ export function CeoChatComposer({
         aria-invalid={view.overLimit ? true : undefined}
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className={`max-h-32 w-full resize-none rounded-xl bg-white px-3 py-2 text-sm text-[#1C1B22] ring-1 ring-[#8B8798] placeholder:text-[#5B5A66] disabled:bg-zinc-100 ${FOCUS_RING}`}
+        className={`max-h-32 w-full resize-none rounded-xl bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong placeholder:text-muted disabled:bg-surface2 ${FOCUS_RING}`}
       />
       <div className="flex items-center justify-between gap-2">
         <p
           id={`${id}-counter`}
-          className={`text-xs ${view.overLimit ? "font-bold text-[#B91C1C]" : "text-[#3F3D4A]"}`}
+          className={`text-xs ${view.overLimit ? "font-bold text-danger" : "text-ink"}`}
         >
           {view.counter}
         </p>
@@ -94,7 +91,7 @@ export function CeoChatComposer({
             <button
               type="button"
               onClick={onCancel}
-              className={`min-h-11 rounded-xl bg-white px-3 py-2 text-sm font-bold text-[#1C1B22] ring-1 ring-[#CFCBC0] hover:bg-zinc-100 ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl bg-surface px-3 py-2 text-sm font-bold text-ink ring-1 ring-line hover:bg-surface2 ${FOCUS_RING}`}
             >
               Arrêter
             </button>
@@ -102,7 +99,7 @@ export function CeoChatComposer({
           <button
             type="submit"
             disabled={!view.canSend || sending}
-            className={`flex min-h-11 items-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+            className={`flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
           >
             <SendIcon className="size-4" />
             Envoyer

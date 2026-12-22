@@ -45,7 +45,7 @@ export function AgentTabs({
       <div
         role="tablist"
         aria-label="Vue de l'agent"
-        className="mx-4 mb-3 flex gap-1 rounded-2xl bg-[#F1EFEA] p-1"
+        className="mx-4 mb-3 flex gap-1 rounded-2xl bg-surface2 p-1"
         onKeyDown={onKeyDown}
       >
         {tabs.map((tab, index) => (
@@ -62,7 +62,7 @@ export function AgentTabs({
             tabIndex={index === current ? 0 : -1}
             onClick={() => onSelect(tab.id)}
             className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-bold ${FOCUS_RING} ${
-              index === current ? "bg-white text-[#1C1B22] shadow-sm" : "text-[#55546A]"
+              index === current ? "bg-surface text-ink shadow-sm" : "text-muted"
             }`}
           >
             {tab.label}

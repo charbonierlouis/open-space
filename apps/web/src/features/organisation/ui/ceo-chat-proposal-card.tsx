@@ -24,9 +24,9 @@ export interface ChatTeamMember {
 }
 
 const BUTTON = `rounded-xl px-3 py-2 text-sm font-bold ${FOCUS_RING} disabled:cursor-not-allowed disabled:opacity-60`;
-const PRIMARY = `${BUTTON} min-h-11 bg-[#4F46E5] text-white hover:bg-[#4338CA]`;
-const SECONDARY = `${BUTTON} min-h-11 bg-white text-[#1C1B22] ring-1 ring-[#CFCBC0] hover:bg-zinc-100`;
-const FIELD = `w-full rounded-lg bg-white px-3 py-2 text-sm text-[#1C1B22] ring-1 ring-[#8B8798] ${FOCUS_RING}`;
+const PRIMARY = `${BUTTON} min-h-11 bg-accent text-on-accent hover:bg-accent-hover`;
+const SECONDARY = `${BUTTON} min-h-11 bg-surface text-ink ring-1 ring-line hover:bg-surface2`;
+const FIELD = `w-full rounded-lg bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line-strong ${FOCUS_RING}`;
 
 /**
  * Formulaire « Modifier » : le titre, la description et l'agent proposés, corrigeables avant de créer
@@ -77,7 +77,7 @@ function EditForm({
   return (
     <form onSubmit={submit} onKeyDown={onKeyDown} className="mt-3 grid gap-3" noValidate>
       <div className="grid gap-1">
-        <label htmlFor={`${id}-title`} className="text-xs font-bold text-[#3F3D4A]">
+        <label htmlFor={`${id}-title`} className="text-xs font-bold text-ink">
           Titre
         </label>
         <input
@@ -91,13 +91,13 @@ function EditForm({
           className={FIELD}
         />
         {errors.title && (
-          <p id={`${id}-title-error`} className="text-xs font-bold text-[#B91C1C]">
+          <p id={`${id}-title-error`} className="text-xs font-bold text-danger">
             {errors.title}
           </p>
         )}
       </div>
       <div className="grid gap-1">
-        <label htmlFor={`${id}-description`} className="text-xs font-bold text-[#3F3D4A]">
+        <label htmlFor={`${id}-description`} className="text-xs font-bold text-ink">
           Description
         </label>
         <textarea
@@ -109,7 +109,7 @@ function EditForm({
         />
       </div>
       <div className="grid gap-1">
-        <label htmlFor={`${id}-agent`} className="text-xs font-bold text-[#3F3D4A]">
+        <label htmlFor={`${id}-agent`} className="text-xs font-bold text-ink">
           Agent
         </label>
         <select
@@ -127,7 +127,7 @@ function EditForm({
           ))}
         </select>
         {errors.agentId && (
-          <p id={`${id}-agent-error`} className="text-xs font-bold text-[#B91C1C]">
+          <p id={`${id}-agent-error`} className="text-xs font-bold text-danger">
             {errors.agentId}
           </p>
         )}
@@ -174,34 +174,34 @@ export function CeoChatProposalCard({
   return (
     <article
       aria-label={`${kindLabel} : ${card.title}`}
-      className="mt-2 rounded-2xl bg-white p-3 text-[#1C1B22] shadow-sm ring-1 ring-[#CFCBC0]"
+      className="mt-2 rounded-2xl bg-surface p-3 text-ink shadow-sm ring-1 ring-line"
     >
-      <p className="text-xs font-bold tracking-wide text-[#4338CA] uppercase">{kindLabel}</p>
+      <p className="text-xs font-bold tracking-wide text-accent uppercase">{kindLabel}</p>
       <h3 className="mt-1 text-sm font-bold break-words">{card.title}</h3>
       {card.description && !form && (
-        <p className="mt-1 line-clamp-4 text-sm break-words whitespace-pre-wrap text-[#3F3D4A]">
+        <p className="mt-1 line-clamp-4 text-sm break-words whitespace-pre-wrap text-ink">
           {card.description}
         </p>
       )}
       {!form && (
         <dl className="mt-2 grid gap-1 text-sm">
           <div className="flex gap-2">
-            <dt className="shrink-0 font-bold text-[#3F3D4A]">Bureau</dt>
+            <dt className="shrink-0 font-bold text-ink">Bureau</dt>
             <dd className="min-w-0 break-words">{card.officeName}</dd>
           </div>
           <div className="flex gap-2">
-            <dt className="shrink-0 font-bold text-[#3F3D4A]">Agent</dt>
+            <dt className="shrink-0 font-bold text-ink">Agent</dt>
             <dd className="min-w-0 break-words">{card.agentName}</dd>
           </div>
           {card.schedule !== null && (
             <div className="flex gap-2">
-              <dt className="shrink-0 font-bold text-[#3F3D4A]">Planning</dt>
+              <dt className="shrink-0 font-bold text-ink">Planning</dt>
               <dd className="min-w-0 break-words">{card.schedule}</dd>
             </div>
           )}
           {card.nextRuns.length > 0 && (
             <div className="flex gap-2">
-              <dt className="shrink-0 font-bold text-[#3F3D4A]">Prochaines exécutions</dt>
+              <dt className="shrink-0 font-bold text-ink">Prochaines exécutions</dt>
               <dd className="min-w-0">
                 <ul className="list-disc pl-4">
                   {card.nextRuns.map((run) => (
@@ -214,7 +214,7 @@ export function CeoChatProposalCard({
             </div>
           )}
           <div className="flex gap-2">
-            <dt className="shrink-0 font-bold text-[#3F3D4A]">Pourquoi</dt>
+            <dt className="shrink-0 font-bold text-ink">Pourquoi</dt>
             <dd className="min-w-0 break-words">{card.reason}</dd>
           </div>
         </dl>
@@ -224,7 +224,7 @@ export function CeoChatProposalCard({
         <p
           id={errorId}
           role="alert"
-          className="mt-2 rounded-lg bg-[#FEE2E2] px-3 py-2 text-sm font-bold text-[#7F1D1D]"
+          className="mt-2 rounded-lg bg-danger/10 px-3 py-2 text-sm font-bold text-danger"
         >
           {card.error}
         </p>
@@ -270,7 +270,7 @@ export function CeoChatProposalCard({
       ) : (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p
-            className={`flex items-center gap-1 text-sm font-bold ${card.status === "accepted" ? "text-[#14532D]" : "text-[#3F3D4A]"}`}
+            className={`flex items-center gap-1 text-sm font-bold ${card.status === "accepted" ? "text-success" : "text-ink"}`}
           >
             {card.status === "accepted" && <CheckIcon className="size-4" />}
             {card.statusLabel}

@@ -39,7 +39,7 @@ const COMPONENTS: Components = {
         })
       : null,
   img: ({ alt }) =>
-    createElement("span", { className: "italic text-[#55546A]" }, `[image : ${alt ?? ""}]`),
+    createElement("span", { className: "italic text-muted" }, `[image : ${alt ?? ""}]`),
 };
 
 export function markdownElement(source: string): ReactElement {

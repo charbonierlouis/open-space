@@ -72,16 +72,16 @@ export function ShopCatalogue({
               onClick={() => onFilterChange(item.id)}
               className={`min-h-11 shrink-0 rounded-full px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
                 filter === item.id
-                  ? "bg-[#4F46E5] text-white"
-                  : "bg-[#EEF2FF] text-[#4338CA] hover:bg-[#E0E7FF]"
+                  ? "bg-accent text-on-accent"
+                  : "bg-accent/10 text-accent hover:bg-accent/10"
               }`}
             >
               {item.label}
             </button>
           ))}
         </div>
-        <p className="flex items-center gap-1.5 text-sm text-[#5B5A66] max-sm:hidden">
-          <HandIcon className="size-4 shrink-0 text-[#B45309]" />
+        <p className="flex items-center gap-1.5 text-sm text-muted max-sm:hidden">
+          <HandIcon className="size-4 shrink-0 text-warning" />
           <span>{PERMISSION_LEGEND}</span>
         </p>
       </div>
@@ -95,12 +95,12 @@ export function ShopCatalogue({
             Mes agents
           </h3>
           {customError && (
-            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-amber-800">
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-warning">
               <p>{customError.message}</p>
               <button
                 type="button"
                 onClick={onRetryCustom}
-                className={`min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 ${FOCUS_RING}`}
+                className={`min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 ${FOCUS_RING}`}
               >
                 {customError.retryLabel}
               </button>
@@ -112,11 +112,11 @@ export function ShopCatalogue({
                 type="button"
                 id={createButtonId}
                 onClick={onCreate}
-                className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-[#818CF8] bg-[#F5F7FF] p-4 text-center text-[#3730A3] hover:bg-[#EEF2FF] max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left ${FOCUS_RING}`}
+                className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-accent bg-accent/10 p-4 text-center text-accent hover:bg-accent/10 max-sm:min-h-0 max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:rounded-2xl max-sm:p-3 max-sm:text-left ${FOCUS_RING}`}
               >
                 <span
                   aria-hidden="true"
-                  className="flex size-12 items-center justify-center rounded-full bg-[#E0E7FF] max-sm:size-11"
+                  className="flex size-12 items-center justify-center rounded-full bg-accent/10 max-sm:size-11"
                 >
                   <PlusIcon />
                 </span>
@@ -156,7 +156,7 @@ export function ShopCatalogue({
           </ul>
         </section>
       )}
-      <p className="text-xs text-[#5B5A66]">{SAFETY_FOOTNOTE}</p>
+      <p className="text-xs text-muted">{SAFETY_FOOTNOTE}</p>
     </div>
   );
 }
@@ -178,32 +178,32 @@ function ShopCardItem({
     <li>
       <article
         aria-labelledby={`${uid}-${card.id}`}
-        className="flex h-full flex-col gap-3 rounded-[22px] bg-white p-5 shadow-[0_0_0_1px_#E4E4EB] max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
+        className="flex h-full flex-col gap-3 rounded-[22px] bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:rounded-2xl max-sm:p-3"
       >
         <span
           aria-hidden="true"
-          className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-[#1C1B22] max-sm:size-11"
+          className="flex size-[52px] shrink-0 items-center justify-center rounded-full text-xl font-bold text-ink max-sm:size-11"
           style={{ background: card.avatarBackground }}
         >
           {card.initial}
         </span>
         <div className="min-w-0 sm:-mt-1">
           {card.createdByUser && (
-            <p className="mb-1 inline-block rounded-full bg-[#CCFBF1] px-2 py-0.5 text-[11px] font-bold text-[#115E59]">
+            <p className="mb-1 inline-block rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-bold text-success">
               Créé par vous
             </p>
           )}
           {card.hired && (
-            <p className="mb-1 ml-1 inline-block rounded-full bg-[#E4E4EB] px-2 py-0.5 text-[11px] font-bold text-[#3F3E4A] first:ml-0">
+            <p className="mb-1 ml-1 inline-block rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-ink first:ml-0">
               Déjà embauché
             </p>
           )}
           <h3 id={`${uid}-${card.id}`} className="text-[17px] font-bold">
             {card.name}
           </h3>
-          <p className="text-[13px] break-words text-[#5B5A66]">{card.role}</p>
+          <p className="text-[13px] break-words text-muted">{card.role}</p>
         </div>
-        <p className="text-sm text-[#3F3E4A] max-sm:hidden">{card.description}</p>
+        <p className="text-sm text-ink max-sm:hidden">{card.description}</p>
         <div className="flex flex-1 flex-col gap-1 max-sm:hidden">
           <CapabilityList sections={card.permissions} />
         </div>
@@ -224,8 +224,8 @@ function ShopCardItem({
           }}
           className={`min-h-11 rounded-2xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
             card.hired
-              ? "cursor-not-allowed bg-[#E4E4EB] text-[#3F3E4A]"
-              : "bg-[#4F46E5] text-white hover:bg-[#4338CA]"
+              ? "cursor-not-allowed bg-line text-ink"
+              : "bg-accent text-on-accent hover:bg-accent-hover"
           }`}
         >
           Embaucher<span className="max-sm:hidden"> {card.name}</span>

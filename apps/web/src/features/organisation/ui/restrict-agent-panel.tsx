@@ -18,8 +18,8 @@ import {
 
 type Step = "closed" | "choosing" | "confirming";
 
-const secondary = `min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`;
-const primary = `min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
+const secondary = `min-h-11 rounded-xl border border-line-strong bg-surface px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`;
+const primary = `min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${FOCUS_RING}`;
 
 /**
  * « Restreindre » un agent d'avant les permissions (#185), en trois temps : le bouton, le choix des
@@ -85,7 +85,7 @@ export function RestrictAgentPanel({
             setSelected(DEFAULT_RESTRICTION);
             go("choosing");
           }}
-          className={`min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
         >
           {restrictActionLabel(agent.name)}
         </button>
@@ -97,7 +97,7 @@ export function RestrictAgentPanel({
     const rows = restrictionRows(agent, selected);
     const blocked = continueBlockedReason(selected);
     return (
-      <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-[#D4D4DE] p-3">
+      <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-line-strong p-3">
         <legend className="sr-only">Capacités de {agent.name}</legend>
         <h4 ref={choiceTitle} tabIndex={-1} className="text-sm font-bold outline-none">
           Choisir ce que {agent.name} pourra faire
@@ -105,18 +105,18 @@ export function RestrictAgentPanel({
         <ul className="flex flex-col gap-2">
           {rows.map((row) => (
             <li key={row.capability}>
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[#D4D4DE] p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]">
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line-strong p-3 has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
                 <input
                   type="checkbox"
                   checked={row.checked}
                   onChange={() =>
                     setSelected((current) => toggleCapability(current, row.capability))
                   }
-                  className="size-5 shrink-0 accent-[#4F46E5]"
+                  className="size-5 shrink-0 accent-accent"
                 />
                 <span className="flex flex-1 flex-wrap items-center justify-between gap-2 text-sm">
                   <span>{row.label}</span>
-                  <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]">
+                  <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-bold text-accent">
                     {row.status}
                   </span>
                 </span>
@@ -125,7 +125,7 @@ export function RestrictAgentPanel({
           ))}
         </ul>
         {blocked && (
-          <p id={`${uid}-blocked`} className="text-sm text-[#78350F]">
+          <p id={`${uid}-blocked`} className="text-sm text-warning">
             {blocked}
           </p>
         )}
@@ -153,7 +153,7 @@ export function RestrictAgentPanel({
     <div
       role="group"
       aria-labelledby={`${uid}-confirm`}
-      className="flex flex-col gap-3 rounded-xl border border-[#B45309] bg-[#FFFBEB] p-3"
+      className="flex flex-col gap-3 rounded-xl border border-warning bg-warning/10 p-3"
     >
       <h4
         id={`${uid}-confirm`}
@@ -163,14 +163,14 @@ export function RestrictAgentPanel({
       >
         {confirmation.title}
       </h4>
-      <ul className="flex flex-col gap-1 text-sm text-[#4B4A55]">
+      <ul className="flex flex-col gap-1 text-sm text-muted">
         {rows.map((row) => (
           <li key={row.capability}>
             {row.label} : {row.status}
           </li>
         ))}
       </ul>
-      <ul className="list-disc pl-5 text-sm text-[#78350F]">
+      <ul className="list-disc pl-5 text-sm text-warning">
         {confirmation.consequences.map((line) => (
           <li key={line}>{line}</li>
         ))}

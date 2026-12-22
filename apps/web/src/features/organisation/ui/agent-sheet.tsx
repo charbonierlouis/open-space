@@ -35,10 +35,10 @@ import { useOrganisation } from "./organisation-provider";
 import type { TeamFocusRegistry } from "./team-focus";
 
 const input =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 const label = "mb-1.5 block text-sm font-bold";
-const errorText = "mt-1 text-sm text-red-700";
+const errorText = "mt-1 text-sm text-danger";
 
 type Target = AgentShownField | "heading" | "save";
 
@@ -196,7 +196,7 @@ export function AgentSheet({
             ref={(element) => registry.sheetBack(element)}
             aria-describedby={`${uid}-title`}
             onClick={onBack}
-            className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] ${FOCUS_RING}`}
+            className={`-ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
           >
             <ArrowLeftIcon className="size-4" />
             Mon équipe
@@ -211,7 +211,7 @@ export function AgentSheet({
             background: avatarBackground(agent.appearance.color),
             boxShadow: `inset 0 0 0 3px ${agent.appearance.color}`,
           }}
-          className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-[#1C1B22]"
+          className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-ink"
         >
           {agent.name.trim().charAt(0).toLocaleUpperCase("fr") || "?"}
         </span>
@@ -227,8 +227,8 @@ export function AgentSheet({
           >
             {agent.name}
           </h2>
-          <p className="truncate text-sm text-[#5B5A66]">{agent.role}</p>
-          <p className="text-sm text-[#5B5A66]">
+          <p className="truncate text-sm text-muted">{agent.role}</p>
+          <p className="text-sm text-muted">
             {office ? `${office.name} · ` : ""}
             {arrivalLabel(agent.createdAt, now)}
           </p>
@@ -245,12 +245,12 @@ export function AgentSheet({
             focusOffice(post.officeId);
             onViewPost();
           }}
-          className={`min-h-11 rounded-xl bg-[#EEF2FF] px-4 py-2 text-sm font-bold text-[#4338CA] hover:bg-[#E0E7FF] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl bg-accent/10 px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${FOCUS_RING}`}
         >
           Voir son poste
         </button>
         {post.explanation && (
-          <p id={`${uid}-post-help`} className="mt-1 text-sm text-[#5B5A66]">
+          <p id={`${uid}-post-help`} className="mt-1 text-sm text-muted">
             {post.explanation}
           </p>
         )}
@@ -341,7 +341,7 @@ export function AgentSheet({
                 </option>
               ))}
             </select>
-            <p id={`${uid}-office-help`} className="mt-1 text-xs text-[#5B5A66]">
+            <p id={`${uid}-office-help`} className="mt-1 text-xs text-muted">
               Changer de bureau place l&apos;agent au premier poste libre.
             </p>
           </div>
@@ -357,7 +357,7 @@ export function AgentSheet({
                 {APPROVAL_CHOICES.map((choice) => (
                   <label
                     key={choice.value}
-                    className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]"
+                    className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line-strong p-3 has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
                   >
                     <input
                       type="radio"
@@ -365,11 +365,11 @@ export function AgentSheet({
                       value={choice.value}
                       checked={form.toolApproval === choice.value}
                       onChange={() => edit({ toolApproval: choice.value })}
-                      className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
+                      className="mt-0.5 size-5 shrink-0 accent-accent"
                     />
                     <span>
                       <span className="block text-sm font-bold">{choice.label}</span>
-                      <span className="block text-sm text-[#5B5A66]">{choice.hint}</span>
+                      <span className="block text-sm text-muted">{choice.hint}</span>
                     </span>
                   </label>
                 ))}
@@ -397,7 +397,7 @@ export function AgentSheet({
               aria-describedby={describedBy("systemPrompt", `${uid}-prompt-help`)}
               className={input}
             />
-            <p id={`${uid}-prompt-help`} className="mt-1 text-xs text-[#5B5A66]">
+            <p id={`${uid}-prompt-help`} className="mt-1 text-xs text-muted">
               Comment l&apos;agent se comporte et ce qu&apos;il doit respecter.
             </p>
             <p
@@ -410,9 +410,9 @@ export function AgentSheet({
           </div>
         </fieldset>
 
-        <div className="sticky bottom-0 z-10 -mx-6 flex flex-col gap-2 border-t border-[#E4E4EB] bg-white px-6 pt-3 pb-3 max-sm:-mx-5 max-sm:px-5">
+        <div className="sticky bottom-0 z-10 -mx-6 flex flex-col gap-2 border-t border-line bg-surface px-6 pt-3 pb-3 max-sm:-mx-5 max-sm:px-5">
           {failure?.message && (
-            <p role="alert" className="text-sm font-medium text-red-700">
+            <p role="alert" className="text-sm font-medium text-danger">
               {failure.message}
             </p>
           )}
@@ -420,9 +420,9 @@ export function AgentSheet({
             role="status"
             className={
               unsaved
-                ? "text-sm font-medium text-amber-900"
+                ? "text-sm font-medium text-warning"
                 : saved
-                  ? "text-sm font-medium text-[#065F46]"
+                  ? "text-sm font-medium text-success"
                   : "sr-only"
             }
           >
@@ -433,12 +433,12 @@ export function AgentSheet({
               ref={saveButton}
               type="submit"
               disabled={pending || changes.count === 0}
-              className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={`min-h-12 w-full rounded-2xl bg-accent px-5 py-3 text-base font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
             >
               {pending ? "Enregistrement…" : saveLabel(changes.count)}
             </button>
           ) : (
-            <p className="text-sm text-[#5B5A66]">
+            <p className="text-sm text-muted">
               Le CEO est un agent système : sa fiche n&apos;est pas modifiable et il ne peut pas
               être renvoyé.
             </p>
@@ -453,13 +453,13 @@ export function AgentSheet({
       <AgentToolsSection agent={agent} onOpenOffices={onOpenOffices} />
 
       {editable && (
-        <div className="border-t border-[#E4E4EB] pt-4 pb-6">
+        <div className="border-t border-line pt-4 pb-6">
           <button
             type="button"
             ref={(element) => registry.dismissButton(element)}
             disabled={pending}
             onClick={onAskDismiss}
-            className={`min-h-11 w-full rounded-2xl border border-red-700 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 w-full rounded-2xl border border-danger px-4 py-2 text-sm font-bold text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
             Renvoyer {agent.name}
           </button>

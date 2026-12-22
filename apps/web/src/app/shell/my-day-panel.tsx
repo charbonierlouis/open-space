@@ -38,9 +38,9 @@ export function MyDayPanel() {
         figuresHeadingId={`${uid}-figures`}
         rankingHeadingId={`${uid}-ranking`}
       />
-      {dayView.partialNotice && <p className="text-sm text-[#55546A]">{dayView.partialNotice}</p>}
+      {dayView.partialNotice && <p className="text-sm text-muted">{dayView.partialNotice}</p>}
       {day.state.status === "unavailable" && (
-        <p className="text-sm text-[#55546A]">
+        <p className="text-sm text-muted">
           Le journal d&apos;activité n&apos;a pas pu être lu : les chiffres du jour peuvent être en
           retard.
         </p>

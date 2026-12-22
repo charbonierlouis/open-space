@@ -30,13 +30,13 @@ import { ProjectField } from "./project-field";
 type Mode = "rename" | "ambiance" | "tools" | "close" | "project";
 
 const secondary =
-  "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#4338CA] bg-[#EEF2FF] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 " +
+  "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-accent bg-accent/10 hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 " +
   FOCUS_RING;
 const quiet =
-  "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 " +
+  "min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-50 " +
   FOCUS_RING;
 const menuItem =
-  "flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-sm font-semibold text-[#1C1B22] enabled:hover:bg-zinc-100 aria-disabled:cursor-not-allowed aria-disabled:text-[#5B5A66] " +
+  "flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-sm font-semibold text-ink enabled:hover:bg-surface2 aria-disabled:cursor-not-allowed aria-disabled:text-muted " +
   FOCUS_RING;
 
 /**
@@ -255,9 +255,9 @@ export function OfficeCard({
   return (
     <article
       aria-labelledby={`${uid}-title`}
-      className="relative flex h-full flex-col overflow-visible rounded-[22px] bg-white p-3 shadow-[0_0_0_1px_#E4E4EB,0_2px_10px_rgba(28,27,34,0.06)]"
+      className="relative flex h-full flex-col overflow-visible rounded-[22px] bg-surface p-3 shadow-[0_0_0_1px_var(--color-line),0_2px_10px_rgba(28,27,34,0.06)]"
     >
-      <div className="h-[132px] overflow-hidden rounded-2xl bg-[#F4F4F8]">
+      <div className="h-[132px] overflow-hidden rounded-2xl bg-surface2">
         <OfficePreview
           seats={card.seats}
           occupantColors={occupantColors}
@@ -269,18 +269,18 @@ export function OfficeCard({
           {card.name}
         </h3>
         {card.project !== "" ? (
-          <p className="flex min-w-0 items-center gap-1.5 text-sm text-[#5B5A66]">
+          <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
             <FolderIcon className="size-4 shrink-0" />
             <span className="min-w-0 truncate">
               Projet : <span className="font-mono">{card.projectLine}</span>
             </span>
           </p>
         ) : (
-          card.projectLine !== null && <p className="text-sm text-[#5B5A66]">{card.projectLine}</p>
+          card.projectLine !== null && <p className="text-sm text-muted">{card.projectLine}</p>
         )}
         {card.needsProject && (
           <div className="flex flex-col items-start gap-1">
-            <p className="text-sm font-semibold text-amber-800">Aucun projet pour l&apos;instant</p>
+            <p className="text-sm font-semibold text-warning">Aucun projet pour l&apos;instant</p>
             <button
               type="button"
               onClick={() => openMode("project")}
@@ -298,7 +298,7 @@ export function OfficeCard({
                 <li
                   key={avatar.id}
                   title={avatar.name}
-                  className="flex size-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-[#1C1B22]"
+                  className="flex size-8 items-center justify-center rounded-full border-2 border-surface text-xs font-bold text-ink"
                   style={{ background: avatar.background }}
                 >
                   <span aria-hidden="true">{avatar.initial}</span>
@@ -307,24 +307,24 @@ export function OfficeCard({
               ))}
             </ul>
           ) : (
-            <span className="text-sm text-[#5B5A66]">Aucun agent</span>
+            <span className="text-sm text-muted">Aucun agent</span>
           )}
           {card.seatsLabel !== null && (
             <span className="text-sm font-bold whitespace-nowrap">{card.seatsLabel}</span>
           )}
         </div>
         {notice && (
-          <p role="status" className="text-sm font-medium text-green-800">
+          <p role="status" className="text-sm font-medium text-success">
             {notice}
           </p>
         )}
         {error && mode === null && (
-          <p role="alert" className="text-sm font-medium text-red-700">
+          <p role="alert" className="text-sm font-medium text-danger">
             {error}
           </p>
         )}
         {card.badge !== null && (
-          <p className="self-start rounded-full bg-[#FEF3C7] px-3 py-1.5 text-xs font-bold text-[#92400E]">
+          <p className="self-start rounded-full bg-warning/10 px-3 py-1.5 text-xs font-bold text-warning">
             {card.badge}
           </p>
         )}
@@ -348,13 +348,13 @@ export function OfficeCard({
                 aria-label={`Actions du bureau ${card.name}`}
                 disabled={pending}
                 onClick={() => setMenuOpen((open) => !open)}
-                className={`flex size-11 items-center justify-center rounded-xl text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+                className={`flex size-11 items-center justify-center rounded-xl text-ink hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
               >
                 <MoreIcon />
               </button>
               {menuOpen && (
                 <div
-                  className={`absolute right-0 z-10 w-60 rounded-2xl bg-white p-1.5 shadow-[0_0_0_1px_#E4E4EB,0_8px_24px_rgba(28,27,34,0.2)] ${placement === "below" ? "top-full mt-2" : "bottom-full mb-2"}`}
+                  className={`absolute right-0 z-10 w-60 rounded-2xl bg-surface p-1.5 shadow-[0_0_0_1px_var(--color-line),0_8px_24px_rgba(28,27,34,0.2)] ${placement === "below" ? "top-full mt-2" : "bottom-full mb-2"}`}
                 >
                   <div
                     ref={menu}
@@ -399,7 +399,7 @@ export function OfficeCard({
                     </button>
                   </div>
                   {!card.canClose && (
-                    <p id={`${uid}-close-help`} className="px-3 pb-2 text-xs text-[#5B5A66]">
+                    <p id={`${uid}-close-help`} className="px-3 pb-2 text-xs text-muted">
                       Un bureau ne se ferme que vide : renvoyez d&apos;abord ses agents.
                     </p>
                   )}
@@ -424,7 +424,7 @@ export function OfficeCard({
                       : `Fermer ${card.name}`
             }
             onKeyDown={onPanelKey}
-            className="mt-1 flex flex-col gap-3 rounded-2xl bg-[#F4F4F8] p-3"
+            className="mt-1 flex flex-col gap-3 rounded-2xl bg-surface2 p-3"
           >
             {mode === "rename" && (
               <form onSubmit={rename} noValidate className="flex flex-col gap-2">
@@ -440,13 +440,13 @@ export function OfficeCard({
                   disabled={pending}
                   onChange={(event) => setName(event.target.value)}
                   aria-invalid={error !== null}
-                  className={`min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm aria-[invalid=true]:border-red-600 ${FOCUS_RING}`}
+                  className={`min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm aria-[invalid=true]:border-danger ${FOCUS_RING}`}
                 />
                 <div className="flex gap-2">
                   <button
                     type="submit"
                     disabled={pending}
-                    className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
                   >
                     {pending ? "Enregistrement…" : "Enregistrer"}
                   </button>
@@ -470,7 +470,7 @@ export function OfficeCard({
                     />
                   </fieldset>
                 ) : (
-                  <p role="status" className="text-sm text-[#3F3E4A]">
+                  <p role="status" className="text-sm text-ink">
                     {chooseProject.explanation}
                   </p>
                 )}
@@ -479,7 +479,7 @@ export function OfficeCard({
                     <button
                       type="submit"
                       disabled={pending || project.trim() === ""}
-                      className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                      className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
                     >
                       {pending ? "Enregistrement…" : "Enregistrer"}
                     </button>
@@ -503,7 +503,7 @@ export function OfficeCard({
                     onClick={() =>
                       void apply({ ambiance }, `Ambiance : ${ambianceLabel(ambiance)}.`)
                     }
-                    className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
                   >
                     {pending ? "Enregistrement…" : "Appliquer"}
                   </button>
@@ -532,7 +532,7 @@ export function OfficeCard({
                   Fermer le bureau « {card.name} » ? La pièce disparaît de l&apos;étage.
                 </p>
                 {closeNotice && (
-                  <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-medium text-[#78350F]">
+                  <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
                     {closeNotice}
                   </p>
                 )}
@@ -541,7 +541,7 @@ export function OfficeCard({
                     type="button"
                     disabled={pending}
                     onClick={() => void close()}
-                    className={`min-h-11 rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-xl bg-danger px-4 py-2 text-sm font-bold text-on-danger hover:bg-danger disabled:opacity-50 ${FOCUS_RING}`}
                   >
                     {pending ? "Fermeture…" : "Fermer le bureau"}
                   </button>
@@ -552,7 +552,7 @@ export function OfficeCard({
               </div>
             )}
             {error && (
-              <p role="alert" className="text-sm font-medium text-red-700">
+              <p role="alert" className="text-sm font-medium text-danger">
                 {error}
               </p>
             )}

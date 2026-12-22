@@ -14,7 +14,7 @@ import { messagesButtonLabel, unreadBadge } from "@/features/organisation/ui/ceo
 import { CEO_CHAT_WINDOW_ID } from "@/features/organisation/ui/ceo-chat-window";
 
 const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] focus-visible:ring-2 focus-visible:ring-white";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:ring-2 focus-visible:ring-focus-halo";
 
 function ActionButton({
   label,
@@ -48,7 +48,7 @@ function ActionButton({
       aria-controls={drawer?.id}
       aria-label={ariaLabel}
       onClick={onClick}
-      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-[#1C1B22] hover:bg-zinc-100 ${focus} max-sm:w-[4.25rem] max-sm:p-1 max-sm:text-xs max-xs:w-[3.75rem] max-xs:gap-1 max-xs:p-0.5 max-xs:text-[11px]`}
+      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-ink hover:bg-surface2 ${focus} max-sm:w-[4.25rem] max-sm:p-1 max-sm:text-xs max-xs:w-[3.75rem] max-xs:gap-1 max-xs:p-0.5 max-xs:text-[11px]`}
     >
       <span
         aria-hidden="true"
@@ -56,7 +56,7 @@ function ActionButton({
       >
         {icon}
         {badge && (
-          <span className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-[#B91C1C] px-1 text-[11px] leading-5 font-bold text-white ring-2 ring-white">
+          <span className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] leading-5 font-bold text-on-danger ring-2 ring-focus-halo">
             {badge}
           </span>
         )}
@@ -110,24 +110,24 @@ export function ActionBar({
     <nav
       aria-label="Actions"
       style={centerX === undefined ? undefined : { left: centerX }}
-      className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-white p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)] max-sm:gap-0.5 max-sm:p-1 max-xs:gap-0"
+      className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-surface p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)] max-sm:gap-0.5 max-sm:p-1 max-xs:gap-0"
     >
       <ActionButton
         label="Boutique"
-        iconClassName="bg-[#FEF3C7] text-[#B45309]"
+        iconClassName="bg-warning/10 text-warning"
         icon={<ShopIcon className="size-7" />}
         onClick={onOpenShop}
       />
       <ActionButton
         label="Bureaux"
-        iconClassName="bg-[#E0E7FF] text-[#4338CA]"
+        iconClassName="bg-accent/10 text-accent"
         icon={<DeskIcon className="size-7" />}
         onClick={onOpenOffices}
         buttonRef={officesRef}
       />
       <ActionButton
         label="Équipe"
-        iconClassName="bg-[#FCE7F3] text-[#BE185D]"
+        iconClassName="bg-surface2 text-accent"
         icon={<TeamIcon className="size-7" />}
         onClick={onOpenTeam}
         drawer={{ id: TEAM_DRAWER_ID, open: teamOpen }}
@@ -136,13 +136,13 @@ export function ActionBar({
       <ActionButton
         label="Tâches"
         buttonRef={tasksRef}
-        iconClassName="bg-[#CCFBF1] text-[#0F766E]"
+        iconClassName="bg-success/10 text-success"
         icon={<ClipboardIcon className="size-7" />}
         onClick={onOpenTasks}
       />
       <ActionButton
         label="Workflows"
-        iconClassName="bg-[#EDE9FE] text-[#6D28D9]"
+        iconClassName="bg-surface2 text-accent"
         icon={<WorkflowIcon className="size-7" />}
         onClick={onOpenWorkflows}
         className="max-sm:hidden"
@@ -152,7 +152,7 @@ export function ActionBar({
         ariaLabel={messagesButtonLabel(unreadCount)}
         badge={unreadBadge(unreadCount).text}
         buttonRef={messagesRef}
-        iconClassName="bg-[#DBEAFE] text-[#1D4ED8]"
+        iconClassName="bg-surface2 text-accent"
         icon={<ChatIcon className="size-7" />}
         onClick={onOpenMessages}
         drawer={{ id: CEO_CHAT_WINDOW_ID, open: messagesOpen }}

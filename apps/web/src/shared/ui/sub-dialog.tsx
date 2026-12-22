@@ -79,7 +79,7 @@ export function SubDialog({
       onClick={(event) => event.stopPropagation()}
       onKeyDown={onKeyDown}
       style={{ width: `min(${width}, calc(100vw - 2rem))` }}
-      className="m-auto max-h-[90dvh] overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full! max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up"
+      className="m-auto max-h-[90dvh] overflow-hidden rounded-[18px] border border-line bg-surface p-0 text-left text-ink shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-night/60 max-sm:mt-auto max-sm:mb-0 max-sm:w-full! max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up"
     >
       <div className="flex max-h-[90dvh] flex-col">
         <header className="flex shrink-0 items-start gap-3 px-6 pt-5 pb-3 max-sm:px-5">
@@ -91,7 +91,7 @@ export function SubDialog({
             aria-label="Fermer"
             disabled={closeBlocked}
             onClick={requestClose}
-            className={`flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#F5F3EF] text-[#1C1B22] enabled:hover:bg-zinc-200 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`flex size-11 shrink-0 items-center justify-center rounded-2xl bg-surface2 text-ink enabled:hover:bg-line disabled:opacity-50 ${FOCUS_RING}`}
           >
             <CloseIcon />
           </button>

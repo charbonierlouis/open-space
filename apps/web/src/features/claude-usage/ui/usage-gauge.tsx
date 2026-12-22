@@ -5,10 +5,10 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { GaugeTone, GaugeView } from "./usage-view";
 
 const FILL: Readonly<Record<GaugeTone, string>> = {
-  neutral: "bg-[#8E8EA0]",
-  normal: "bg-[#4F46E5]",
-  warning: "bg-[#D97706]",
-  danger: "bg-[#DC2626]",
+  neutral: "bg-line-strong",
+  normal: "bg-accent",
+  warning: "bg-warning",
+  danger: "bg-danger",
 };
 
 /**
@@ -36,12 +36,12 @@ export function UsageGauge({
       aria-label={view.accessibleLabel}
       aria-haspopup="dialog"
       onClick={onClick}
-      className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full bg-white ${compact ? "px-3" : "px-4"} text-sm font-semibold text-[#1C1B22] shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING} ${className}`}
+      className={`pointer-events-auto flex h-12 items-center gap-2 rounded-full bg-surface ${compact ? "px-3" : "px-4"} text-sm font-semibold text-ink shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-surface2 ${FOCUS_RING} ${className}`}
     >
       {!compact && <span className="whitespace-nowrap">Utilisation Claude</span>}
       <span
         aria-hidden="true"
-        className="h-1.5 w-14 overflow-hidden rounded-full bg-[#E4E1DA] max-sm:w-6"
+        className="h-1.5 w-14 overflow-hidden rounded-full bg-line max-sm:w-6"
       >
         <span
           className={`block h-full rounded-full ${FILL[view.tone]}`}

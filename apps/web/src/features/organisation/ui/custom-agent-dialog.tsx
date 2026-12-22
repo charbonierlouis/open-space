@@ -26,19 +26,19 @@ import {
 
 /** Couleurs des étiquettes : l'état est toujours écrit, la couleur ne fait que l'appuyer. */
 const BADGE_STYLES = {
-  Automatique: "bg-[#DCFCE7] text-[#166534]",
-  "Vous demande avant": "bg-[#FEF3C7] text-[#78350F]",
-  Jamais: "bg-[#E4E4EB] text-[#3F3E4A]",
+  Automatique: "bg-success/10 text-success",
+  "Vous demande avant": "bg-warning/10 text-warning",
+  Jamais: "bg-line text-ink",
 } as const;
 
 const field =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 
 function FieldError({ id, message }: { id: string; message: string | undefined }) {
   if (!message) return null;
   return (
-    <p id={id} role="alert" className="mt-1 text-sm font-medium text-red-800">
+    <p id={id} role="alert" className="mt-1 text-sm font-medium text-danger">
       {message}
     </p>
   );
@@ -80,7 +80,7 @@ export function CustomAgentDialog({
   return (
     <SubDialog title="Créer un agent" onClose={onClose} closeBlocked={pending} width="56rem">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <p className="text-sm text-[#4B4A55]">
+        <p className="text-sm text-muted">
           Il ou elle rejoindra « Mes agents » dans la boutique, prêt à être embauché.
         </p>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_16rem]">
@@ -129,13 +129,13 @@ export function CustomAgentDialog({
                 aria-label="Partir d'un modèle"
                 className="mb-2 flex flex-wrap items-center gap-2"
               >
-                <span className="text-sm text-[#5B5A66]">Partir d&apos;un modèle :</span>
+                <span className="text-sm text-muted">Partir d&apos;un modèle :</span>
                 {STARTER_TEMPLATES.map((template) => (
                   <button
                     key={template.id}
                     type="button"
                     onClick={() => setForm(applyTemplate(form, template.id))}
-                    className={`min-h-11 rounded-full border border-[#D4D4DE] bg-white px-4 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-full border border-line-strong bg-surface px-4 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
                   >
                     {template.label}
                   </button>
@@ -161,17 +161,17 @@ export function CustomAgentDialog({
               <legend className="mb-1 text-sm font-bold">
                 Ce qu&apos;il ou elle fait, ou vous demandera avant de faire
               </legend>
-              <p className="text-xs text-[#5B5A66]">{CAPABILITIES_HINT}</p>
+              <p className="text-xs text-muted">{CAPABILITIES_HINT}</p>
               {CAPABILITY_CHOICES.map((choice) => (
                 <label
                   key={choice.id}
-                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] bg-[#F8F8FD] p-3 has-[:checked]:border-[#818CF8] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#4F46E5]"
+                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line-strong bg-accent/10 p-3 has-[:checked]:border-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus"
                 >
                   <input
                     type="checkbox"
                     checked={form.capabilities.includes(choice.id)}
                     onChange={() => setForm(toggleCapability(form, choice.id))}
-                    className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
+                    className="mt-0.5 size-5 shrink-0 accent-accent"
                   />
                   <span className="flex flex-col">
                     <span className="flex flex-wrap items-center gap-2 text-sm font-bold">
@@ -182,7 +182,7 @@ export function CustomAgentDialog({
                         {capabilityBadge(choice, form)}
                       </span>
                     </span>
-                    <span className="text-xs text-[#5B5A66]">{choice.hint}</span>
+                    <span className="text-xs text-muted">{choice.hint}</span>
                   </span>
                 </label>
               ))}
@@ -206,31 +206,31 @@ export function CustomAgentDialog({
 
           <aside
             aria-label="Aperçu de sa carte dans la boutique"
-            className="flex h-fit flex-col gap-3 rounded-[22px] bg-white p-5 shadow-[0_0_0_1px_#E4E4EB] md:sticky md:top-0"
+            className="flex h-fit flex-col gap-3 rounded-[22px] bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] md:sticky md:top-0"
           >
             <span
               aria-hidden="true"
-              className="flex size-[52px] items-center justify-center rounded-full text-xl font-bold text-[#1C1B22]"
+              className="flex size-[52px] items-center justify-center rounded-full text-xl font-bold text-ink"
               style={{ background: preview.avatarBackground }}
             >
               {preview.initial}
             </span>
             <div className="min-w-0">
-              <p className="mb-1 inline-block rounded-full bg-[#CCFBF1] px-2 py-0.5 text-[11px] font-bold text-[#115E59]">
+              <p className="mb-1 inline-block rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-bold text-success">
                 Créé par vous
               </p>
               <p className="text-[17px] font-bold break-words">{preview.name}</p>
-              <p className="text-[13px] break-words text-[#5B5A66]">{preview.role}</p>
+              <p className="text-[13px] break-words text-muted">{preview.role}</p>
             </div>
             <CapabilityList sections={preview.permissions} />
-            <p className="text-xs text-[#5B5A66]">Aperçu de sa carte dans la boutique</p>
+            <p className="text-xs text-muted">Aperçu de sa carte dans la boutique</p>
           </aside>
         </div>
 
         {errors.general && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {errors.general}
           </p>
@@ -240,14 +240,14 @@ export function CustomAgentDialog({
             type="button"
             disabled={pending}
             onClick={onClose}
-            className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
           >
             Annuler
           </button>
           <button
             type="submit"
             disabled={pending}
-            className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
           >
             {pending ? "Création…" : "Créer l'agent"}
           </button>

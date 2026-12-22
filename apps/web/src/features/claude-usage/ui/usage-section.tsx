@@ -1,14 +1,14 @@
 import type { PanelUsageView, UsageRow } from "./usage-view";
 
 const FILL = {
-  normal: "bg-[#4F46E5]",
-  near_limit: "bg-[#D97706]",
-  limit_reached: "bg-[#DC2626]",
+  normal: "bg-accent",
+  near_limit: "bg-warning",
+  limit_reached: "bg-danger",
 } as const;
 
 function Row({ row }: { row: UsageRow }) {
   return (
-    <li className="rounded-2xl border border-[#E4E1DA] bg-[#FAF9F6] p-4">
+    <li className="rounded-2xl border border-line bg-surface2 p-4">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm font-bold">{row.title}</span>
         <span className="text-sm font-bold">{row.valueText}</span>
@@ -21,7 +21,7 @@ function Row({ row }: { row: UsageRow }) {
           aria-valuemax={100}
           aria-valuenow={row.barPercent}
           aria-valuetext={`${row.barPercent} %`}
-          className="mt-2 h-2 overflow-hidden rounded-full bg-[#E4E1DA]"
+          className="mt-2 h-2 overflow-hidden rounded-full bg-line"
         >
           <div
             className={`h-full rounded-full ${FILL[row.level]}`}
@@ -29,7 +29,7 @@ function Row({ row }: { row: UsageRow }) {
           />
         </div>
       )}
-      {row.resetText && <p className="mt-2 text-xs text-[#55546A]">{row.resetText}</p>}
+      {row.resetText && <p className="mt-2 text-xs text-muted">{row.resetText}</p>}
     </li>
   );
 }
@@ -41,7 +41,7 @@ export function UsageSection({ view, headingId }: { view: PanelUsageView; headin
       <h3 id={headingId} className="text-base font-bold">
         Utilisation de Claude
       </h3>
-      {view.notice && <p className="mt-2 text-sm text-[#55546A]">{view.notice}</p>}
+      {view.notice && <p className="mt-2 text-sm text-muted">{view.notice}</p>}
       {view.rows.length > 0 && (
         <ul className="mt-3 flex flex-col gap-3">
           {view.rows.map((row) => (

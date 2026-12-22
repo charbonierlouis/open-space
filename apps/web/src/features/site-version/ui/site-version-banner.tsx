@@ -30,13 +30,13 @@ export function SiteVersionBanner({ refusedByAssistant }: { refusedByAssistant: 
   return (
     <div
       role="status"
-      className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-3 bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white"
+      className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-3 bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
     >
       <span>{banner.message}</span>
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="min-h-11 rounded-2xl bg-white px-4 font-bold text-[#4F46E5] hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        className="min-h-11 rounded-2xl bg-surface px-4 font-bold text-accent hover:bg-surface2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-surface"
       >
         {banner.actionLabel}
       </button>

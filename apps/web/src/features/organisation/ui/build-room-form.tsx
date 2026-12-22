@@ -33,10 +33,10 @@ import { selectFreeSlots } from "../application/organisation-session";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 
 const input =
-  "min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 const label = "mb-1.5 block text-sm font-bold";
-const errorText = "mt-1 text-sm text-red-700";
+const errorText = "mt-1 text-sm text-danger";
 
 /** Donne le focus au champ en erreur : le champ lui-même, ou le choix d'un groupe de radios. */
 function focusField(uid: string, field: ShownField): void {
@@ -295,7 +295,7 @@ export function BuildRoomForm({
             </p>
           </fieldset>
           {!tools && companyTools.state.status === "unavailable" && (
-            <p role="note" className="text-sm text-[#5B5A66]">
+            <p role="note" className="text-sm text-muted">
               {toolsUnavailableNote("office")}
             </p>
           )}
@@ -314,16 +314,16 @@ export function BuildRoomForm({
         </fieldset>
 
         {/* Bouton toujours visible : la barre reste collée au bas de la zone qui défile. */}
-        <div className="sticky bottom-0 z-10 -mx-6 mt-auto flex flex-col gap-3 border-t border-[#E4E4EB] bg-white px-6 pt-3 pb-4 max-lg:order-last max-sm:-mx-5 max-sm:px-5 lg:mr-0 lg:pr-0">
+        <div className="sticky bottom-0 z-10 -mx-6 mt-auto flex flex-col gap-3 border-t border-line bg-surface px-6 pt-3 pb-4 max-lg:order-last max-sm:-mx-5 max-sm:px-5 lg:mr-0 lg:pr-0">
           {formError && (
-            <p role="alert" className="text-sm font-medium text-red-700">
+            <p role="alert" className="text-sm font-medium text-danger">
               {formError}
             </p>
           )}
           <button
             type="submit"
             disabled={pending || (built === null && (status !== "ready" || slot === null))}
-            className={`min-h-12 w-full rounded-2xl bg-[#4F46E5] px-5 py-3 text-base font-bold text-white hover:bg-[#4338CA] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-12 w-full rounded-2xl bg-accent px-5 py-3 text-base font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
             {pending ? "Construction…" : built ? "Continuer" : submitLabel}
           </button>
@@ -332,7 +332,7 @@ export function BuildRoomForm({
               type="button"
               onClick={() => void retryAccess()}
               disabled={retrying}
-              className={`min-h-12 w-full rounded-2xl bg-[#EEF2FF] px-5 py-3 text-base font-bold text-[#4338CA] hover:bg-[#E0E7FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={`min-h-12 w-full rounded-2xl bg-accent/10 px-5 py-3 text-base font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
             >
               {retrying ? "Enregistrement…" : "Réessayer d'enregistrer les outils"}
             </button>
@@ -342,7 +342,7 @@ export function BuildRoomForm({
 
       <section
         aria-labelledby={`${uid}-where`}
-        className="flex min-w-0 flex-col gap-3 rounded-[22px] bg-[#2E2A45] p-5 text-white lg:col-start-2 lg:row-start-1"
+        className="flex min-w-0 flex-col gap-3 rounded-[22px] bg-surface2 p-5 text-ink lg:col-start-2 lg:row-start-1"
       >
         <h3 id={`${uid}-where`} className="text-lg font-bold">
           Où construire la pièce ?
@@ -356,7 +356,7 @@ export function BuildRoomForm({
         />
         <ul
           aria-label="Légende du plan"
-          className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-white/85"
+          className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink/85"
         >
           <li className="flex items-center gap-1.5">
             <span aria-hidden="true" className="size-3 rounded-sm bg-[#D9B27C]" />
@@ -365,19 +365,19 @@ export function BuildRoomForm({
           <li className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="size-3 rounded-sm border border-dashed border-white/80"
+              className="size-3 rounded-sm border border-dashed border-ink/80"
             />
             Emplacement libre
           </li>
           <li className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="size-3 rounded-sm border border-white bg-[#4F46E5]"
+              className="size-3 rounded-sm border border-surface bg-accent"
             />
             Votre choix
           </li>
           <li className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-1 w-3 rounded-full bg-[#FACC15]" />
+            <span aria-hidden="true" className="h-1 w-3 rounded-full bg-warning" />
             Porte vers une voisine
           </li>
         </ul>

@@ -22,7 +22,7 @@ type Catalogue =
   | ({ readonly status: "ready" } & LaunchCatalogue);
 
 const radioRow =
-  "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm has-[:checked]:border-[#4F46E5] has-[:checked]:bg-[#EEF2FF] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70";
+  "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line-strong bg-night px-3 py-2 text-sm has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70";
 
 /**
  * « Confier à un workflow… » : le workflow (désactivé avec sa raison s'il n'est pas lançable), la tâche
@@ -106,7 +106,7 @@ export function WorkflowLaunchDialog({
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-bold">Quelle tâche lui confier ?</legend>
             {tasks.length === 0 ? (
-              <p className="text-sm text-[#4B4A55]">{LAUNCH_EMPTY_TASKS}</p>
+              <p className="text-sm text-muted">{LAUNCH_EMPTY_TASKS}</p>
             ) : (
               tasks.map((choice) => (
                 <label key={choice.id} className={radioRow}>
@@ -120,7 +120,7 @@ export function WorkflowLaunchDialog({
                   />
                   <span className="min-w-0 break-words">
                     <strong>{choice.title}</strong>
-                    <span className="block text-xs text-[#4B4A55]">{choice.column}</span>
+                    <span className="block text-xs text-muted">{choice.column}</span>
                   </span>
                 </label>
               ))
@@ -132,12 +132,12 @@ export function WorkflowLaunchDialog({
           <fieldset className="flex flex-col gap-2" aria-describedby={`${uid}-workflow-hint`}>
             <legend className="mb-1 text-sm font-bold">Quel workflow ?</legend>
             {catalogue.status === "loading" && (
-              <p role="status" className="text-sm text-[#4B4A55]">
+              <p role="status" className="text-sm text-muted">
                 Chargement des workflows…
               </p>
             )}
             {catalogue.status === "error" && (
-              <p role="alert" className="text-sm font-medium text-red-800">
+              <p role="alert" className="text-sm font-medium text-danger">
                 Les workflows n&apos;ont pas pu être chargés. {catalogue.message}
               </p>
             )}
@@ -155,11 +155,11 @@ export function WorkflowLaunchDialog({
                 />
                 <span className="min-w-0 break-words">
                   <strong>{choice.name}</strong>
-                  <span className="block text-xs text-[#4B4A55]">{choice.summary}</span>
+                  <span className="block text-xs text-muted">{choice.summary}</span>
                   {choice.reason && (
                     <span
                       id={`${uid}-reason-${choice.id}`}
-                      className="mt-0.5 block text-xs font-bold text-amber-900"
+                      className="mt-0.5 block text-xs font-bold text-warning"
                     >
                       {choice.reason}
                     </span>
@@ -174,12 +174,12 @@ export function WorkflowLaunchDialog({
         )}
 
         {workflowId !== null && catalogue.status === "loading" && (
-          <p role="status" className="text-sm text-[#4B4A55]">
+          <p role="status" className="text-sm text-muted">
             Chargement du workflow…
           </p>
         )}
         {workflowId !== null && catalogue.status === "error" && (
-          <p role="alert" className="text-sm font-medium text-red-800">
+          <p role="alert" className="text-sm font-medium text-danger">
             Le workflow n&apos;a pas pu être chargé. {catalogue.message}
           </p>
         )}
@@ -193,21 +193,21 @@ export function WorkflowLaunchDialog({
               {recap.steps.map((step) => (
                 <li
                   key={step.position}
-                  className="flex flex-wrap items-baseline gap-x-2 rounded-lg bg-[#F5F3EF] px-3 py-1.5 text-sm"
+                  className="flex flex-wrap items-baseline gap-x-2 rounded-lg bg-surface2 px-3 py-1.5 text-sm"
                 >
                   <strong className="min-w-0 break-words">
                     {step.position}. {step.title}
                   </strong>
-                  <span className="text-xs text-[#4B4A55]">{step.kind}</span>
+                  <span className="text-xs text-muted">{step.kind}</span>
                   <span className="ml-auto text-xs font-bold">{step.agent}</span>
                 </li>
               ))}
             </ol>
-            <p className="text-xs text-[#4B4A55]">{recap.loops}</p>
+            <p className="text-xs text-muted">{recap.loops}</p>
           </section>
         )}
         {workflowId !== null && selected && selectedChoice && !selectedChoice.launchable && (
-          <p role="alert" className="text-sm font-medium text-amber-900">
+          <p role="alert" className="text-sm font-medium text-warning">
             {selectedChoice.reason}
           </p>
         )}
@@ -215,18 +215,18 @@ export function WorkflowLaunchDialog({
         {error && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {error}
           </p>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-[#E6E3DC] pt-3">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
           <button
             type="button"
             disabled={pending}
             onClick={onClose}
-            className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-5 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
           >
             Annuler
           </button>
@@ -234,7 +234,7 @@ export function WorkflowLaunchDialog({
             type="submit"
             disabled={pending || !canLaunch}
             aria-label={taskTitle ? `Lancer le workflow sur « ${taskTitle} »` : undefined}
-            className={`min-h-11 rounded-xl bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
           >
             {pending ? "Lancement…" : "Lancer le workflow"}
           </button>

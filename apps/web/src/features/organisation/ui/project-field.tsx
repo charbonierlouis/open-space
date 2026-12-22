@@ -12,7 +12,7 @@ import {
 import { useProjectList } from "./use-project-list";
 
 const control =
-  "min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-red-600 " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 
 /** Identifiants des deux contrôles : le champ de saisie garde celui que le formulaire met au point. */
@@ -78,7 +78,7 @@ export function ProjectField({
             onClick={refresh}
             disabled={!view.canRefresh}
             aria-label="Actualiser la liste des projets"
-            className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl px-3 text-sm font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
           >
             {PROJECT_TEXT.refresh}
           </button>
@@ -129,19 +129,19 @@ export function ProjectField({
         role="status"
         className={
           view.message
-            ? `mt-1 text-sm ${view.message.tone === "warning" ? "text-amber-800" : "text-[#5B5A66]"}`
+            ? `mt-1 text-sm ${view.message.tone === "warning" ? "text-warning" : "text-muted"}`
             : "sr-only"
         }
       >
         {view.message?.text}
       </p>
-      <p id={`${ids.input}-help`} className="mt-1 text-xs text-[#5B5A66]">
+      <p id={`${ids.input}-help`} className="mt-1 text-xs text-muted">
         {PROJECT_TEXT.freeHelp}
       </p>
       <p
         id={`${ids.input}-err`}
         role="alert"
-        className={error ? "mt-1 text-sm text-red-700" : "sr-only"}
+        className={error ? "mt-1 text-sm text-danger" : "sr-only"}
       >
         {error}
       </p>

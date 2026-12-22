@@ -10,14 +10,14 @@ function Section({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs font-bold tracking-wide text-[#5B5A66] uppercase">{section.title}</p>
+      <p className="text-xs font-bold tracking-wide text-muted uppercase">{section.title}</p>
       <ul aria-label={section.title} className="flex flex-col gap-1.5 text-sm">
         {section.labels.map((label) => (
           <li key={label} className="flex items-center gap-2">
-            {tone === "ask" && <HandIcon className="size-4 shrink-0 text-[#B45309]" />}
-            {tone === "free" && <CheckIcon className="size-4 shrink-0 text-[#15803D]" />}
+            {tone === "ask" && <HandIcon className="size-4 shrink-0 text-warning" />}
+            {tone === "free" && <CheckIcon className="size-4 shrink-0 text-success" />}
             {tone === "never" && (
-              <CloseIcon aria-hidden="true" className="size-4 shrink-0 text-[#B91C1C]" />
+              <CloseIcon aria-hidden="true" className="size-4 shrink-0 text-danger" />
             )}
             <span>{label}</span>
           </li>
@@ -38,7 +38,7 @@ export function CapabilityList({ sections }: { sections: PermissionSections }) {
       {sections.free && <Section section={sections.free} tone="free" />}
       {sections.ask && <Section section={sections.ask} tone="ask" />}
       {sections.never && <Section section={sections.never} tone="never" />}
-      <p className="text-xs text-[#5B5A66]">{sections.closing}</p>
+      <p className="text-xs text-muted">{sections.closing}</p>
     </div>
   );
 }

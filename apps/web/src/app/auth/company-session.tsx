@@ -12,7 +12,7 @@ function SignOutButton({ onSignOut }: { onSignOut: () => void }) {
   return (
     <button
       type="button"
-      className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#3F3E4A]"
+      className="rounded-xl bg-surface px-4 py-2 text-sm font-semibold text-ink"
       onClick={() => {
         onSignOut();
         void clerk.signOut({ redirectUrl: SIGN_IN_PATH });

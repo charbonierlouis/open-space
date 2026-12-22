@@ -24,17 +24,17 @@ export function AgentDeliverables({
         Livrables de {name}
       </h3>
       {state.status === "loading" && (
-        <p role="status" className="text-sm text-[#4B4A55]">
+        <p role="status" className="text-sm text-muted">
           Chargement des livrables…
         </p>
       )}
       {state.status === "error" && (
-        <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-red-800">
+        <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger">
           Les livrables n&apos;ont pas pu être chargés.
           <button
             type="button"
             onClick={retry}
-            className={`min-h-11 rounded-xl border border-red-300 bg-white px-4 font-extrabold ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-danger/40 bg-surface px-4 font-extrabold ${FOCUS_RING}`}
           >
             Réessayer
           </button>
@@ -42,7 +42,7 @@ export function AgentDeliverables({
       )}
       {state.status === "ready" &&
         (state.deliverables.length === 0 ? (
-          <p className="text-sm text-[#4B4A55]">{name} n&apos;a pas encore produit de livrable.</p>
+          <p className="text-sm text-muted">{name} n&apos;a pas encore produit de livrable.</p>
         ) : (
           <>
             <DeliverableCards
@@ -55,7 +55,7 @@ export function AgentDeliverables({
                 type="button"
                 disabled={state.loadingMore}
                 onClick={loadMore}
-                className={`min-h-11 self-center rounded-xl border border-[#D4D4DE] bg-white px-5 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 self-center rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Voir plus
               </button>

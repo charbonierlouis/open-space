@@ -133,12 +133,12 @@ export function ModalWindow({
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
       onKeyDown={trapTabKey}
-      className={`m-auto ${board ? "h-[min(46rem,88dvh)] w-[min(76rem,calc(100vw-2rem))] max-sm:h-[94dvh]" : `max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"}`} overflow-hidden rounded-[28px] bg-white p-0 text-left text-[#1C1B22] shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-[rgba(28,27,34,0.5)] max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
+      className={`m-auto ${board ? "h-[min(46rem,88dvh)] w-[min(76rem,calc(100vw-2rem))] max-sm:h-[94dvh]" : `max-h-[85dvh] ${wide ? "w-[min(64rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"}`} overflow-hidden rounded-[18px] border border-line bg-surface p-0 text-left text-ink shadow-[0_24px_64px_rgba(28,27,34,0.35)] backdrop:bg-night/60 max-sm:mt-auto max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:animate-sheet-up`}
     >
       <div className={`flex flex-col ${board ? "h-full" : "max-h-[85dvh]"}`}>
         <span
           aria-hidden="true"
-          className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-zinc-300 max-sm:block"
+          className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-line max-sm:block"
         />
         <header className="flex shrink-0 items-start gap-4 px-6 pt-5 pb-4 max-sm:px-5">
           <span
@@ -148,19 +148,17 @@ export function ModalWindow({
             {icon}
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-2xl font-bold">
+            <h2 id={titleId} className="text-xl font-bold">
               {title}
             </h2>
-            <p className={`text-sm text-[#5B5A66] ${board ? "max-[819px]:hidden" : ""}`}>
-              {subtitle}
-            </p>
+            <p className={`text-sm text-muted ${board ? "max-[819px]:hidden" : ""}`}>{subtitle}</p>
           </div>
           <button
             type="button"
             aria-label={closeButtonLabel(closeBlockedReason)}
             disabled={closeBlockedReason !== undefined}
             onClick={requestClose}
-            className="flex size-11 shrink-0 items-center justify-center rounded-2xl text-[#5B5A66] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] enabled:hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface2 text-ink focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:hover:bg-line disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloseIcon />
           </button>

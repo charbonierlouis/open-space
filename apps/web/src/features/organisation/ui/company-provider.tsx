@@ -148,13 +148,13 @@ export function CompanyProvider({
         children
       ) : state.status === "session-invalid" ? (
         <div role="alert" className="m-auto flex flex-col items-center gap-3 text-center">
-          <p className="text-sm font-semibold text-white/90">
+          <p className="text-sm font-semibold text-ink/90">
             Session invalide — se déconnecter pour vous reconnecter.
           </p>
           {renderInvalidSession?.(() => services.marker.clear())}
         </div>
       ) : (
-        <p role="status" className="m-auto text-sm font-semibold text-white/80">
+        <p role="status" className="m-auto text-sm font-semibold text-ink/80">
           {state.status === "signed-out"
             ? "Retour à la connexion…"
             : "Chargement de votre entreprise…"}

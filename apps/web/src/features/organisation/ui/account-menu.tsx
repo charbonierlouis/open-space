@@ -38,7 +38,7 @@ export function AccountMenu({
     <span
       aria-hidden="true"
       style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}
-      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E0E7FF] bg-cover bg-center text-xs font-bold text-[#4338CA]"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent/10 bg-cover bg-center text-xs font-bold text-accent"
     >
       {imageUrl ? null : view.header.initials}
     </span>
@@ -60,7 +60,7 @@ export function AccountMenu({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className={`flex size-12 items-center justify-center rounded-2xl bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 ${FOCUS_RING}`}
+        className={`flex size-12 items-center justify-center rounded-2xl bg-surface shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-surface2 ${FOCUS_RING}`}
       >
         {avatar}
       </button>
@@ -70,16 +70,16 @@ export function AccountMenu({
           role="region"
           tabIndex={-1}
           aria-label={view.triggerLabel}
-          className="absolute top-[calc(100%+0.5rem)] right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl bg-white p-2 text-left shadow-[0_16px_48px_rgba(28,27,34,0.35)] outline-none"
+          className="absolute top-[calc(100%+0.5rem)] right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl bg-surface p-2 text-left shadow-[0_16px_48px_rgba(28,27,34,0.35)] outline-none"
         >
           <div className="flex items-center gap-3 px-3 py-2">
             {avatar}
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-[#1C1B22]">{view.header.name}</p>
-              <p className="truncate text-xs text-[#5B5A66]">{view.header.detail}</p>
+              <p className="truncate text-sm font-bold text-ink">{view.header.name}</p>
+              <p className="truncate text-xs text-muted">{view.header.detail}</p>
             </div>
           </div>
-          <p className="mx-1 rounded-xl bg-zinc-100 px-3 py-2 text-sm font-semibold text-[#1C1B22]">
+          <p className="mx-1 rounded-xl bg-surface2 px-3 py-2 text-sm font-semibold text-ink">
             {view.companyLine}
           </p>
           {view.items.map((item) => (
@@ -90,14 +90,14 @@ export function AccountMenu({
                 setOpen(false);
                 onPick(item.key);
               }}
-              className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-zinc-100 ${
-                item.danger ? "text-[#991B1B]" : "text-[#1C1B22]"
+              className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold hover:bg-surface2 ${
+                item.danger ? "text-danger" : "text-ink"
               } ${FOCUS_RING}`}
             >
               {item.label}
             </button>
           ))}
-          <p className="px-3 pt-1 pb-2 text-xs text-[#5B5A66]">{view.deviceNote}</p>
+          <p className="px-3 pt-1 pb-2 text-xs text-muted">{view.deviceNote}</p>
         </div>
       )}
     </div>

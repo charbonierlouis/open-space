@@ -19,7 +19,7 @@ import {
   type ProposalDirectory,
 } from "./ceo-chat-view";
 
-const SECONDARY = `min-h-11 rounded-xl bg-white px-3 py-2 text-sm font-bold text-[#1C1B22] ring-1 ring-[#CFCBC0] hover:bg-zinc-100 ${FOCUS_RING}`;
+const SECONDARY = `min-h-11 rounded-xl bg-surface px-3 py-2 text-sm font-bold text-ink ring-1 ring-line hover:bg-surface2 ${FOCUS_RING}`;
 const SUGGESTIONS = ["Où en est l'équipe ?", "Qui est libre ?", "Qu'y a-t-il à valider ?"];
 /** Distance au bas (px) en dessous de laquelle le fil suit les nouveaux messages. */
 const STICKY_PX = 80;
@@ -51,10 +51,10 @@ export function ClaudeLoginFailure({
   return (
     <div
       role="alert"
-      className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-[#FEF3C7] px-4 py-3.5"
+      className="flex max-w-[88%] flex-col items-start gap-2.5 rounded-[14px] bg-warning/10 px-4 py-3.5"
     >
-      <p className="text-sm font-bold text-[#78350F]">{title}</p>
-      <p className="text-sm leading-relaxed text-[#78350F]">{detail}</p>
+      <p className="text-sm font-bold text-warning">{title}</p>
+      <p className="text-sm leading-relaxed text-warning">{detail}</p>
       <div className="flex flex-wrap gap-2">
         <ClaudeLoginCta />
         {retryLabel && (
@@ -62,13 +62,13 @@ export function ClaudeLoginFailure({
             type="button"
             onClick={onRetry}
             disabled={gate.disabled}
-            className={`min-h-11 rounded-xl border border-[#E5C07B] bg-transparent px-4 text-sm font-bold text-[#8A5A00] enabled:hover:bg-[#FDE9B0] disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-warning/40 bg-transparent px-4 text-sm font-bold text-warning enabled:hover:bg-warning/10 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
           >
             {retryLabel}
           </button>
         )}
       </div>
-      {gate.hint && <p className="text-xs text-[#78350F]">{gate.hint}</p>}
+      {gate.hint && <p className="text-xs text-warning">{gate.hint}</p>}
     </div>
   );
 }
@@ -122,7 +122,7 @@ export function CeoChatThread({
   if (screen === "loading") {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <p role="status" className="text-sm font-bold text-[#3F3D4A]">
+        <p role="status" className="text-sm font-bold text-ink">
           Chargement de la discussion…
         </p>
       </div>
@@ -131,7 +131,7 @@ export function CeoChatThread({
   if (screen === "error") {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <p role="alert" className="text-sm font-bold text-[#7F1D1D]">
+        <p role="alert" className="text-sm font-bold text-danger">
           {state.loadError}
         </p>
         <button type="button" onClick={actions.reload} className={SECONDARY}>
@@ -143,8 +143,8 @@ export function CeoChatThread({
   if (screen === "empty") {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6 text-center">
-        <p className="text-base font-bold text-[#1C1B22]">Posez une question au CEO</p>
-        <p className="text-sm text-[#3F3D4A]">
+        <p className="text-base font-bold text-ink">Posez une question au CEO</p>
+        <p className="text-sm text-ink">
           Il connaît l&apos;état de l&apos;équipe et peut vous proposer des tâches à lancer.
         </p>
         <ul className="flex flex-wrap justify-center gap-2">
@@ -193,7 +193,7 @@ export function CeoChatThread({
             aria-label={`${group.authorLabel}, ${formatMessageTime(group.startedAt, now, timeZone)}`}
             className={`flex flex-col gap-1 ${mine ? "items-end" : "items-start"}`}
           >
-            <p className="px-1 text-xs text-[#3F3D4A]">
+            <p className="px-1 text-xs text-ink">
               <span className="font-bold">{group.authorLabel}</span>
               {" · "}
               <time dateTime={new Date(group.startedAt).toISOString()}>
@@ -211,13 +211,13 @@ export function CeoChatThread({
                 >
                   {text !== null && (
                     <p
-                      className={`${BUBBLE} ${mine ? "bg-[#4F46E5] text-white" : "bg-[#EFEDE6] text-[#1C1B22]"}`}
+                      className={`${BUBBLE} ${mine ? "bg-accent text-on-accent" : "bg-surface2 text-ink"}`}
                     >
                       {text}
                     </p>
                   )}
                   {lapsed && (
-                    <p role="note" className="px-1 text-xs font-bold text-[#7A4B00]">
+                    <p role="note" className="px-1 text-xs font-bold text-warning">
                       {lapsed}
                     </p>
                   )}
@@ -241,23 +241,23 @@ export function CeoChatThread({
       })}
 
       {exchange?.kind === "typing" && (
-        <p role="status" className="flex items-center gap-2 px-1 text-sm font-bold text-[#3F3D4A]">
+        <p role="status" className="flex items-center gap-2 px-1 text-sm font-bold text-ink">
           {/* Seul le point décoratif clignote : le texte garde son contraste en permanence. */}
           <span
             aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-[#4F46E5] motion-safe:animate-pulse"
+            className="size-2 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"
           />
           {exchange.label}
         </p>
       )}
       {exchange?.kind === "streaming" && (
         <div className="flex flex-col items-start gap-1" aria-busy="true">
-          <p className="px-1 text-xs font-bold text-[#3F3D4A]">{exchange.label}</p>
-          <p className={`${BUBBLE} bg-[#EFEDE6] text-[#1C1B22]`}>{exchange.text}</p>
+          <p className="px-1 text-xs font-bold text-ink">{exchange.label}</p>
+          <p className={`${BUBBLE} bg-surface2 text-ink`}>{exchange.text}</p>
         </div>
       )}
       {exchange?.kind === "queued" && (
-        <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-bold text-[#78350F]">
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-bold text-warning">
           {exchange.label}
         </p>
       )}
@@ -270,8 +270,8 @@ export function CeoChatThread({
         />
       )}
       {exchange?.kind === "failed" && !exchange.needsClaudeLogin && (
-        <div className="flex flex-col items-start gap-2 rounded-xl bg-[#FEE2E2] px-3 py-2">
-          <p className="text-sm font-bold text-[#7F1D1D]">{exchange.message}</p>
+        <div className="flex flex-col items-start gap-2 rounded-xl bg-danger/10 px-3 py-2">
+          <p className="text-sm font-bold text-danger">{exchange.message}</p>
           {exchange.retryLabel && (
             <button type="button" onClick={actions.retry} className={SECONDARY}>
               {exchange.retryLabel}
@@ -280,8 +280,8 @@ export function CeoChatThread({
         </div>
       )}
       {needsResend(state) && (
-        <div className="flex flex-col items-start gap-2 rounded-xl bg-[#FEF3C7] px-3 py-2">
-          <p className="text-sm font-bold text-[#78350F]">
+        <div className="flex flex-col items-start gap-2 rounded-xl bg-warning/10 px-3 py-2">
+          <p className="text-sm font-bold text-warning">
             Le CEO n&apos;a pas répondu à votre dernier message.
           </p>
           <button type="button" onClick={actions.retry} className={SECONDARY}>
