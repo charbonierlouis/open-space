@@ -1,7 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import {
   MAX_MAX_LOOPS,
@@ -43,10 +44,8 @@ import {
 import type { AgentCheck } from "../domain/workflow";
 import { WorkflowSchema } from "./workflow-schema";
 
-const field =
-  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
-  FOCUS_RING;
-const smallButton = `min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-sm font-bold text-ink enabled:hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
+const field = FIELD;
+const smallButton = BUTTON.secondary;
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
   if (!message) return null;
@@ -204,10 +203,10 @@ export function WorkflowEditorDialog({
                   <li
                     key={step.id}
                     aria-label={`Étape ${index + 1}`}
-                    className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-4 max-sm:p-3 ${
+                    className={`flex min-w-0 flex-col gap-3 rounded-xl border p-3 ${
                       shown?.scope === "step" && shown.stepId === step.id
                         ? "border-danger bg-danger/40"
-                        : "border-line-strong bg-surface2"
+                        : "border-line bg-surface2"
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
@@ -469,7 +468,7 @@ export function WorkflowEditorDialog({
               type="submit"
               disabled={validation.error !== null || pending}
               aria-describedby={`${uid}-summary`}
-              className={`min-h-11 rounded-xl bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={BUTTON.primary}
             >
               {pending ? "Enregistrement…" : "Enregistrer"}
             </button>

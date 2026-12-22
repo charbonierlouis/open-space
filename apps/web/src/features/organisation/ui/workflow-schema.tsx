@@ -14,13 +14,13 @@ export function WorkflowSchema({
 }) {
   const steps = workflowSchema(workflow);
   return (
-    <ol
+    <div
       role="img"
       aria-label={schemaAriaLabel(workflow)}
-      className="flex flex-col gap-1.5 rounded-xl bg-surface2 p-2.5"
+      className="flex flex-col gap-1.5 rounded-xl bg-night p-2.5"
     >
       {steps.map((step) => (
-        <li key={step.id} className="flex flex-col gap-0.5">
+        <div key={step.id} className="flex flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2 text-sm font-bold">
             <span
               aria-hidden="true"
@@ -44,8 +44,8 @@ export function WorkflowSchema({
               </li>
             ))}
           </ul>
-        </li>
+        </div>
       ))}
-    </ol>
+    </div>
   );
 }

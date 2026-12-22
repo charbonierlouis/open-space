@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import { ok } from "../domain/result";
@@ -18,12 +19,8 @@ import {
 import { DeliverableContent, DownloadCard } from "./deliverable-renderers";
 import { useDeliverableContent } from "./use-deliverable-content";
 
-const ACTION =
-  "min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold text-ink " +
-  `enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
-const PRIMARY =
-  "min-h-11 rounded-xl bg-accent-hover px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover " +
-  `disabled:opacity-50 ${FOCUS_RING}`;
+const ACTION = BUTTON.secondary;
+const PRIMARY = BUTTON.primary;
 
 function Message({
   view,

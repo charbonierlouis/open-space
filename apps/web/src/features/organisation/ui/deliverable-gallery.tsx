@@ -1,15 +1,14 @@
 "use client";
 
+import { BUTTON, chipClass } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { useEffect, useId, useState } from "react";
 import type { DeliverableKind } from "@open-space/shared/domain";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { DeliverableCards } from "./deliverable-cards";
 import { useDeliverableAccess } from "./deliverable-access-context";
 import { filtersOf, galleryEmptyText, KIND_FILTERS } from "./deliverable-gallery-view";
 import { useOrganisation } from "./organisation-provider";
 import { useDeliverableList } from "./use-deliverable-list";
-
-const FIELD = `min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink ${FOCUS_RING}`;
 
 /**
  * Galerie des livrables de l'entreprise : filtres par bureau et par type, recherche, pagination. Les
@@ -34,6 +33,11 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
   const filters = filtersOf({ officeId, kind, q });
   const { state, loadMore, retry } = useDeliverableList(filters);
 
+  const officeChoices = [
+    { value: "", label: "Tous les bureaux" },
+    ...offices.map((office) => ({ value: office.id, label: office.name })),
+  ];
+
   return (
     <div className="flex flex-col gap-4">
       {!linked && (
@@ -52,10 +56,10 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
           event.preventDefault();
           setQ(typed);
         }}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_12rem_12rem]"
+        className="flex flex-col gap-3"
       >
         <div>
-          <label htmlFor={`${uid}-q`} className="mb-1 block text-sm font-bold">
+          <label htmlFor={`${uid}-q`} className="sr-only">
             Rechercher
           </label>
           <input
@@ -68,40 +72,31 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
             className={FIELD}
           />
         </div>
-        <div>
-          <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
-            Bureau
-          </label>
-          <select
-            id={`${uid}-office`}
-            value={officeId}
-            onChange={(event) => setOfficeId(event.target.value)}
-            className={FIELD}
-          >
-            <option value="">Tous les bureaux</option>
-            {offices.map((office) => (
-              <option key={office.id} value={office.id}>
-                {office.name}
-              </option>
-            ))}
-          </select>
+        <div role="group" aria-label="Bureau" className="flex flex-wrap gap-2">
+          {officeChoices.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              aria-pressed={officeId === choice.value}
+              onClick={() => setOfficeId(choice.value)}
+              className={chipClass(officeId === choice.value)}
+            >
+              {choice.label}
+            </button>
+          ))}
         </div>
-        <div>
-          <label htmlFor={`${uid}-kind`} className="mb-1 block text-sm font-bold">
-            Type
-          </label>
-          <select
-            id={`${uid}-kind`}
-            value={kind}
-            onChange={(event) => setKind(event.target.value as DeliverableKind | "")}
-            className={FIELD}
-          >
-            {KIND_FILTERS.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+        <div role="group" aria-label="Type" className="flex flex-wrap gap-2">
+          {KIND_FILTERS.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              aria-pressed={kind === choice.value}
+              onClick={() => setKind(choice.value)}
+              className={chipClass(kind === choice.value)}
+            >
+              {choice.label}
+            </button>
+          ))}
         </div>
       </form>
 
@@ -116,11 +111,7 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
           className="flex flex-wrap items-center gap-3 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger"
         >
           <span className="font-medium">Les livrables n&apos;ont pas pu être chargés.</span>
-          <button
-            type="button"
-            onClick={retry}
-            className={`min-h-11 rounded-xl border border-danger/40 bg-surface px-4 font-extrabold ${FOCUS_RING}`}
-          >
+          <button type="button" onClick={retry} className={BUTTON.secondary}>
             Réessayer
           </button>
         </div>
@@ -151,7 +142,7 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
                 type="button"
                 disabled={state.loadingMore}
                 onClick={loadMore}
-                className={`min-h-11 self-center rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
+                className={`${BUTTON.secondary} self-center`}
               >
                 {state.loadingMore ? "Chargement…" : "Voir plus"}
               </button>

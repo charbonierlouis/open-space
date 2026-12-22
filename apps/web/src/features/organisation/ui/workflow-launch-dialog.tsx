@@ -1,5 +1,7 @@
 "use client";
 
+import { CHOICE } from "@/shared/ui/surface";
+import { BUTTON } from "@/shared/ui/button";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
@@ -21,8 +23,7 @@ type Catalogue =
   | { readonly status: "error"; readonly message: string }
   | ({ readonly status: "ready" } & LaunchCatalogue);
 
-const radioRow =
-  "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line-strong bg-night px-3 py-2 text-sm has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70";
+const radioRow = `${CHOICE} items-start font-normal`;
 
 /**
  * « Confier à un workflow… » : le workflow (désactivé avec sa raison s'il n'est pas lançable), la tâche
@@ -222,19 +223,14 @@ export function WorkflowLaunchDialog({
         )}
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={onClose}
-            className={`min-h-11 rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
-          >
+          <button type="button" disabled={pending} onClick={onClose} className={BUTTON.secondary}>
             Annuler
           </button>
           <button
             type="submit"
             disabled={pending || !canLaunch}
             aria-label={taskTitle ? `Lancer le workflow sur « ${taskTitle} »` : undefined}
-            className={`min-h-11 rounded-xl bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+            className={BUTTON.primary}
           >
             {pending ? "Lancement…" : "Lancer le workflow"}
           </button>

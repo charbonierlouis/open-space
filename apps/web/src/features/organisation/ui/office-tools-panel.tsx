@@ -1,8 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useState } from "react";
 import type { Id } from "@open-space/shared/domain";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { describeToolsFailure } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
 import { ToolAccessField } from "./tool-access-field";
@@ -46,11 +46,7 @@ export function OfficeToolsPanel({
         <p className="font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
-        <button
-          type="button"
-          onClick={retry}
-          className={`min-h-11 rounded-xl px-4 py-2 font-bold underline ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={retry} className={BUTTON.secondary}>
           Réessayer
         </button>
       </div>
@@ -97,16 +93,11 @@ export function OfficeToolsPanel({
           type="button"
           disabled={pending || !changed}
           onClick={() => void save()}
-          className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+          className={BUTTON.primary}
         >
           {pending ? "Enregistrement…" : "Enregistrer les outils"}
         </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={pending}
-          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={onCancel} disabled={pending} className={BUTTON.secondary}>
           Annuler
         </button>
       </div>

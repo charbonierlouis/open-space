@@ -1,7 +1,7 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useEffect, useMemo, useRef } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ToolRef } from "../domain/tool";
 import { LINK_FAILED, toolFailureView, type ToolLinks } from "./company-tools-view";
 import { composeConnectorSearch } from "./compose-connector-search";
@@ -87,11 +87,7 @@ export function CompanyToolsWindow({
         <p className="font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
-        <button
-          type="button"
-          onClick={retry}
-          className={`min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
-        >
+        <button type="button" onClick={retry} className={BUTTON.secondary}>
           Réessayer
         </button>
       </div>

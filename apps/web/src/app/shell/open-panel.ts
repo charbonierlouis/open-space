@@ -60,7 +60,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   build: {
     title: "Construire une pièce",
     subtitle: "Choisissez la taille, l'ambiance et l'emplacement de la nouvelle pièce.",
-    wide: true,
+    wide: false,
   },
   connection: {
     title: "Reliez votre ordinateur",
