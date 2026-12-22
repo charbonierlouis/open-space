@@ -3,7 +3,7 @@
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 
 const pill =
-  "flex min-h-11 cursor-pointer items-center justify-center rounded-xl border-2 px-3.5 py-2 text-center text-sm font-bold peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#4F46E5] peer-disabled:cursor-not-allowed peer-disabled:opacity-50 ";
+  "flex min-h-11 cursor-pointer items-center justify-center rounded-xl border-2 px-3.5 py-2 text-center text-sm font-bold peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-disabled:cursor-not-allowed peer-disabled:opacity-50 ";
 
 /**
  * Groupe de choix exclusifs : un `fieldset` et sa `legend`, des boutons radio natifs (flèches au
@@ -46,8 +46,8 @@ export function ChoiceGroup<T extends string>({
               className={
                 pill +
                 (choice.value === value
-                  ? "border-[#4F46E5] bg-[#4F46E5] text-white"
-                  : "border-[#8E8EA0] bg-white text-[#1C1B22] hover:bg-zinc-100")
+                  ? "border-accent bg-accent text-on-accent"
+                  : "border-line-strong bg-surface text-ink hover:bg-surface2")
               }
             >
               {choice.label}
@@ -107,8 +107,8 @@ export function CheckGroup({
                   pill +
                   "min-w-12 " +
                   (checked
-                    ? "border-[#4F46E5] bg-[#4F46E5] text-white"
-                    : "border-[#8E8EA0] bg-white text-[#1C1B22] hover:bg-zinc-100")
+                    ? "border-accent bg-accent text-on-accent"
+                    : "border-line-strong bg-surface text-ink hover:bg-surface2")
                 }
               >
                 {choice.label}
@@ -122,14 +122,14 @@ export function CheckGroup({
 }
 
 export const FIELD_CLASS =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 
 /** Message d'erreur d'un champ, relié par `aria-describedby` (annoncé à son apparition). */
 export function FieldError({ id, message }: { id: string; message: string | undefined }) {
   if (!message) return null;
   return (
-    <p id={id} role="alert" className="mt-1 text-sm font-medium text-red-800">
+    <p id={id} role="alert" className="mt-1 text-sm font-medium text-danger">
       {message}
     </p>
   );

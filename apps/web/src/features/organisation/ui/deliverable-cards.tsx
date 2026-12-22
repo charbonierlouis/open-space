@@ -63,17 +63,17 @@ export function DeliverableCards({
                 type="button"
                 onClick={() => setOpenId(card.id)}
                 aria-haspopup="dialog"
-                className={`flex min-h-11 w-full flex-col gap-1 rounded-2xl border border-[#E6E3DC] bg-white p-3 text-left hover:bg-[#FAF9F6] ${FOCUS_RING}`}
+                className={`flex min-h-11 w-full flex-col gap-1 rounded-2xl border border-line bg-surface p-3 text-left hover:bg-surface2 ${FOCUS_RING}`}
               >
                 <span className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-xs font-extrabold text-[#312E81]">
+                  <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-extrabold text-accent">
                     {card.kindLabel}
                   </span>
-                  <span className="text-xs text-[#4B4A55]">{card.sizeLabel}</span>
+                  <span className="text-xs text-muted">{card.sizeLabel}</span>
                 </span>
                 <span className="text-sm font-bold break-words">{card.title}</span>
-                <span className="font-mono text-xs break-all text-[#4B4A55]">{card.path}</span>
-                <span className="text-xs text-[#4B4A55]">{card.meta}</span>
+                <span className="font-mono text-xs break-all text-muted">{card.path}</span>
+                <span className="text-xs text-muted">{card.meta}</span>
               </button>
             </li>
           );

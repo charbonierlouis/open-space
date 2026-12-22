@@ -63,10 +63,7 @@ export function ConnectorSearchPanel({
           />
         )}
       </Field>
-      <p
-        role="status"
-        className={view.statusText ? "text-sm font-semibold text-[#3F3E4A]" : "sr-only"}
-      >
+      <p role="status" className={view.statusText ? "text-sm font-semibold text-ink" : "sr-only"}>
         {view.statusText}
       </p>
       {view.items.length > 0 && (
@@ -74,14 +71,14 @@ export function ConnectorSearchPanel({
           {view.items.map((item) => (
             <li
               key={item.key}
-              className="flex flex-col gap-1 rounded-xl border border-[#D4D4DE] bg-white p-3"
+              className="flex flex-col gap-1 rounded-xl border border-line-strong bg-surface p-3"
             >
               <h5 className="text-sm font-bold break-words">{item.name}</h5>
-              <p className="text-sm break-words text-[#3F3E4A]">{item.description}</p>
-              <p className="text-sm text-[#5B5A66]">
+              <p className="text-sm break-words text-ink">{item.description}</p>
+              <p className="text-sm text-muted">
                 {item.kindLabel} · {item.notice}
               </p>
-              {item.hint && <p className="text-sm text-[#5B5A66]">{item.hint}</p>}
+              {item.hint && <p className="text-sm text-muted">{item.hint}</p>}
               {item.action && (
                 <div>
                   <button

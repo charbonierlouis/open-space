@@ -9,7 +9,7 @@ export function RoutineLinkButton({ label, onOpen }: { label: string; onOpen: ()
       type="button"
       aria-label={`${label} (voir la routine)`}
       onClick={onOpen}
-      className={`min-h-11 self-start rounded-lg px-1 text-left text-sm font-bold text-[#4338CA] underline enabled:hover:bg-[#EEF2FF] ${FOCUS_RING}`}
+      className={`min-h-11 self-start rounded-lg px-1 text-left text-sm font-bold text-accent underline enabled:hover:bg-accent/10 ${FOCUS_RING}`}
     >
       <span aria-hidden="true">↻ </span>
       {label}

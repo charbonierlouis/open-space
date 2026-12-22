@@ -35,7 +35,7 @@ import {
 } from "./task-form-view";
 
 const field =
-  "min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] aria-[invalid=true]:border-[#B91C1C] " +
+  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
   FOCUS_RING;
 
 export interface TaskFormSubmission {
@@ -172,7 +172,7 @@ export function TaskFormDialog({
     <SubDialog title={heading} onClose={onClose} closeBlocked={pending}>
       {step === "agent" ? (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-[#4B4A55]">
+          <p className="text-sm text-muted">
             « {title.trim()} » · Agents du {office?.name ?? "bureau"}
             {scheduled && preview.status === "ready" && (
               <>
@@ -192,21 +192,21 @@ export function TaskFormDialog({
                   const values = validated();
                   if (values) onSubmit(withSchedule({ ...values, ceo: true as const }));
                 }}
-                className={`flex min-h-12 items-center gap-3 rounded-xl border border-[#6366F1] bg-[#EEF2FF] px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+                className={`flex min-h-12 items-center gap-3 rounded-xl border border-accent bg-accent/10 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
               >
                 <span
                   aria-hidden="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-sm font-bold text-white"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-on-accent"
                 >
                   ★
                 </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-bold">{CEO_OPTION.label}</span>
-                  <span className="block text-xs text-[#4B4A55]">{CEO_OPTION.detail}</span>
+                  <span className="block text-xs text-muted">{CEO_OPTION.detail}</span>
                 </span>
               </button>
               {!scheduled && (
-                <label className="flex min-h-11 items-center gap-2 px-1 text-xs text-[#34333D]">
+                <label className="flex min-h-11 items-center gap-2 px-1 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={ceo.autoAssign}
@@ -220,7 +220,7 @@ export function TaskFormDialog({
             </div>
           )}
           {choices.length === 0 ? (
-            <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+            <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
               Aucun agent dans ce bureau : embauchez-en un depuis la Boutique, ou mettez la tâche
               dans le Backlog.
             </p>
@@ -239,7 +239,7 @@ export function TaskFormDialog({
           {error && (
             <p
               role="alert"
-              className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+              className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
             >
               {error}
             </p>
@@ -248,7 +248,7 @@ export function TaskFormDialog({
             type="button"
             disabled={pending}
             onClick={() => setStep("form")}
-            className={`min-h-11 self-start rounded-xl px-3 text-sm font-bold text-[#4338CA] underline ${FOCUS_RING}`}
+            className={`min-h-11 self-start rounded-xl px-3 text-sm font-bold text-accent underline ${FOCUS_RING}`}
           >
             ← Retour à la tâche
           </button>
@@ -285,7 +285,7 @@ export function TaskFormDialog({
               <p
                 id={`${uid}-title-error`}
                 role="alert"
-                className="mt-1 text-sm font-medium text-red-800"
+                className="mt-1 text-sm font-medium text-danger"
               >
                 {errors.title}
               </p>
@@ -310,7 +310,7 @@ export function TaskFormDialog({
               <p
                 id={`${uid}-description-error`}
                 role="alert"
-                className="mt-1 text-sm font-medium text-red-800"
+                className="mt-1 text-sm font-medium text-danger"
               >
                 {errors.description}
               </p>
@@ -335,12 +335,12 @@ export function TaskFormDialog({
                 ))}
               </select>
               {projectNotice && (
-                <p role="status" className="mt-1 text-sm font-medium text-amber-800">
+                <p role="status" className="mt-1 text-sm font-medium text-warning">
                   {projectNotice}
                 </p>
               )}
               {errors.officeId && (
-                <p role="alert" className="mt-1 text-sm font-medium text-red-800">
+                <p role="alert" className="mt-1 text-sm font-medium text-danger">
                   {errors.officeId}
                 </p>
               )}
@@ -376,7 +376,7 @@ export function TaskFormDialog({
           {error && (
             <p
               role="alert"
-              className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+              className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
             >
               {error}
             </p>
@@ -388,7 +388,7 @@ export function TaskFormDialog({
                   <button
                     type="submit"
                     disabled={pending}
-                    className={`min-h-11 rounded-xl border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
                   >
                     Mettre dans le Backlog
                   </button>
@@ -397,7 +397,7 @@ export function TaskFormDialog({
                   type="button"
                   disabled={pending}
                   onClick={chooseAgent}
-                  className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                  className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
                 >
                   Confier à un agent…
                 </button>
@@ -406,7 +406,7 @@ export function TaskFormDialog({
               <button
                 type="submit"
                 disabled={pending}
-                className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Enregistrer
               </button>

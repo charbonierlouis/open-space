@@ -8,16 +8,16 @@ import { useSharedBridgeConnection } from "./bridge-connection-provider";
 import { useClaudeConnection } from "./claude-connection-provider";
 
 const DOT: Record<PillTone, string> = {
-  connected: "bg-emerald-500",
-  pending: "bg-amber-500 motion-safe:animate-pulse",
-  offline: "bg-zinc-400",
-  warning: "bg-amber-500",
+  connected: "bg-success",
+  pending: "bg-warning motion-safe:animate-pulse",
+  offline: "bg-line-strong",
+  warning: "bg-warning",
 };
 const TEXT: Record<PillTone, string> = {
-  connected: "text-[#166534]",
-  pending: "text-[#92400E]",
-  offline: "text-[#5B5A66]",
-  warning: "text-[#92400E]",
+  connected: "text-success",
+  pending: "text-warning",
+  offline: "text-muted",
+  warning: "text-warning",
 };
 
 /** Explication au survol quand Claude n'est pas connecté sur l'ordinateur (#163). */
@@ -81,7 +81,7 @@ export function ConnectionPill({
         title={pill.tone === "warning" ? CLAUDE_SIGNED_OUT_HINT : undefined}
         aria-haspopup="dialog"
         onClick={onClick}
-        className={`flex h-12 items-center gap-2 rounded-2xl bg-white px-4 text-sm font-semibold shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] max-sm:px-3 ${TEXT[pill.tone]}`}
+        className={`flex h-12 items-center gap-2 rounded-2xl bg-surface px-4 text-sm font-semibold shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-surface2 focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-sm:px-3 ${TEXT[pill.tone]}`}
       >
         <span aria-hidden="true" className={`size-2.5 rounded-full ${DOT[pill.tone]}`} />
         <span className="max-sm:hidden">{pill.label}</span>

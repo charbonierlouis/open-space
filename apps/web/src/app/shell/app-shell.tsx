@@ -94,17 +94,17 @@ import { MyDayPanel } from "./my-day-panel";
 import { UsageBanners } from "./usage-banners";
 
 const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
-  shop: { icon: <ShopIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
-  offices: { icon: <DeskIcon />, className: "bg-[#E0E7FF] text-[#4338CA]" },
-  build: { icon: <BuildingIcon />, className: "bg-[#E0E7FF] text-[#4338CA]" },
-  connection: { icon: <LinkIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
-  settings: { icon: <GearIcon />, className: "bg-zinc-100 text-[#1C1B22]" },
-  tasks: { icon: <ClipboardIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
-  workflows: { icon: <WorkflowIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
-  routines: { icon: <RepeatIcon />, className: "bg-[#CCFBF1] text-[#0F766E]" },
-  tools: { icon: <ToolsIcon />, className: "bg-[#EDE9FE] text-[#6D28D9]" },
-  deliverables: { icon: <FolderIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
-  day: { icon: <SunIcon />, className: "bg-[#FEF3C7] text-[#B45309]" },
+  shop: { icon: <ShopIcon />, className: "bg-warning/10 text-warning" },
+  offices: { icon: <DeskIcon />, className: "bg-accent/10 text-accent" },
+  build: { icon: <BuildingIcon />, className: "bg-accent/10 text-accent" },
+  connection: { icon: <LinkIcon />, className: "bg-success/10 text-success" },
+  settings: { icon: <GearIcon />, className: "bg-surface2 text-ink" },
+  tasks: { icon: <ClipboardIcon />, className: "bg-success/10 text-success" },
+  workflows: { icon: <WorkflowIcon />, className: "bg-surface2 text-accent" },
+  routines: { icon: <RepeatIcon />, className: "bg-success/10 text-success" },
+  tools: { icon: <ToolsIcon />, className: "bg-surface2 text-accent" },
+  deliverables: { icon: <FolderIcon />, className: "bg-warning/10 text-warning" },
+  day: { icon: <SunIcon />, className: "bg-warning/10 text-warning" },
 };
 
 function PanelContent({
@@ -191,7 +191,7 @@ function PanelContent({
     case "settings":
       return (
         <>
-          <p className="text-sm text-[#5B5A66]">{SETTINGS_HELP}</p>
+          <p className="text-sm text-muted">{SETTINGS_HELP}</p>
           <AdvancedConnectionSettings />
         </>
       );
@@ -546,7 +546,7 @@ export function AppShell() {
           role="status"
           className={
             joined
-              ? "pointer-events-auto rounded-full bg-[#1C1B22] px-5 py-3 text-sm font-bold text-white shadow-[0_8px_24px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up"
+              ? "pointer-events-auto rounded-full bg-surface2 px-5 py-3 text-sm font-bold text-ink shadow-[0_8px_24px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up"
               : "sr-only"
           }
         >

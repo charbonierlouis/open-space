@@ -26,7 +26,7 @@ import { useProjectList } from "./use-project-list";
 
 const EMPTY = "empty";
 
-const select = `min-h-11 w-full rounded-xl border border-[#D4D4DE] bg-white px-3 py-2 text-sm text-[#1C1B22] ${FOCUS_RING}`;
+const select = `min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink ${FOCUS_RING}`;
 
 function Card({
   name,
@@ -47,8 +47,8 @@ function Card({
 }) {
   return (
     <label
-      className={`relative flex cursor-pointer flex-col gap-1 rounded-2xl border-2 p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#4F46E5] ${
-        checked ? "border-[#4F46E5] bg-[#EEF2FF]" : "border-[#D4D4DE] bg-white"
+      className={`relative flex cursor-pointer flex-col gap-1 rounded-2xl border-2 p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
+        checked ? "border-accent bg-accent/10" : "border-line-strong bg-surface"
       }`}
     >
       <input type="radio" name={name} checked={checked} onChange={onSelect} className="sr-only" />
@@ -56,8 +56,8 @@ function Card({
         {icon}
       </span>
       <span className="text-base font-bold">{title}</span>
-      <span className="text-sm text-[#3F3E4A]">{text}</span>
-      {summary && <span className="text-xs font-semibold text-[#4338CA]">{summary}</span>}
+      <span className="text-sm text-ink">{text}</span>
+      {summary && <span className="text-xs font-semibold text-accent">{summary}</span>}
     </label>
   );
 }
@@ -132,7 +132,7 @@ function TemplateWindow({
       title={TEMPLATE_TEXT.title}
       subtitle={TEMPLATE_TEXT.subtitle}
       icon={<BuildingIcon />}
-      iconClassName="bg-[#E0E7FF] text-[#4338CA]"
+      iconClassName="bg-accent/10 text-accent"
       onClose={onClose}
       closeBlockedReason={submitting ? "Création de l'entreprise en cours" : undefined}
     >
@@ -144,10 +144,10 @@ function TemplateWindow({
               aria-current={item.state === "current" ? "step" : undefined}
               className={`rounded-full px-3 py-1 font-bold ${
                 item.state === "current"
-                  ? "bg-[#4F46E5] text-white"
+                  ? "bg-accent text-on-accent"
                   : item.state === "done"
-                    ? "bg-[#E0E7FF] text-[#3730A3]"
-                    : "bg-zinc-100 text-[#3F3E4A]"
+                    ? "bg-accent/10 text-accent"
+                    : "bg-surface2 text-ink"
               }`}
             >
               {item.number} · {item.label}
@@ -159,7 +159,7 @@ function TemplateWindow({
       {step === "pick" || !template || !preview ? (
         <div className="flex flex-col gap-4">
           {loadFailed && (
-            <p role="alert" className="text-sm font-semibold text-[#991B1B]">
+            <p role="alert" className="text-sm font-semibold text-danger">
               {TEMPLATE_TEXT.loadFailure}
             </p>
           )}
@@ -192,14 +192,14 @@ function TemplateWindow({
           <button
             type="button"
             onClick={() => (template ? setStep("preview") : onClose())}
-            className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white hover:bg-[#4338CA] ${FOCUS_RING}`}
+            className={`h-12 rounded-2xl bg-accent px-6 text-base font-bold text-on-accent hover:bg-accent-hover ${FOCUS_RING}`}
           >
             {template ? TEMPLATE_TEXT.continue : "Commencer avec une entreprise vide"}
           </button>
         </div>
       ) : step === "tools" ? (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-[#3F3E4A]">{TEMPLATE_TEXT.toolsIntro}</p>
+          <p className="text-sm text-ink">{TEMPLATE_TEXT.toolsIntro}</p>
           <CompanyToolsEditor
             tools={tools}
             claudeImport={claudeImport}
@@ -212,7 +212,7 @@ function TemplateWindow({
               return null;
             }}
           />
-          <p role="alert" className="min-h-5 text-sm font-semibold text-[#991B1B]">
+          <p role="alert" className="min-h-5 text-sm font-semibold text-danger">
             {error}
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -220,7 +220,7 @@ function TemplateWindow({
               type="button"
               onClick={() => void create()}
               disabled={!preview.canCreate}
-              className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-60 ${FOCUS_RING}`}
+              className={`h-12 rounded-2xl bg-accent px-6 text-base font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-60 ${FOCUS_RING}`}
             >
               {submitting ? TEMPLATE_TEXT.creating : TEMPLATE_TEXT.create}
             </button>
@@ -228,7 +228,7 @@ function TemplateWindow({
               type="button"
               onClick={() => setStep("preview")}
               disabled={submitting}
-              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] underline ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-accent underline ${FOCUS_RING}`}
             >
               {TEMPLATE_TEXT.toolsBack}
             </button>
@@ -238,7 +238,7 @@ function TemplateWindow({
         <div className="flex flex-col gap-4">
           <p className="text-base font-bold">
             {companyName} · {template.name}{" "}
-            <span className="text-sm font-semibold text-[#4338CA]">
+            <span className="text-sm font-semibold text-accent">
               (
               {countSummary(
                 template.offices.length,
@@ -262,7 +262,7 @@ function TemplateWindow({
                           style={{ backgroundColor: agent.color }}
                         />
                         <span className="font-semibold">{agent.name}</span>
-                        <span className="text-[#5B5A66]">{agent.role}</span>
+                        <span className="text-muted">{agent.role}</span>
                       </li>
                     ))}
                   </ul>
@@ -289,10 +289,10 @@ function TemplateWindow({
               );
             })}
           </ul>
-          <p id={`${groupId}-project-hint`} className="text-sm text-[#3F3E4A]">
+          <p id={`${groupId}-project-hint`} className="text-sm text-ink">
             {projectSelect.hint ?? TEMPLATE_TEXT.laterHint}
           </p>
-          <p role="alert" className="min-h-5 text-sm font-semibold text-[#991B1B]">
+          <p role="alert" className="min-h-5 text-sm font-semibold text-danger">
             {error}
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -300,7 +300,7 @@ function TemplateWindow({
               type="button"
               onClick={() => setStep("tools")}
               disabled={!preview.canCreate}
-              className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-60 ${FOCUS_RING}`}
+              className={`h-12 rounded-2xl bg-accent px-6 text-base font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-60 ${FOCUS_RING}`}
             >
               {TEMPLATE_TEXT.toolsContinue}
             </button>
@@ -308,7 +308,7 @@ function TemplateWindow({
               type="button"
               onClick={() => setStep("pick")}
               disabled={submitting}
-              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] underline ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-accent underline ${FOCUS_RING}`}
             >
               {TEMPLATE_TEXT.change}
             </button>

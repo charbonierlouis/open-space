@@ -48,7 +48,7 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
       title={view.title}
       subtitle={view.subtitle}
       icon={<BuildingIcon />}
-      iconClassName="bg-[#E0E7FF] text-[#4338CA]"
+      iconClassName="bg-accent/10 text-accent"
       onClose={acknowledgeWelcome}
       closeBlockedReason={saving ? SAVING_REASON : undefined}
     >
@@ -56,7 +56,7 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
         {view.legacyNotice && (
           <p
             data-testid="legacy-notice"
-            className="rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] px-4 py-3 text-sm font-semibold text-[#14532D]"
+            className="rounded-2xl border border-success/10 bg-success/10 px-4 py-3 text-sm font-semibold text-success"
           >
             {view.legacyNotice}
           </p>
@@ -73,19 +73,17 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
             maxLength={80}
             aria-invalid={error !== null}
             aria-describedby={error ? errorId : undefined}
-            className={`h-12 rounded-2xl border border-zinc-300 px-4 text-base ${FOCUS_RING}`}
+            className={`h-12 rounded-2xl border border-line-strong px-4 text-base ${FOCUS_RING}`}
           />
-          <p id={errorId} role="alert" className="min-h-5 text-sm font-semibold text-[#991B1B]">
+          <p id={errorId} role="alert" className="min-h-5 text-sm font-semibold text-danger">
             {error}
           </p>
         </div>
-        <p className="rounded-2xl bg-zinc-100 px-4 py-3 text-sm text-[#3F3E4A]">
-          {view.deviceNote}
-        </p>
+        <p className="rounded-2xl bg-surface2 px-4 py-3 text-sm text-ink">{view.deviceNote}</p>
         <button
           type="submit"
           disabled={saving}
-          className={`h-12 rounded-2xl bg-[#4F46E5] px-6 text-base font-bold text-white enabled:hover:bg-[#4338CA] disabled:opacity-60 ${FOCUS_RING}`}
+          className={`h-12 rounded-2xl bg-accent px-6 text-base font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-60 ${FOCUS_RING}`}
         >
           {saving ? "Enregistrement…" : view.confirmLabel}
         </button>

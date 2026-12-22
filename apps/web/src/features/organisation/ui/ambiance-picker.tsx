@@ -32,7 +32,7 @@ export function AmbiancePicker({
               className="peer sr-only"
             />
             <span
-              className={`flex min-h-11 flex-col gap-1.5 rounded-2xl border-2 border-transparent bg-white p-1.5 text-center text-xs font-bold shadow-[0_0_0_1px_#E4E4EB] peer-checked:border-[#4F46E5] peer-checked:shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#4F46E5] peer-disabled:opacity-50`}
+              className={`flex min-h-11 flex-col gap-1.5 rounded-2xl border-2 border-transparent bg-surface p-1.5 text-center text-xs font-bold shadow-[0_0_0_1px_var(--color-line)] peer-checked:border-accent peer-checked:shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-disabled:opacity-50`}
             >
               <span
                 aria-hidden="true"

@@ -54,7 +54,7 @@ export function SlotRadioGroup({
               onChange={() => onChoose(slot)}
               className="peer sr-only"
             />
-            <span className="flex min-h-11 items-center rounded-xl border-2 border-transparent bg-white/10 px-3 py-2 text-sm font-semibold text-white peer-checked:border-white peer-checked:bg-[#4F46E5] peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#4F46E5] peer-disabled:opacity-50">
+            <span className="flex min-h-11 items-center rounded-xl border-2 border-transparent bg-white/10 px-3 py-2 text-sm font-semibold text-ink peer-checked:border-surface peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-disabled:opacity-50">
               <span className="first-letter:uppercase">{label}</span>
             </span>
           </label>

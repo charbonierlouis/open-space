@@ -29,12 +29,12 @@ import { decodeText, prettyJson } from "./deliverable-text";
  */
 
 const TOKEN_COLORS =
-  "[&_.hljs-keyword]:text-[#7C3AED] [&_.hljs-built_in]:text-[#0F766E] [&_.hljs-string]:text-[#15803D] " +
-  "[&_.hljs-number]:text-[#B45309] [&_.hljs-comment]:text-[#5B5A66] [&_.hljs-comment]:italic " +
-  "[&_.hljs-title]:text-[#1D4ED8] [&_.hljs-attr]:text-[#1D4ED8] [&_.hljs-literal]:text-[#B45309] " +
-  "[&_.hljs-tag]:text-[#9F1239] [&_.hljs-name]:text-[#9F1239] [&_.hljs-attribute]:text-[#1D4ED8]";
+  "[&_.hljs-keyword]:text-[#c4a7ff] [&_.hljs-built_in]:text-success [&_.hljs-string]:text-success " +
+  "[&_.hljs-number]:text-warning [&_.hljs-comment]:text-muted [&_.hljs-comment]:italic " +
+  "[&_.hljs-title]:text-[#8ab8ff] [&_.hljs-attr]:text-[#8ab8ff] [&_.hljs-literal]:text-warning " +
+  "[&_.hljs-tag]:text-danger [&_.hljs-name]:text-danger [&_.hljs-attribute]:text-[#8ab8ff]";
 
-const PANE = "min-h-0 flex-1 overflow-auto rounded-2xl border border-[#E6E3DC] bg-white";
+const PANE = "min-h-0 flex-1 overflow-auto rounded-2xl border border-line bg-surface";
 
 /** Zone défilante au clavier (Tab, flèches), nommée pour les lecteurs d'écran. */
 function Scroller({ label, children }: { label: string; children: ReactNode }) {
@@ -71,7 +71,7 @@ function CodeBlock({
   return (
     <Scroller label={label}>
       <pre
-        className={`p-4 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap text-[#1C1B22] ${TOKEN_COLORS}`}
+        className={`p-4 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap text-ink ${TOKEN_COLORS}`}
       >
         {/* Contenu échappé (`escapeHtml`) ou produit par highlight.js, qui échappe le code. */}
         <code dangerouslySetInnerHTML={{ __html: html }} />
@@ -81,8 +81,8 @@ function CodeBlock({
 }
 
 const TOGGLE =
-  "min-h-11 rounded-xl px-3 text-sm font-bold aria-pressed:bg-[#1C1B22] aria-pressed:text-white " +
-  "bg-[#F1EFEA] text-[#1C1B22] hover:bg-zinc-200 aria-pressed:hover:bg-[#1C1B22] " +
+  "min-h-11 rounded-xl px-3 text-sm font-bold aria-pressed:bg-accent aria-pressed:text-on-accent " +
+  "bg-surface2 text-ink hover:bg-line aria-pressed:hover:bg-surface2 " +
   FOCUS_RING;
 
 function HtmlPreview({ file, title }: { file: DeliverableFile; title: string }) {
@@ -131,14 +131,14 @@ function HtmlPreview({ file, title }: { file: DeliverableFile; title: string }) 
         )}
       </div>
       {tab === "preview" ? (
-        <div className="flex min-h-[20rem] flex-1 justify-center overflow-auto rounded-2xl border border-[#E6E3DC] bg-[#F1EFEA] p-2">
+        <div className="flex min-h-[20rem] flex-1 justify-center overflow-auto rounded-2xl border border-line bg-surface2 p-2">
           <iframe
             title={frame.title}
             sandbox={frame.sandbox}
             srcDoc={frame.srcdoc}
             referrerPolicy={frame.referrerPolicy}
             style={{ width: frame.width }}
-            className="h-full min-h-[18rem] max-w-full rounded-xl bg-white"
+            className="h-full min-h-[18rem] max-w-full rounded-xl bg-surface"
           />
         </div>
       ) : (
@@ -166,12 +166,12 @@ function MarkdownPreview({ file }: { file: DeliverableFile }) {
     <Scroller label="Document">
       <div
         className={
-          "p-5 text-sm leading-relaxed break-words text-[#1C1B22] [&_a]:font-bold [&_a]:text-[#4338CA] [&_a]:underline " +
-          "[&_blockquote]:border-l-4 [&_blockquote]:border-[#D4D4DE] [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-[#F1EFEA] [&_code]:px-1 " +
+          "p-5 text-sm leading-relaxed break-words text-ink [&_a]:font-bold [&_a]:text-accent [&_a]:underline " +
+          "[&_blockquote]:border-l-4 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-surface2 [&_code]:px-1 " +
           "[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold " +
           "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-base [&_h3]:font-bold [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 " +
-          "[&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#F1EFEA] [&_pre]:p-3 [&_table]:my-3 [&_table]:border-collapse " +
-          "[&_td]:border [&_td]:border-[#D4D4DE] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#D4D4DE] [&_th]:bg-[#F1EFEA] " +
+          "[&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-surface2 [&_pre]:p-3 [&_table]:my-3 [&_table]:border-collapse " +
+          "[&_td]:border [&_td]:border-line-strong [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line-strong [&_th]:bg-surface2 " +
           "[&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
         }
       >
@@ -185,7 +185,7 @@ function ImagePreview({ file, title }: { file: DeliverableFile; title: string })
   const url = useMemo(() => imageDataUrl(file), [file]);
   if (url === null) return <p className="text-sm">Cette image ne peut pas être affichée.</p>;
   return (
-    <div className={`${PANE} flex items-center justify-center bg-[#F1EFEA] p-3`}>
+    <div className={`${PANE} flex items-center justify-center bg-surface2 p-3`}>
       {/* Data URL base64 : un SVG n'est jamais inséré dans la page, ses scripts restent inertes. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt={title} className="max-h-full max-w-full object-contain" />
@@ -218,7 +218,10 @@ function MermaidPreview({ file, title }: { file: DeliverableFile; title: string 
   if (!result.ok) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        <p
+          role="alert"
+          className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
+        >
           {result.error}
         </p>
         <CodeBlock code={source} language={null} label="Source du schéma" />
@@ -242,7 +245,7 @@ function CsvPreview({ file, title }: { file: DeliverableFile; title: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {table.truncated && (
-        <p role="status" className="text-sm font-medium text-[#92400E]">
+        <p role="status" className="text-sm font-medium text-warning">
           Les {CSV_PREVIEW_ROWS} premières lignes sur {table.totalRows}. Le fichier complet est sur
           votre ordinateur.
         </p>
@@ -252,13 +255,13 @@ function CsvPreview({ file, title }: { file: DeliverableFile; title: string }) {
           <caption className="sr-only">
             {title} : {table.totalRows} lignes
           </caption>
-          <thead className="sticky top-0 bg-[#F1EFEA]">
+          <thead className="sticky top-0 bg-surface2">
             <tr>
               {table.header.map((cell, index) => (
                 <th
                   key={index}
                   scope="col"
-                  className="border-b border-[#D4D4DE] px-3 py-2 font-bold"
+                  className="border-b border-line-strong px-3 py-2 font-bold"
                 >
                   {cell}
                 </th>
@@ -267,9 +270,9 @@ function CsvPreview({ file, title }: { file: DeliverableFile; title: string }) {
           </thead>
           <tbody>
             {table.rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className="even:bg-[#FAF9F6]">
+              <tr key={rowIndex} className="even:bg-surface2">
                 {row.map((cell, index) => (
-                  <td key={index} className="border-b border-[#EEEBE4] px-3 py-1.5 align-top">
+                  <td key={index} className="border-b border-surface2 px-3 py-1.5 align-top">
                     {cell}
                   </td>
                 ))}
@@ -291,10 +294,10 @@ function SubtitlesPreview({ file, title }: { file: DeliverableFile; title: strin
         {cues.length === 0 ? (
           <p className="p-4 text-sm">{"Aucune réplique n'a été trouvée dans ce fichier."}</p>
         ) : (
-          <ol className="divide-y divide-[#EEEBE4]">
+          <ol className="divide-y divide-surface2">
             {cues.map((cue, index) => (
               <li key={index} className="flex gap-4 px-4 py-2.5 text-sm">
-                <span className="w-28 shrink-0 font-mono text-xs text-[#4B4A55]">
+                <span className="w-28 shrink-0 font-mono text-xs text-muted">
                   <time>{cue.start}</time> → <time>{cue.end}</time>
                 </span>
                 <span className="break-words whitespace-pre-wrap">{cue.text}</span>
@@ -304,7 +307,7 @@ function SubtitlesPreview({ file, title }: { file: DeliverableFile; title: strin
         )}
       </Scroller>
       {truncated && (
-        <p role="status" className="text-sm font-medium text-[#92400E]">
+        <p role="status" className="text-sm font-medium text-warning">
           Les premières répliques seulement sont affichées.
         </p>
       )}
@@ -398,10 +401,10 @@ function TextPreview({
 }
 
 const JSON_COLORS: Record<string, string> = {
-  string: "text-[#15803D]",
-  number: "text-[#B45309]",
-  boolean: "text-[#7C3AED]",
-  null: "text-[#5B5A66]",
+  string: "text-success",
+  number: "text-warning",
+  boolean: "text-[#c4a7ff]",
+  null: "text-muted",
 };
 
 /** Nœud d'arbre JSON : `<details>` natif (clavier : Entrée / Espace), enfants construits à l'ouverture. */
@@ -416,7 +419,7 @@ function JsonNode({
 }) {
   const node: JsonNodeView = useMemo(() => describeJson(value), [value]);
   const [expanded, setExpanded] = useState(open);
-  const label = name === null ? null : <span className="font-bold text-[#1D4ED8]">{name}</span>;
+  const label = name === null ? null : <span className="font-bold text-[#8ab8ff]">{name}</span>;
   if (!("entries" in node)) {
     return (
       <div className="py-0.5 pl-5 break-words">
@@ -435,17 +438,17 @@ function JsonNode({
       <summary className={`cursor-pointer rounded ${FOCUS_RING}`}>
         {label}
         {label && ": "}
-        <span className="text-[#4B4A55]">
+        <span className="text-muted">
           {node.kind === "array" ? "[" : "{"} {node.summary} {node.kind === "array" ? "]" : "}"}
         </span>
       </summary>
       {expanded && (
-        <div className="ml-4 border-l border-[#E6E3DC] pl-2">
+        <div className="ml-4 border-l border-line pl-2">
           {node.entries.map((entry) => (
             <JsonNode key={entry.key} name={entry.key} value={entry.value} />
           ))}
           {node.hidden > 0 && (
-            <p className="py-0.5 pl-5 text-[#92400E]">… {node.hidden} autres non affichés</p>
+            <p className="py-0.5 pl-5 text-warning">… {node.hidden} autres non affichés</p>
           )}
         </div>
       )}
@@ -491,7 +494,7 @@ function ComponentPreview({ file, title }: { file: DeliverableFile; title: strin
       {tab === "code" ? (
         <CodeBlock code={source} language="typescript" label="Code du composant" />
       ) : frame ? (
-        <div className="flex min-h-[20rem] flex-1 overflow-auto rounded-2xl border border-[#E6E3DC] bg-white">
+        <div className="flex min-h-[20rem] flex-1 overflow-auto rounded-2xl border border-line bg-surface">
           <iframe
             title={frame.title}
             sandbox={frame.sandbox}
@@ -501,7 +504,10 @@ function ComponentPreview({ file, title }: { file: DeliverableFile; title: strin
           />
         </div>
       ) : (
-        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-danger/40 bg-danger/10 p-5 text-danger"
+        >
           <p className="text-base font-bold">{failure?.title}</p>
           <p className="mt-1 text-sm break-words whitespace-pre-wrap">{failure?.text}</p>
         </div>
@@ -534,14 +540,14 @@ function DocxPreview({ file, title }: { file: DeliverableFile; title: string }) 
     );
   if (!result.ok)
     return (
-      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+      <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
         {result.error}
       </p>
     );
   return (
     <Scroller label={`Document : ${title}`}>
       <div
-        className="p-5 text-sm leading-relaxed break-words text-[#1C1B22] [&_a]:font-bold [&_a]:text-[#4338CA] [&_a]:underline [&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:font-bold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_table]:my-3 [&_table]:border-collapse [&_td]:border [&_td]:border-[#D4D4DE] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#D4D4DE] [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
+        className="p-5 text-sm leading-relaxed break-words text-ink [&_a]:font-bold [&_a]:text-accent [&_a]:underline [&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:font-bold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_table]:my-3 [&_table]:border-collapse [&_td]:border [&_td]:border-line-strong [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line-strong [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-6"
         // HTML produit par mammoth puis assaini par DOMPurify (liste fermée de balises, aucun script).
         dangerouslySetInnerHTML={{ __html: result.value }}
       />
@@ -553,7 +559,7 @@ function SheetTable({ sheet }: { sheet: SheetView }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {sheet.truncated && (
-        <p role="status" className="text-sm font-medium text-[#92400E]">
+        <p role="status" className="text-sm font-medium text-warning">
           Les {sheet.rows.length} premières lignes sur {sheet.totalRows}. Le classeur complet est
           sur votre ordinateur.
         </p>
@@ -566,13 +572,13 @@ function SheetTable({ sheet }: { sheet: SheetView }) {
             <caption className="sr-only">
               {sheet.name} : {sheet.totalRows} lignes
             </caption>
-            <thead className="sticky top-0 bg-[#F1EFEA]">
+            <thead className="sticky top-0 bg-surface2">
               <tr>
                 {sheet.header.map((cell, index) => (
                   <th
                     key={index}
                     scope="col"
-                    className="border-b border-[#D4D4DE] px-3 py-2 font-bold"
+                    className="border-b border-line-strong px-3 py-2 font-bold"
                   >
                     {cell}
                   </th>
@@ -581,9 +587,9 @@ function SheetTable({ sheet }: { sheet: SheetView }) {
             </thead>
             <tbody>
               {sheet.rows.map((row, rowIndex) => (
-                <tr key={rowIndex} className="even:bg-[#FAF9F6]">
+                <tr key={rowIndex} className="even:bg-surface2">
                   {row.map((cell, index) => (
-                    <td key={index} className="border-b border-[#EEEBE4] px-3 py-1.5 align-top">
+                    <td key={index} className="border-b border-surface2 px-3 py-1.5 align-top">
                       {cell}
                     </td>
                   ))}
@@ -622,7 +628,7 @@ function XlsxPreview({ file }: { file: DeliverableFile }) {
     );
   if (!result.ok)
     return (
-      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+      <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
         {result.error}
       </p>
     );
@@ -659,8 +665,8 @@ function XlsxPreview({ file }: { file: DeliverableFile }) {
               onClick={() => setSelected(index)}
               className={`min-h-11 shrink-0 rounded-xl px-3 text-sm font-bold ${FOCUS_RING} ${
                 index === selected
-                  ? "bg-[#1C1B22] text-white"
-                  : "bg-[#F1EFEA] text-[#1C1B22] hover:bg-zinc-200"
+                  ? "bg-accent text-on-accent"
+                  : "bg-surface2 text-ink hover:bg-line"
               }`}
             >
               {s.name}
@@ -686,8 +692,8 @@ function NotebookOutputView({ output }: { output: NotebookOutput }) {
       <pre
         className={`overflow-x-auto rounded-lg p-2 font-mono text-xs whitespace-pre-wrap ${
           output.stream === "stderr" || output.stream === "error"
-            ? "bg-red-50 text-red-900"
-            : "bg-[#F5F3EF] text-[#1C1B22]"
+            ? "bg-danger/10 text-danger"
+            : "bg-surface2 text-ink"
         }`}
       >
         {output.text}
@@ -726,7 +732,7 @@ function HtmlOutputFrame({ html }: { html: string }) {
       sandbox={frame.sandbox}
       srcDoc={frame.srcdoc}
       referrerPolicy={frame.referrerPolicy}
-      className="h-64 w-full rounded-lg border border-[#E6E3DC] bg-white"
+      className="h-64 w-full rounded-lg border border-line bg-surface"
     />
   );
 }
@@ -735,7 +741,7 @@ function NotebookPreview({ file }: { file: DeliverableFile }) {
   const parsed = useMemo(() => parseNotebook(decodeText(file.data)), [file]);
   if (!parsed.ok) {
     return (
-      <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+      <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
         {parsed.error}
       </p>
     );
@@ -752,7 +758,7 @@ function NotebookPreview({ file }: { file: DeliverableFile }) {
               </div>
             ) : (
               <>
-                <pre className="overflow-x-auto rounded-lg bg-[#F1EFEA] p-2 font-mono text-xs whitespace-pre-wrap">
+                <pre className="overflow-x-auto rounded-lg bg-surface2 p-2 font-mono text-xs whitespace-pre-wrap">
                   <code>{cell.source}</code>
                 </pre>
                 {cell.kind === "code" &&
@@ -764,9 +770,9 @@ function NotebookPreview({ file }: { file: DeliverableFile }) {
           </li>
         ))}
       </ol>
-      {language && <p className="px-4 pb-3 text-xs text-[#4B4A55]">Langage : {language}</p>}
+      {language && <p className="px-4 pb-3 text-xs text-muted">Langage : {language}</p>}
       {truncated && (
-        <p role="status" className="px-4 pb-3 text-sm font-medium text-[#92400E]">
+        <p role="status" className="px-4 pb-3 text-sm font-medium text-warning">
           Les premières cellules seulement sont affichées.
         </p>
       )}
@@ -789,7 +795,7 @@ function MediaPreview({ file, title }: { file: DeliverableFile; title: string })
   );
   if (!playback) return <p className="text-sm">Ce média ne peut pas être lu.</p>;
   return (
-    <div className={`${PANE} flex items-center justify-center bg-[#F1EFEA] p-3`}>
+    <div className={`${PANE} flex items-center justify-center bg-surface2 p-3`}>
       {playback.element === "audio" ? (
         <audio controls ref={attach} aria-label={title} className="w-full max-w-xl" />
       ) : (
@@ -812,14 +818,14 @@ export function DownloadCard({
   busy: boolean;
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#D4D4DE] bg-[#FAF9F6] p-8 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface2 p-8 text-center">
       <p className="text-base font-bold break-words">{title}</p>
-      <p className="max-w-sm text-sm text-[#4B4A55]">{detail}</p>
+      <p className="max-w-sm text-sm text-muted">{detail}</p>
       <button
         type="button"
         disabled={busy}
         onClick={onDownload}
-        className={`min-h-11 rounded-xl bg-[#4338CA] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#3730A3] disabled:opacity-50 ${FOCUS_RING}`}
+        className={`min-h-11 rounded-xl bg-accent-hover px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
       >
         {busy ? "Préparation…" : "Télécharger"}
       </button>

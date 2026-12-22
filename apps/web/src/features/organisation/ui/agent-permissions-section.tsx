@@ -82,7 +82,7 @@ export function AgentPermissionsPanel({
         />
       )}
       {view.notice && (
-        <p role="note" className="text-sm text-[#78350F]">
+        <p role="note" className="text-sm text-warning">
           {view.notice}
         </p>
       )}
@@ -99,15 +99,15 @@ export function AgentPermissionsPanel({
         />
       )}
       {failure && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           <span>{failure}</span>
         </p>
       )}
-      <p role="status" className={done ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+      <p role="status" className={done ? "text-sm font-medium text-success" : "sr-only"}>
         {done}
       </p>
       {outdated && (
-        <p role="note" className="text-sm text-[#78350F]">
+        <p role="note" className="text-sm text-warning">
           {OUTDATED_ASSISTANT_NOTICE}
         </p>
       )}

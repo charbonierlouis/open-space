@@ -22,9 +22,9 @@ import {
 } from "./browser-view";
 
 const buttonBase = "min-h-11 rounded-xl border px-4 text-sm font-bold " + FOCUS_RING;
-const button = `${buttonBase} border-[#D9D6CE] bg-white text-[#1C1B22] disabled:opacity-40`;
-const allowButton = `${buttonBase} border-transparent bg-[#4F46E5] text-white`;
-const dangerButton = `${buttonBase} border-transparent bg-red-600 text-white disabled:opacity-40`;
+const button = `${buttonBase} border-line bg-surface text-ink disabled:opacity-40`;
+const allowButton = `${buttonBase} border-transparent bg-accent text-on-accent`;
+const dangerButton = `${buttonBase} border-transparent bg-danger text-on-danger disabled:opacity-40`;
 
 const DESKTOP_QUERY = "(min-width: 768px)";
 const subscribeDesktop = (listener: () => void) => {
@@ -70,7 +70,7 @@ function BrowserCanvas({ frame, alt }: { frame: BrowserFrame | null; alt: string
   }, [data, width, height]);
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[#D9D6CE] bg-[#F1EFEA]">
+    <div className="relative overflow-hidden rounded-xl border border-line bg-surface2">
       <canvas
         ref={canvas}
         role="img"
@@ -81,7 +81,7 @@ function BrowserCanvas({ frame, alt }: { frame: BrowserFrame | null; alt: string
         className="block h-auto w-full"
       />
       {frame === null && (
-        <p className="absolute inset-0 flex items-center justify-center text-sm text-[#55546A]">
+        <p className="absolute inset-0 flex items-center justify-center text-sm text-muted">
           En attente de l’image…
         </p>
       )}
@@ -179,8 +179,8 @@ export function BrowserLiveView({
       aria-modal={fullscreen ? true : undefined}
       className={
         fullscreen
-          ? "fixed inset-0 z-50 overflow-auto bg-white p-3"
-          : "mx-0 mb-4 border-y border-[#E4E1DA] bg-[#FAF9F6] p-3 sm:mx-4 sm:rounded-2xl sm:border"
+          ? "fixed inset-0 z-50 overflow-auto bg-surface p-3"
+          : "mx-0 mb-4 border-y border-line bg-surface2 p-3 sm:mx-4 sm:rounded-2xl sm:border"
       }
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -189,16 +189,16 @@ export function BrowserLiveView({
         </h3>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
-            view.badge.live ? "bg-[#FEE2E2] text-[#991B1B]" : "bg-[#EEECE6] text-[#3F3E52]"
+            view.badge.live ? "bg-danger/10 text-danger" : "bg-surface2 text-ink"
           }`}
         >
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${view.badge.live ? "bg-red-600" : "bg-[#8E8EA0]"}`}
+            className={`size-2 rounded-full ${view.badge.live ? "bg-danger" : "bg-line-strong"}`}
           />
           {view.badge.label}
         </span>
-        <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-xs font-bold text-[#3730A3]">
+        <span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-xs font-bold text-accent">
           {view.isolatedLabel}
         </span>
         <button
@@ -206,13 +206,13 @@ export function BrowserLiveView({
           type="button"
           onClick={() => setFullscreen((value) => !value)}
           aria-pressed={fullscreen}
-          className={`ml-auto min-h-11 rounded-xl px-3 text-sm font-bold text-[#4338CA] sm:hidden ${FOCUS_RING}`}
+          className={`ml-auto min-h-11 rounded-xl px-3 text-sm font-bold text-accent sm:hidden ${FOCUS_RING}`}
         >
           {fullscreen ? "Réduire" : "Plein écran"}
         </button>
       </div>
       {view.url && (
-        <p className="mb-2 truncate rounded-lg bg-white px-3 py-1.5 font-mono text-xs text-[#3F3E52]">
+        <p className="mb-2 truncate rounded-lg bg-surface px-3 py-1.5 font-mono text-xs text-ink">
           {view.url}
         </p>
       )}
@@ -251,7 +251,7 @@ export function BrowserLiveView({
         </button>
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="mt-2 text-sm text-danger">
           {error}
         </p>
       )}
@@ -261,12 +261,12 @@ export function BrowserLiveView({
           role="group"
           aria-labelledby={`${uid}-stop`}
           aria-describedby={`${uid}-stop-text`}
-          className="mt-2 rounded-xl border border-red-200 bg-white p-3"
+          className="mt-2 rounded-xl border border-danger/40 bg-surface p-3"
         >
           <p id={`${uid}-stop`} className="text-sm font-bold">
             {stopQuestion(name)}
           </p>
-          <p id={`${uid}-stop-text`} className="mt-1 text-sm text-[#3F3E52]">
+          <p id={`${uid}-stop-text`} className="mt-1 text-sm text-ink">
             {stopWarning}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -291,9 +291,9 @@ export function BrowserLiveView({
         <div
           role="group"
           aria-labelledby={`${uid}-approval`}
-          className="mt-3 rounded-xl border-2 border-[#F59E0B] bg-[#FFFBEB] p-3"
+          className="mt-3 rounded-xl border-2 border-warning bg-warning/10 p-3"
         >
-          <p id={`${uid}-approval`} role="alert" className="text-sm font-bold text-[#92400E]">
+          <p id={`${uid}-approval`} role="alert" className="text-sm font-bold text-warning">
             {approval.headline}
           </p>
           <dl className="mt-2 space-y-1 text-sm">
@@ -347,7 +347,7 @@ export function BrowserLiveView({
           Journal des actions ({view.log.length})
         </summary>
         {view.log.length === 0 && (
-          <p className="text-sm text-[#55546A]">Aucune action pour l’instant.</p>
+          <p className="text-sm text-muted">Aucune action pour l’instant.</p>
         )}
         <ol aria-live="polite" aria-relevant="additions text" className="space-y-2">
           {view.log.map((line) => (
@@ -355,17 +355,15 @@ export function BrowserLiveView({
               key={line.id}
               aria-current={line.pending ? "step" : undefined}
               className={`flex gap-3 rounded-lg px-2 py-1.5 text-sm ${
-                line.pending ? "bg-[#FEF3C7] ring-2 ring-[#F59E0B]" : ""
+                line.pending ? "bg-warning/10 ring-2 ring-warning" : ""
               }`}
             >
-              <time className="w-[4.5rem] shrink-0 font-mono text-xs text-[#55546A]">
-                {line.time}
-              </time>
+              <time className="w-[4.5rem] shrink-0 font-mono text-xs text-muted">{line.time}</time>
               <span className="min-w-0 flex-1 break-words">
                 <span className="font-bold">{line.title}</span>
-                <span className="ml-2 font-bold text-[#3F3E52]">{line.outcomeLabel}</span>
+                <span className="ml-2 font-bold text-ink">{line.outcomeLabel}</span>
                 {line.detail && (
-                  <span className="block font-mono text-xs whitespace-pre-wrap text-[#55546A]">
+                  <span className="block font-mono text-xs whitespace-pre-wrap text-muted">
                     {line.detail}
                   </span>
                 )}

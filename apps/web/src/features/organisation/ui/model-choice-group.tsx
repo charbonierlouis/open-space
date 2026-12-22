@@ -5,17 +5,17 @@ import type { ModelAvailability, ModelChoice } from "../domain/model-choice";
 import { modelChoiceView, type GaugeView } from "./model-choice-view";
 
 const FOCUS_WITHIN =
-  "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4F46E5]";
+  "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus";
 
 /** Jauge visuelle (trois barres) ; masquée aux lecteurs d'écran, son texte les remplace. */
 function Gauge({ gauge }: { gauge: GaugeView }) {
   return (
-    <span className="flex items-center gap-2 text-xs text-[#4B4A55]">
+    <span className="flex items-center gap-2 text-xs text-muted">
       <span aria-hidden="true" className="flex gap-0.5">
         {[1, 2, 3].map((step) => (
           <span
             key={step}
-            className={`h-2 w-4 rounded-sm ${step <= gauge.level ? "bg-[#4F46E5]" : "bg-[#D4D4DE]"}`}
+            className={`h-2 w-4 rounded-sm ${step <= gauge.level ? "bg-accent" : "bg-line"}`}
           />
         ))}
       </span>
@@ -60,10 +60,7 @@ export function ModelChoiceGroup({
     >
       <legend className="mb-1 text-sm font-bold">{legend}</legend>
       {view.custom && (
-        <p
-          id={`${uid}-custom`}
-          className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm text-[#78350F]"
-        >
+        <p id={`${uid}-custom`} className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           <span className="font-bold">{view.custom.label}.</span> {view.custom.note}
         </p>
       )}
@@ -74,8 +71,8 @@ export function ModelChoiceGroup({
           return (
             <li key={option.choice}>
               <label
-                className={`flex min-h-11 items-start gap-3 rounded-xl border border-[#D4D4DE] p-3 has-checked:border-[#4F46E5] has-checked:bg-[#EEF2FF] ${FOCUS_WITHIN} ${
-                  off ? "cursor-not-allowed bg-zinc-100 text-[#4B4A55]" : "cursor-pointer bg-white"
+                className={`flex min-h-11 items-start gap-3 rounded-xl border border-line-strong p-3 has-checked:border-accent has-checked:bg-accent/10 ${FOCUS_WITHIN} ${
+                  off ? "cursor-not-allowed bg-surface2 text-muted" : "cursor-pointer bg-surface"
                 }`}
               >
                 <input
@@ -86,20 +83,20 @@ export function ModelChoiceGroup({
                   disabled={off}
                   onChange={() => onChange(option.choice)}
                   aria-describedby={`${id}-desc${option.unavailableReason ? ` ${id}-why` : ""}`}
-                  className="mt-0.5 size-5 shrink-0 accent-[#4F46E5]"
+                  className="mt-0.5 size-5 shrink-0 accent-accent"
                 />
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="flex flex-wrap items-center gap-2 text-sm font-bold">
                     {option.label}
-                    <span className="font-normal text-[#4B4A55]">· {option.tagline}</span>
+                    <span className="font-normal text-muted">· {option.tagline}</span>
                     {option.badge && (
-                      <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-bold text-[#166534]">
+                      <span className="rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-bold text-success">
                         {option.badge}
                       </span>
                     )}
                   </span>
                   <span id={`${id}-desc`} className="flex flex-col gap-1">
-                    <span className="text-sm text-[#4B4A55]">{option.description}</span>
+                    <span className="text-sm text-muted">{option.description}</span>
                     {option.gauges.length > 0 && (
                       <span className="flex flex-col gap-0.5">
                         {option.gauges.map((gauge) => (
@@ -109,7 +106,7 @@ export function ModelChoiceGroup({
                     )}
                   </span>
                   {option.unavailableReason && (
-                    <span id={`${id}-why`} className="text-sm font-medium text-[#78350F]">
+                    <span id={`${id}-why`} className="text-sm font-medium text-warning">
                       {option.unavailableReason}
                     </span>
                   )}

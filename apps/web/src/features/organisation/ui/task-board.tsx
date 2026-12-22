@@ -591,7 +591,7 @@ export function TaskBoard({
             data-focus-key="idea"
             disabled={!canCreate}
             onClick={() => startCreation("idea")}
-            className={`min-h-11 rounded-xl border border-dashed border-[#CFCBC2] bg-transparent px-3 text-[13px] font-bold text-[#4B4A55] enabled:hover:bg-white/70 disabled:opacity-50 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-dashed border-line bg-transparent px-3 text-[13px] font-bold text-muted enabled:hover:bg-surface/70 disabled:opacity-50 ${FOCUS_RING}`}
           >
             + Noter une idée
           </button>
@@ -608,7 +608,7 @@ export function TaskBoard({
       data-focus-key="new"
       disabled={!canCreate}
       onClick={() => startCreation("new")}
-      className={`min-h-11 shrink-0 rounded-[14px] bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 max-[819px]:w-full ${FOCUS_RING}`}
+      className={`min-h-11 shrink-0 rounded-[14px] bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 max-[819px]:w-full ${FOCUS_RING}`}
     >
       + Nouvelle tâche
     </button>
@@ -620,7 +620,7 @@ export function TaskBoard({
       type="button"
       aria-label={routinesLabel.label}
       onClick={() => routines.open(null)}
-      className={`min-h-11 shrink-0 rounded-[14px] border border-[#D4D4DE] bg-white px-4 text-sm font-extrabold text-[#1C1B22] hover:bg-zinc-100 max-[819px]:flex-1 ${FOCUS_RING}`}
+      className={`min-h-11 shrink-0 rounded-[14px] border border-line-strong bg-surface px-4 text-sm font-extrabold text-ink hover:bg-surface2 max-[819px]:flex-1 ${FOCUS_RING}`}
     >
       {routinesLabel.text}
     </button>
@@ -658,34 +658,34 @@ export function TaskBoard({
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col gap-3">
       {status === "loading" && (
-        <p role="status" className="text-sm text-[#4B4A55]">
+        <p role="status" className="text-sm text-muted">
           Chargement des tâches…
         </p>
       )}
       {status === "unavailable" && (
         <div role="status" className="text-sm">
-          <p className="font-medium text-amber-800">
+          <p className="font-medium text-warning">
             {tasksOnly ? TASKS_UNAVAILABLE_TITLE : UNAVAILABLE_TITLE}
           </p>
-          <p className="mt-1 text-xs text-[#4B4A55]">
+          <p className="mt-1 text-xs text-muted">
             {tasksOnly ? TASKS_UNAVAILABLE_DETAIL : UNAVAILABLE_DETAIL}
           </p>
           <button
             type="button"
             onClick={onReload}
-            className={`mt-2 min-h-11 rounded-xl border border-[#D4D4DE] px-4 py-2 text-sm font-bold hover:bg-zinc-100 ${FOCUS_RING}`}
+            className={`mt-2 min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
           >
             Réessayer
           </button>
         </div>
       )}
       {status === "ready" && tasksTruncated && (
-        <p role="status" className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+        <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           {TASKS_TRUNCATED_NOTICE}
         </p>
       )}
       {status === "ready" && offices.length === 0 && (
-        <p className="rounded-xl bg-[#FFFBEB] px-3 py-2 text-sm text-[#78350F]">
+        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           Aucun bureau pour le moment : ouvrez-en un depuis « Bureaux » avant de noter une tâche.
         </p>
       )}
@@ -707,8 +707,8 @@ export function TaskBoard({
                     onClick={() => setFilter(chip.officeId)}
                     className={`min-h-11 shrink-0 rounded-full px-3.5 text-[13px] ${FOCUS_RING} ${
                       chip.pressed
-                        ? "bg-[#1C1B22] font-bold text-white"
-                        : "border border-[#D4D4DE] bg-white font-semibold text-[#1C1B22] hover:bg-zinc-50"
+                        ? "bg-accent font-bold text-on-accent"
+                        : "border border-line-strong bg-surface font-semibold text-ink hover:bg-surface2"
                     }`}
                   >
                     {chip.label}
@@ -725,13 +725,13 @@ export function TaskBoard({
           </div>
 
           {/* Une région vocale toujours montée : l'annonce n'est lue que si elle existe déjà au changement. */}
-          <p role="status" className={info ? "text-sm font-medium text-[#065F46]" : "sr-only"}>
+          <p role="status" className={info ? "text-sm font-medium text-success" : "sr-only"}>
             {info}
           </p>
           {notice && (
             <p
               role="alert"
-              className="flex items-start justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+              className="flex items-start justify-between gap-2 rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
             >
               <span>{notice}</span>
               <button
@@ -770,11 +770,11 @@ export function TaskBoard({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setTab(column.status)}
                       className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold whitespace-nowrap ${FOCUS_RING} ${
-                        selected ? "bg-[#1C1B22] text-white" : "bg-[#F5F3EF] text-[#1C1B22]"
+                        selected ? "bg-accent text-on-accent" : "bg-surface2 text-ink"
                       }`}
                     >
                       {column.title}{" "}
-                      <span className={selected ? "text-white/80" : "text-[#4B4A55]"}>
+                      <span className={selected ? "text-ink/80" : "text-muted"}>
                         {column.count}
                       </span>
                     </button>
@@ -789,7 +789,7 @@ export function TaskBoard({
               >
                 {renderColumn(selectedColumn)}
               </div>
-              <div className="shrink-0 border-t border-[#E6E3DC] pt-3">{newTaskButton}</div>
+              <div className="shrink-0 border-t border-line pt-3">{newTaskButton}</div>
             </>
           )}
         </>

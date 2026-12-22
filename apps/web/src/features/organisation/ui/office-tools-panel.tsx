@@ -35,7 +35,7 @@ export function OfficeToolsPanel({
 
   if (state.status === "loading" || !office) {
     return (
-      <p role="status" className="text-sm text-[#5B5A66]">
+      <p role="status" className="text-sm text-muted">
         Chargement des outils…
       </p>
     );
@@ -43,7 +43,7 @@ export function OfficeToolsPanel({
   if (state.status === "unavailable") {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-        <p className="font-medium text-amber-800">
+        <p className="font-medium text-warning">
           Les outils ne sont pas disponibles pour le moment.
         </p>
         <button
@@ -88,7 +88,7 @@ export function OfficeToolsPanel({
         disabled={pending}
       />
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {error}
         </p>
       )}
@@ -97,7 +97,7 @@ export function OfficeToolsPanel({
           type="button"
           disabled={pending || !changed}
           onClick={() => void save()}
-          className={`min-h-11 rounded-xl bg-[#4F46E5] px-4 py-2 text-sm font-bold text-white hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
         >
           {pending ? "Enregistrement…" : "Enregistrer les outils"}
         </button>
@@ -105,7 +105,7 @@ export function OfficeToolsPanel({
           type="button"
           onClick={onCancel}
           disabled={pending}
-          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-[#1C1B22] hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-ink hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
         >
           Annuler
         </button>

@@ -32,13 +32,13 @@ export interface ChatDirectory extends ProposalDirectory {
 export const CEO_CHAT_WINDOW_ID = "ceo-chat-window";
 
 const BANNER_TONE = {
-  ok: "bg-[#DCFCE7] text-[#14532D]",
-  waiting: "bg-[#FEF3C7] text-[#78350F]",
-  blocked: "bg-[#FEE2E2] text-[#7F1D1D]",
+  ok: "bg-success/10 text-success",
+  waiting: "bg-warning/10 text-warning",
+  blocked: "bg-danger/10 text-danger",
 } as const;
-const DOT_TONE = { ok: "bg-[#16A34A]", waiting: "bg-[#D97706]", blocked: "bg-[#DC2626]" } as const;
+const DOT_TONE = { ok: "bg-success", waiting: "bg-warning", blocked: "bg-danger" } as const;
 
-const HEADER_BUTTON = `flex size-11 items-center justify-center rounded-xl text-[#1C1B22] hover:bg-zinc-100 ${FOCUS_RING}`;
+const HEADER_BUTTON = `flex size-11 items-center justify-center rounded-xl text-ink hover:bg-surface2 ${FOCUS_RING}`;
 
 /**
  * Fenêtre de discussion avec le CEO (#126), ancrée en bas à droite au-dessus de la barre, réductible,
@@ -115,18 +115,18 @@ export function CeoChatWindow({
       aria-label="Discussion avec le CEO"
       onKeyDown={onKeyDown}
       style={rightOffset === undefined ? undefined : { right: rightOffset }}
-      className={`fixed right-6 bottom-36 z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-white text-[#1C1B22] shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-[#E6E3DC] max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none ${
+      className={`fixed right-6 bottom-36 z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none ${
         minimized ? "" : "h-[min(36rem,calc(100dvh-11rem))]"
       }`}
     >
-      <header className="flex items-center gap-2 border-b border-[#E6E3DC] p-2 pl-4">
+      <header className="flex items-center gap-2 border-b border-line p-2 pl-4">
         <span
           aria-hidden="true"
           className={`size-2.5 shrink-0 rounded-full ${DOT_TONE[banner.tone]}`}
         />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-base font-bold">Le CEO</h2>
-          <p className="truncate text-xs text-[#3F3D4A]">{banner.title}</p>
+          <p className="truncate text-xs text-ink">{banner.title}</p>
         </div>
         <button
           ref={toggle}
@@ -168,12 +168,12 @@ export function CeoChatWindow({
             }}
             onOpenTask={onOpenTask}
           />
-          <div className="flex justify-end border-t border-[#E6E3DC] px-3 pt-2">
+          <div className="flex justify-end border-t border-line px-3 pt-2">
             <button
               type="button"
               onClick={actions.startNew}
               disabled={idle}
-              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-[#3F3D4A] underline hover:bg-zinc-100 disabled:no-underline disabled:opacity-60 ${FOCUS_RING}`}
+              className={`min-h-11 rounded-xl px-3 text-sm font-bold text-ink underline hover:bg-surface2 disabled:no-underline disabled:opacity-60 ${FOCUS_RING}`}
             >
               Nouvelle conversation
             </button>

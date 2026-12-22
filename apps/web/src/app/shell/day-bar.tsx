@@ -11,7 +11,7 @@ import { useDayClock, useMyDay } from "../my-day-provider";
 /** Durée du « +1 » : bref, jamais bloquant. */
 export const PLUS_ONE_MS = 2_500;
 
-const surface = "bg-white shadow-[0_2px_12px_rgba(28,27,34,0.2)]";
+const surface = "bg-surface shadow-[0_2px_12px_rgba(28,27,34,0.2)]";
 
 /**
  * « +1 » bref quand une tâche se termine. Le texte reste affiché PLUS_ONE_MS même sans animation
@@ -80,24 +80,24 @@ export function DayStats() {
     <>
       <ul
         aria-label="Ma journée"
-        className={`pointer-events-auto flex h-12 items-center gap-4 rounded-full px-5 text-sm font-semibold text-[#1C1B22] max-sm:hidden ${surface}`}
+        className={`pointer-events-auto flex h-12 items-center gap-4 rounded-full px-5 text-sm font-semibold text-ink max-sm:hidden ${surface}`}
       >
         <li>{bar.time}</li>
         <li className="flex items-center gap-2 max-lg:hidden" aria-label={bar.working.label}>
           <span
             aria-hidden="true"
-            className={`size-2 rounded-full ${day.working > 0 ? "bg-[#12B76A]" : "bg-[#8E8EA0]"}`}
+            className={`size-2 rounded-full ${day.working > 0 ? "bg-success" : "bg-line-strong"}`}
           />
           <span aria-hidden="true">{bar.working.text}</span>
         </li>
         <li className="relative flex items-center gap-1.5" aria-label={bar.finished.label}>
-          <CheckIcon className="size-4 text-[#0B6B3A]" />
+          <CheckIcon className="size-4 text-success" />
           <span aria-hidden="true">{bar.finished.text}</span>
           {pulse > 0 && (
             <span
               aria-hidden="true"
               data-testid="plus-one"
-              className="pointer-events-none absolute -top-3 -right-4 rounded-full bg-[#0B6B3A] px-1.5 py-0.5 text-[11px] font-bold text-white motion-safe:animate-plus-one"
+              className="pointer-events-none absolute -top-3 -right-4 rounded-full bg-success px-1.5 py-0.5 text-[11px] font-bold text-on-accent motion-safe:animate-plus-one"
             >
               +{pulse}
             </span>

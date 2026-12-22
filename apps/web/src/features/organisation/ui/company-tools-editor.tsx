@@ -74,12 +74,12 @@ function PluginFormPanel({
       onSubmit={(event) => void submit(event)}
       noValidate
       aria-label="Ajouter un plugin"
-      className="flex flex-col gap-4 rounded-2xl bg-[#F4F4F8] p-4"
+      className="flex flex-col gap-4 rounded-2xl bg-surface2 p-4"
     >
       <h4 className="text-base font-bold">Ajouter un plugin local</h4>
       <p
         role="note"
-        className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-semibold text-[#78350F]"
+        className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-semibold text-warning"
       >
         {TOOLS_TEXT.pluginWarning}
       </p>
@@ -113,7 +113,7 @@ function PluginFormPanel({
         </Field>
       </fieldset>
       {errors.form && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {errors.form}
         </p>
       )}
@@ -158,17 +158,17 @@ function Row({
   const uid = useId();
   const statusText = typeof status === "object" && status !== null ? status.text : status;
   const statusClass =
-    typeof status === "object" && status !== null ? STATUS_TONES[status.tone] : "text-[#78350F]";
+    typeof status === "object" && status !== null ? STATUS_TONES[status.tone] : "text-warning";
   const action = typeof status === "object" && status !== null ? status.action : null;
   return (
-    <li className="flex flex-col gap-2 rounded-2xl border border-[#D4D4DE] bg-white p-2">
+    <li className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-surface p-2">
       <div className="flex items-center gap-3">
         <ToolBadge initial={initial} />
         <div className="min-w-0 flex-1">
           <p id={`${uid}-name`} className="truncate text-sm font-bold">
             {name}
           </p>
-          {detail && <p className="truncate font-mono text-xs text-[#5B5A66]">{detail}</p>}
+          {detail && <p className="truncate font-mono text-xs text-muted">{detail}</p>}
           {statusText && (
             <p id={`${uid}-status`} className={`text-xs font-semibold ${statusClass}`}>
               {statusText}
@@ -202,10 +202,10 @@ function Row({
 
 /** Couleur du statut de liaison selon son ton (contraste AA sur fond blanc). */
 const STATUS_TONES = {
-  ok: "text-[#065F46]",
-  warning: "text-[#78350F]",
-  error: "text-[#B91C1C]",
-  neutral: "text-[#5B5A66]",
+  ok: "text-success",
+  warning: "text-warning",
+  error: "text-danger",
+  neutral: "text-muted",
 } as const;
 
 type Section = "plugins" | "browser";
@@ -297,16 +297,16 @@ export function CompanyToolsEditor({
       <div
         role="group"
         aria-label={`Retirer ${name}`}
-        className="flex flex-col gap-2 rounded-xl bg-[#FEF3C7] p-3"
+        className="flex flex-col gap-2 rounded-xl bg-warning/10 p-3"
       >
-        <p className="text-sm font-semibold text-[#78350F]">{removalPrompt(name)}</p>
+        <p className="text-sm font-semibold text-warning">{removalPrompt(name)}</p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             autoFocus
             disabled={pending}
             onClick={() => void remove(toolId, section)}
-            className={`${primary} bg-[#B91C1C] hover:bg-[#991B1B]`}
+            className={`${primary} bg-danger text-on-danger hover:bg-danger`}
           >
             Retirer
           </button>
@@ -342,9 +342,9 @@ export function CompanyToolsEditor({
 
   return (
     <div className="flex flex-col gap-6 text-left">
-      <p className="text-sm text-[#3F3E4A]">{TOOLS_TEXT.credentials}</p>
+      <p className="text-sm text-ink">{TOOLS_TEXT.credentials}</p>
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger">
           {error}
         </p>
       )}
@@ -356,7 +356,7 @@ export function CompanyToolsEditor({
           <h3 id={`${uid}-connectors`} className="text-lg font-bold">
             Connecteurs
           </h3>
-          <p className="text-sm text-[#5B5A66]">{CONNECTORS_TEXT.afterCreation}</p>
+          <p className="text-sm text-muted">{CONNECTORS_TEXT.afterCreation}</p>
         </section>
       )}
 
@@ -365,7 +365,7 @@ export function CompanyToolsEditor({
           Plugins
         </h3>
         {view.plugins.length === 0 && adding?.kind !== "plugin" && (
-          <p className="text-sm text-[#5B5A66]">Aucun plugin pour le moment.</p>
+          <p className="text-sm text-muted">Aucun plugin pour le moment.</p>
         )}
         <ul className="flex flex-col gap-2">
           {view.plugins.map((plugin) => (
@@ -441,7 +441,7 @@ export function CompanyToolsEditor({
         </ul>
       </section>
 
-      <p className="text-sm text-[#5B5A66]">
+      <p className="text-sm text-muted">
         Retirer un plugin ou le navigateur de l&apos;entreprise le retire aussi des bureaux et des
         agents qui le choisissaient.
       </p>

@@ -4,11 +4,11 @@ import type { DragEvent, ReactNode } from "react";
 import type { TaskStatus } from "@open-space/shared/domain";
 
 const TONES: Record<TaskStatus, { box: string; title: string; drop: string }> = {
-  backlog: { box: "bg-[#F5F3EF]", title: "text-[#4B4A55]", drop: "outline-[#8E8EA0]" },
-  todo: { box: "bg-[#EEF2FF]", title: "text-[#4338CA]", drop: "outline-[#6366F1]" },
-  in_progress: { box: "bg-[#ECFDF5]", title: "text-[#047857]", drop: "outline-[#10B981]" },
-  review: { box: "bg-[#FFFBEB]", title: "text-[#B45309]", drop: "outline-[#F59E0B]" },
-  done: { box: "bg-[#F0FDF4]", title: "text-[#166534]", drop: "outline-[#22C55E]" },
+  backlog: { box: "bg-surface2", title: "text-muted", drop: "outline-line-strong" },
+  todo: { box: "bg-accent/10", title: "text-accent", drop: "outline-accent" },
+  in_progress: { box: "bg-success/10", title: "text-success", drop: "outline-success" },
+  review: { box: "bg-warning/10", title: "text-warning", drop: "outline-warning" },
+  done: { box: "bg-success/10", title: "text-success", drop: "outline-success" },
 };
 
 const EMPTY: Record<TaskStatus, string> = {
@@ -63,17 +63,17 @@ export function TaskColumn({
       <header className="flex items-center justify-between px-1 pt-0.5 max-[819px]:hidden">
         <span className="flex flex-col">
           <strong className={`text-sm ${tone.title}`}>{title}</strong>
-          <span className="text-[11px] text-[#4B4A55]">{subtitle}</span>
+          <span className="text-[11px] text-muted">{subtitle}</span>
         </span>
         <span
           aria-hidden="true"
-          className={`flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-2 text-xs font-extrabold ${tone.title}`}
+          className={`flex h-6 min-w-6 items-center justify-center rounded-full bg-surface px-2 text-xs font-extrabold ${tone.title}`}
         >
           {count}
         </span>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain p-0.5 max-[819px]:overflow-visible">
-        {count === 0 && <p className="px-1 py-2 text-xs text-[#4B4A55]">{EMPTY[status]}</p>}
+        {count === 0 && <p className="px-1 py-2 text-xs text-muted">{EMPTY[status]}</p>}
         {children}
         {footer}
       </div>

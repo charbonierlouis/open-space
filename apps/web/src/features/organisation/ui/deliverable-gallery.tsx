@@ -9,7 +9,7 @@ import { filtersOf, galleryEmptyText, KIND_FILTERS } from "./deliverable-gallery
 import { useOrganisation } from "./organisation-provider";
 import { useDeliverableList } from "./use-deliverable-list";
 
-const FIELD = `min-h-11 w-full rounded-xl border border-[#8E8EA0] bg-white px-3 py-2 text-sm text-[#1C1B22] ${FOCUS_RING}`;
+const FIELD = `min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink ${FOCUS_RING}`;
 
 /**
  * Galerie des livrables de l'entreprise : filtres par bureau et par type, recherche, pagination. Les
@@ -39,7 +39,7 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
       {!linked && (
         <p
           role="note"
-          className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-sm font-bold text-[#78350F]"
+          className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-bold text-warning"
         >
           Ordinateur non relié : les fiches restent visibles, mais pas le contenu. Reliez votre
           ordinateur pour afficher un livrable.
@@ -106,20 +106,20 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
       </form>
 
       {state.status === "loading" && (
-        <p role="status" className="text-sm text-[#4B4A55]">
+        <p role="status" className="text-sm text-muted">
           Chargement des livrables…
         </p>
       )}
       {state.status === "error" && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800"
+          className="flex flex-wrap items-center gap-3 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger"
         >
           <span className="font-medium">Les livrables n&apos;ont pas pu être chargés.</span>
           <button
             type="button"
             onClick={retry}
-            className={`min-h-11 rounded-xl border border-red-300 bg-white px-4 font-extrabold ${FOCUS_RING}`}
+            className={`min-h-11 rounded-xl border border-danger/40 bg-surface px-4 font-extrabold ${FOCUS_RING}`}
           >
             Réessayer
           </button>
@@ -127,12 +127,12 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
       )}
       {state.status === "ready" &&
         (state.deliverables.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-[#D4D4DE] bg-[#FAF9F6] p-6 text-center text-sm">
+          <p className="rounded-2xl border border-dashed border-line-strong bg-surface2 p-6 text-center text-sm">
             {galleryEmptyText(filters)}
           </p>
         ) : (
           <>
-            <p role="status" className="text-sm text-[#4B4A55]">
+            <p role="status" className="text-sm text-muted">
               {state.deliverables.length} livrable{state.deliverables.length > 1 ? "s" : ""}
               {state.nextOffset !== null ? " affichés, d'autres suivent" : ""}
             </p>
@@ -142,7 +142,7 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
               onOpenTask={onOpenTask}
             />
             {state.moreFailed && (
-              <p role="alert" className="text-sm font-medium text-red-800">
+              <p role="alert" className="text-sm font-medium text-danger">
                 La page suivante n&apos;a pas pu être chargée.
               </p>
             )}
@@ -151,7 +151,7 @@ export function DeliverableGallery({ onOpenTask }: { onOpenTask: (taskId: string
                 type="button"
                 disabled={state.loadingMore}
                 onClick={loadMore}
-                className={`min-h-11 self-center rounded-xl border border-[#D4D4DE] bg-white px-5 text-sm font-extrabold enabled:hover:bg-zinc-100 disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 self-center rounded-xl border border-line-strong bg-surface px-5 text-sm font-extrabold enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`}
               >
                 {state.loadingMore ? "Chargement…" : "Voir plus"}
               </button>

@@ -6,10 +6,10 @@ import { updateRequiredView } from "./update-required-view";
 import { copyToClipboard } from "./connection-guide-view";
 
 const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5]";
+  "focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 const button = `min-h-11 rounded-2xl px-5 text-sm font-bold ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
-const primary = `${button} bg-[#4F46E5] text-white enabled:hover:bg-[#4338CA]`;
-const secondary = `${button} border border-zinc-300 text-[#1C1B22] enabled:hover:bg-zinc-100`;
+const primary = `${button} bg-accent text-on-accent enabled:hover:bg-accent-hover`;
+const secondary = `${button} border border-line-strong text-ink enabled:hover:bg-surface2`;
 
 function CommandLine({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
@@ -34,7 +34,7 @@ function CommandLine({ command }: { command: string }) {
     <div className="mt-2 flex items-stretch gap-2 max-sm:flex-col">
       <code
         ref={ref}
-        className="min-w-0 flex-1 rounded-xl bg-[#1C1B22] px-3 py-2.5 font-mono text-sm break-all text-white select-all"
+        className="min-w-0 flex-1 rounded-xl bg-surface2 px-3 py-2.5 font-mono text-sm break-all text-ink select-all"
       >
         {command}
       </code>
@@ -58,7 +58,7 @@ export function UpdateRequiredPanel() {
       <h3 id="update-required-title" className="text-lg font-bold">
         {view.title}
       </h3>
-      <p className="text-sm text-[#3F3E4A]">{view.message}</p>
+      <p className="text-sm text-ink">{view.message}</p>
       {view.updateButton && (
         <div>
           <button
@@ -75,8 +75,8 @@ export function UpdateRequiredPanel() {
         {view.progress}
       </p>
       {view.confirmation && (
-        <div role="alert" className="rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-300">
-          <p className="text-sm font-semibold text-amber-900">{view.confirmation.message}</p>
+        <div role="alert" className="rounded-2xl bg-warning/10 p-4 ring-1 ring-warning/40">
+          <p className="text-sm font-semibold text-warning">{view.confirmation.message}</p>
           <button type="button" onClick={confirmUpdate} className={`${primary} mt-3`}>
             {view.confirmation.confirmLabel}
           </button>

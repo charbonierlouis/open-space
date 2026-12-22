@@ -22,18 +22,22 @@ export function UsageAlertBanner({
     <div className="pointer-events-none fixed inset-x-0 top-[8.25rem] z-20 flex justify-center px-3 sm:top-[5.25rem]">
       <div
         role="status"
-        className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[#F5C26B] bg-[#FFF7E6] px-4 py-3 text-sm text-[#5A3A00] shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
+        className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-warning/10 bg-warning/10 px-4 py-3 text-sm text-warning shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
       >
         <p className="min-w-[14rem] flex-1 font-semibold">{message}</p>
         <div className="flex gap-2">
           <button
             type="button"
             onClick={onDetail}
-            className={`${button} border border-[#D9A441] bg-white text-[#5A3A00]`}
+            className={`${button} border border-warning bg-surface text-warning`}
           >
             {USAGE_ALERT_ACTIONS.detail}
           </button>
-          <button type="button" onClick={onDismiss} className={`${button} bg-[#5A3A00] text-white`}>
+          <button
+            type="button"
+            onClick={onDismiss}
+            className={`${button} bg-warning text-on-warning`}
+          >
             {USAGE_ALERT_ACTIONS.dismiss}
           </button>
         </div>
@@ -48,13 +52,13 @@ export function UsagePauseBanner({ message, onDetail }: { message: string; onDet
     <div className="pointer-events-none fixed inset-x-0 top-[8.25rem] z-20 flex justify-center px-3 sm:top-[5.25rem]">
       <div
         role="status"
-        className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[#F1A7A1] bg-[#FEF0EE] px-4 py-3 text-sm text-[#7A1810] shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
+        className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-danger/10 bg-danger/10 px-4 py-3 text-sm text-danger shadow-[0_8px_24px_rgba(28,27,34,0.2)] sm:w-auto"
       >
         <p className="min-w-[14rem] flex-1 font-semibold">{message}</p>
         <button
           type="button"
           onClick={onDetail}
-          className={`${button} border border-[#D9726A] bg-white text-[#7A1810]`}
+          className={`${button} border border-danger/40 bg-surface text-danger`}
         >
           {USAGE_ALERT_ACTIONS.detail}
         </button>

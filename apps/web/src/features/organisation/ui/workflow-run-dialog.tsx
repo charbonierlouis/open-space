@@ -66,7 +66,7 @@ export function WorkflowRunDialog({
           role="status"
           data-autofocus=""
           tabIndex={-1}
-          className="rounded-xl bg-[#F5F3EF] px-3 py-2 text-sm font-medium outline-none"
+          className="rounded-xl bg-surface2 px-3 py-2 text-sm font-medium outline-none"
         >
           {line
             ? line.text
@@ -76,7 +76,7 @@ export function WorkflowRunDialog({
                 : "Le workflow est arrêté."))}
         </p>
         {!line && (
-          <p className="text-sm text-[#4B4A55]">
+          <p className="text-sm text-muted">
             Le résultat est prêt : ouvrez « Voir le résultat » sur la carte de la tâche.
           </p>
         )}
@@ -96,16 +96,16 @@ export function WorkflowRunDialog({
         {error && (
           <p
             role="alert"
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800"
+            className="rounded-xl bg-danger/10 px-3 py-2 text-sm font-medium text-danger"
           >
             {error}
           </p>
         )}
 
         {(actions.retry || actions.stop !== "hidden") && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E6E3DC] pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
             {actions.stopHint && (
-              <p id={`${uid}-stop-hint`} className="mr-auto text-xs text-[#4B4A55]">
+              <p id={`${uid}-stop-hint`} className="mr-auto text-xs text-muted">
                 {actions.stopHint}
               </p>
             )}
@@ -114,7 +114,7 @@ export function WorkflowRunDialog({
                 type="button"
                 disabled={pending}
                 onClick={() => void retry()}
-                className={`min-h-11 rounded-xl bg-[#4F46E5] px-5 text-sm font-extrabold text-white enabled:hover:bg-[#4338CA] disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 rounded-xl bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Relancer l&apos;étape
               </button>
@@ -125,7 +125,7 @@ export function WorkflowRunDialog({
                 disabled={pending || actions.stop === "disabled"}
                 aria-describedby={actions.stopHint ? `${uid}-stop-hint` : undefined}
                 onClick={onStop}
-                className={`min-h-11 rounded-xl border border-[#FCA5A5] bg-white px-5 text-sm font-extrabold text-[#991B1B] enabled:hover:bg-[#FEF2F2] disabled:opacity-50 ${FOCUS_RING}`}
+                className={`min-h-11 rounded-xl border border-danger/10 bg-surface px-5 text-sm font-extrabold text-danger enabled:hover:bg-danger/10 disabled:opacity-50 ${FOCUS_RING}`}
               >
                 Arrêter le workflow
               </button>
