@@ -122,7 +122,13 @@ describe("avatarPartsOf : toutes les pièces d'un avatar instancié, accessoires
     }
     expect(parts.filter((p) => p.prop === "thoughts")).toHaveLength(3);
     expect(parts.filter((p) => p.prop === "terminal").length).toBeGreaterThanOrEqual(3);
-    for (const p of parts.filter((q) => q.prop)) expect(p.joint).toBe("fixed");
+    for (const p of parts.filter((q) => q.prop && q.prop !== "cup")) expect(p.joint).toBe("fixed");
+  });
+
+  it("la tasse de café est dans la main droite (#246)", () => {
+    const cup = parts.filter((p) => p.prop === "cup");
+    expect(cup.length).toBeGreaterThan(0);
+    for (const p of cup) expect(p.joint).toBe("armRight");
   });
 
   it("n'utilise que les quatre formes unité partagées (donc au plus 5 groupes instanciés)", () => {

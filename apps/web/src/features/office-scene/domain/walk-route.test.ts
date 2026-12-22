@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Footprint } from "./building-grid";
-import { BODY_RADIUS, createPath, findRoute, headingAt, pointAt } from "./walk-route";
+import {
+  BODY_RADIUS,
+  createPath,
+  findRoute,
+  headingAt,
+  pointAt,
+  turnTowards,
+} from "./walk-route";
 
 const BOUNDS: Footprint = { minX: -5, maxX: 5, minZ: -5, maxZ: 5 };
 const box = (minX: number, maxX: number, minZ: number, maxZ: number): Footprint => ({
@@ -72,5 +79,16 @@ describe("pointAt et headingAt : position et direction le long du trajet", () =>
     expect(headingAt(path, 1, -1)).toBeCloseTo(Math.PI / 2);
     expect(headingAt(path, 4, 1)).toBeCloseTo(0);
     expect(Math.abs(headingAt(path, 4, -1))).toBeCloseTo(Math.PI);
+  });
+});
+
+describe("turnTowards : l'agent pivote au lieu de sauter d'un cap à l'autre", () => {
+  it("tourne d'au plus un pas, par le côté le plus court, puis s'arrête sur le cap", () => {
+    expect(turnTowards(0, 1, 0.3)).toBeCloseTo(0.3);
+    expect(turnTowards(0, -1, 0.3)).toBeCloseTo(-0.3);
+    expect(turnTowards(3, -3, 0.1)).toBeCloseTo(3.1);
+    expect(turnTowards(0.9, 1, 0.3)).toBe(1);
+    // Même cap à un tour près : arrivé.
+    expect(turnTowards(Math.PI, -Math.PI, 0.3)).toBe(-Math.PI);
   });
 });
