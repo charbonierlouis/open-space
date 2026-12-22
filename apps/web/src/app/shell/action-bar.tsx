@@ -1,162 +1,109 @@
 "use client";
 
 import type { MouseEventHandler, ReactNode, Ref } from "react";
-import { TEAM_DRAWER_ID } from "./open-panel";
 import {
+  BuildingIcon,
   ChatIcon,
   ClipboardIcon,
-  DeskIcon,
+  FolderIcon,
   ShopIcon,
   TeamIcon,
+  ToolsIcon,
   WorkflowIcon,
 } from "@/shared/ui/icons";
+import { FLOATING_SURFACE, navTabClass } from "@/shared/ui/nav-tab";
 import { messagesButtonLabel, unreadBadge } from "@/features/organisation/ui/ceo-chat-view";
 import { CEO_CHAT_WINDOW_ID } from "@/features/organisation/ui/ceo-chat-window";
+import { NAV_TABS, tabBadge, teamTabLabel, type ActiveTab, type NavTabId } from "./nav-tabs";
 
-const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:ring-2 focus-visible:ring-focus-halo";
-
-function ActionButton({
-  label,
-  iconClassName,
-  icon,
-  onClick,
-  buttonRef,
-  drawer,
-  badge,
-  ariaLabel,
-  className = "",
-}: {
-  label: string;
-  iconClassName: string;
-  icon: ReactNode;
-  onClick?: MouseEventHandler<HTMLButtonElement>;
-  buttonRef?: Ref<HTMLButtonElement>;
-  /** Ouvre un tiroir : `aria-expanded` / `aria-controls` au lieu de `aria-haspopup="dialog"`. */
-  drawer?: { id: string; open: boolean };
-  /** Pastille de notification (non-lus) ; `ariaLabel` porte alors le nombre exact pour la voix. */
-  badge?: string;
-  ariaLabel?: string;
-  className?: string;
-}) {
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      aria-haspopup={drawer ? undefined : "dialog"}
-      aria-expanded={drawer?.open}
-      aria-controls={drawer?.id}
-      aria-label={ariaLabel}
-      onClick={onClick}
-      className={`${className} relative flex min-h-11 w-24 flex-col items-center gap-1.5 rounded-[20px] p-1.5 text-[13px] font-bold text-ink hover:bg-surface2 ${focus} max-sm:w-[4.25rem] max-sm:p-1 max-sm:text-xs max-xs:w-[3.75rem] max-xs:gap-1 max-xs:p-0.5 max-xs:text-[11px]`}
-    >
-      <span
-        aria-hidden="true"
-        className={`relative flex size-14 items-center justify-center rounded-[18px] max-xs:size-12 ${iconClassName}`}
-      >
-        {icon}
-        {badge && (
-          <span className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] leading-5 font-bold text-on-danger ring-2 ring-focus-halo">
-            {badge}
-          </span>
-        )}
-      </span>
-      <span>{label}</span>
-    </button>
-  );
-}
+const ICONS: Readonly<Record<NavTabId, ReactNode>> = {
+  team: <TeamIcon className="size-[22px]" />,
+  tasks: <ClipboardIcon className="size-[22px]" />,
+  messages: <ChatIcon className="size-[22px]" />,
+  offices: <BuildingIcon className="size-[22px]" />,
+  shop: <ShopIcon className="size-[22px]" />,
+  workflows: <WorkflowIcon className="size-[22px]" />,
+  deliverables: <FolderIcon className="size-[22px]" />,
+  tools: <ToolsIcon className="size-[22px]" />,
+};
 
 /**
- * Barre d'actions flottante : Boutique, Bureaux, Équipe (sous 640 px seulement : en haut de l'écran le
- * résumé « N agents » n'a plus la place), Tâches, Workflows (dès 640 px).
+ * Barre d'onglets du bas : les huit rubriques, sur deux rangées sous 1024 px. Au-delà, elle porte aussi
+ * « Ordinateur relié », « Réglages » et « Mon compte » (`system`), après un séparateur.
  */
 export function ActionBar({
-  onOpenShop,
-  onOpenOffices,
-  onOpenTasks,
-  onOpenWorkflows,
-  onOpenTeam,
-  teamOpen,
+  active,
+  onOpen,
   onOpenMessages,
   messagesOpen,
   unreadCount,
+  agentCount,
   officesRef,
   tasksRef,
   messagesRef,
-  centerX,
+  system,
 }: {
-  /** Bouton « Équipe » (mobile) : ouvre le tiroir « Mon équipe ». */
-  onOpenTeam: MouseEventHandler<HTMLButtonElement>;
-  teamOpen: boolean;
-  /** Bouton « Messages » : ouvre (ou referme) la discussion avec le CEO (#126). */
+  active: ActiveTab;
+  onOpen: (tab: Exclude<NavTabId, "messages">) => MouseEventHandler<HTMLButtonElement>;
+  /** « Messages » : ouvre (ou referme) la discussion avec le CEO (#126). */
   onOpenMessages: MouseEventHandler<HTMLButtonElement>;
   messagesOpen: boolean;
   /** Réponses du CEO pas encore lues : pastille du bouton « Messages ». */
   unreadCount: number;
-  messagesRef?: Ref<HTMLButtonElement>;
-  /** Tiroir latéral ouvert : abscisse (px) du centre de la barre, au milieu de l'espace libre à sa gauche. */
-  centerX?: number;
-  /** Bouton Bureaux : repli du focus quand le déclencheur d'une fenêtre a disparu. */
+  agentCount: number;
+  /** « Bureaux » : repli du focus quand le déclencheur d'une fenêtre a disparu. */
   officesRef?: Ref<HTMLButtonElement>;
-  /** Bouton « Tâches » : repli du focus des demandes d'autorisation. */
+  /** « Tâches » : repli du focus des demandes d'autorisation. */
   tasksRef?: Ref<HTMLButtonElement>;
-  onOpenShop: MouseEventHandler<HTMLButtonElement>;
-  onOpenOffices: MouseEventHandler<HTMLButtonElement>;
-  onOpenTasks: MouseEventHandler<HTMLButtonElement>;
-  /** Bouton « Workflows » (dès 640 px) ; en dessous, la barre est pleine : « Mes workflows » est dans le menu du compte. */
-  onOpenWorkflows: MouseEventHandler<HTMLButtonElement>;
+  messagesRef?: Ref<HTMLButtonElement>;
+  system?: ReactNode;
 }) {
+  const badges: Partial<Record<NavTabId, string>> = {
+    team: tabBadge(agentCount),
+    messages: unreadBadge(unreadCount).text,
+  };
+  const names: Partial<Record<NavTabId, string>> = {
+    team: teamTabLabel(agentCount),
+    messages: messagesButtonLabel(unreadCount),
+  };
+  const refs: Partial<Record<NavTabId, Ref<HTMLButtonElement>>> = {
+    offices: officesRef,
+    tasks: tasksRef,
+    messages: messagesRef,
+  };
   return (
     <nav
       aria-label="Actions"
-      style={centerX === undefined ? undefined : { left: centerX }}
-      className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-[28px] bg-surface p-2 shadow-[0_8px_32px_rgba(28,27,34,0.3)] max-sm:gap-0.5 max-sm:p-1 max-xs:gap-0"
+      className={`fixed inset-x-3 bottom-3 z-20 mx-auto flex max-w-xl rounded-3xl p-1.5 lg:bottom-5 lg:w-max lg:max-w-[calc(100vw-1.5rem)] ${FLOATING_SURFACE}`}
     >
-      <ActionButton
-        label="Boutique"
-        iconClassName="bg-warning/10 text-warning"
-        icon={<ShopIcon className="size-7" />}
-        onClick={onOpenShop}
-      />
-      <ActionButton
-        label="Bureaux"
-        iconClassName="bg-accent/10 text-accent"
-        icon={<DeskIcon className="size-7" />}
-        onClick={onOpenOffices}
-        buttonRef={officesRef}
-      />
-      <ActionButton
-        label="Équipe"
-        iconClassName="bg-surface2 text-accent"
-        icon={<TeamIcon className="size-7" />}
-        onClick={onOpenTeam}
-        drawer={{ id: TEAM_DRAWER_ID, open: teamOpen }}
-        className="sm:hidden"
-      />
-      <ActionButton
-        label="Tâches"
-        buttonRef={tasksRef}
-        iconClassName="bg-success/10 text-success"
-        icon={<ClipboardIcon className="size-7" />}
-        onClick={onOpenTasks}
-      />
-      <ActionButton
-        label="Workflows"
-        iconClassName="bg-surface2 text-accent"
-        icon={<WorkflowIcon className="size-7" />}
-        onClick={onOpenWorkflows}
-        className="max-sm:hidden"
-      />
-      <ActionButton
-        label="Messages"
-        ariaLabel={messagesButtonLabel(unreadCount)}
-        badge={unreadBadge(unreadCount).text}
-        buttonRef={messagesRef}
-        iconClassName="bg-surface2 text-accent"
-        icon={<ChatIcon className="size-7" />}
-        onClick={onOpenMessages}
-        drawer={{ id: CEO_CHAT_WINDOW_ID, open: messagesOpen }}
-      />
+      <ul className="grid flex-1 grid-cols-4 lg:flex">
+        {NAV_TABS.map(({ id, label }) => (
+          <li key={id} className="min-w-0 lg:w-[5rem]">
+            <button
+              ref={refs[id]}
+              type="button"
+              aria-label={names[id]}
+              aria-haspopup={id === "messages" ? undefined : "dialog"}
+              aria-expanded={id === "messages" ? messagesOpen : undefined}
+              aria-controls={id === "messages" ? CEO_CHAT_WINDOW_ID : undefined}
+              aria-current={active === id ? "true" : undefined}
+              onClick={id === "messages" ? onOpenMessages : onOpen(id)}
+              className={navTabClass(active === id)}
+            >
+              <span aria-hidden="true" className="relative">
+                {ICONS[id]}
+                {badges[id] && (
+                  <span className="absolute -top-1.5 left-3 flex min-w-5 items-center justify-center rounded-full bg-warning px-1 text-[11px] leading-[18px] font-bold text-on-warning">
+                    {badges[id]}
+                  </span>
+                )}
+              </span>
+              <span>{label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {system}
     </nav>
   );
 }

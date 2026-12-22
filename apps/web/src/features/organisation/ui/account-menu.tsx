@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { FLOATING_SURFACE, navTabClass } from "@/shared/ui/nav-tab";
 import type { AccountMenuKey, AccountMenuView } from "./account-menu-view";
 
 /**
@@ -15,12 +16,15 @@ export function AccountMenu({
   imageUrl,
   onPick,
   triggerRef,
+  variant = "header",
 }: {
   view: AccountMenuView;
   imageUrl: string | null;
   onPick: (key: AccountMenuKey) => void;
   /** Bouton du menu : l'appelant y rend le focus après une fenêtre ouverte depuis le menu. */
   triggerRef: RefObject<HTMLButtonElement | null>;
+  /** `bar` : onglet de la barre du bas, le menu s'ouvre vers le haut. */
+  variant?: "bar" | "header";
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -34,11 +38,11 @@ export function AccountMenu({
     }
   };
 
-  const avatar = (
+  const avatar = (size: string) => (
     <span
       aria-hidden="true"
       style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}
-      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent/10 bg-cover bg-center text-xs font-bold text-accent"
+      className={`flex shrink-0 items-center justify-center rounded-full bg-surface2 bg-cover bg-center font-bold text-accent ${size}`}
     >
       {imageUrl ? null : view.header.initials}
     </span>
@@ -60,9 +64,14 @@ export function AccountMenu({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className={`flex size-12 items-center justify-center rounded-2xl bg-surface shadow-[0_2px_12px_rgba(28,27,34,0.2)] hover:bg-surface2 ${FOCUS_RING}`}
+        className={
+          variant === "bar"
+            ? navTabClass(open)
+            : `flex size-12 items-center justify-center rounded-2xl hover:bg-surface2 ${FLOATING_SURFACE} ${FOCUS_RING}`
+        }
       >
-        {avatar}
+        {avatar(variant === "bar" ? "size-[22px] text-[9px]" : "size-9 text-xs")}
+        {variant === "bar" && <span aria-hidden="true">Mon compte</span>}
       </button>
       {open && (
         <div
@@ -70,10 +79,10 @@ export function AccountMenu({
           role="region"
           tabIndex={-1}
           aria-label={view.triggerLabel}
-          className="absolute top-[calc(100%+0.5rem)] right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl bg-surface p-2 text-left shadow-[0_16px_48px_rgba(28,27,34,0.35)] outline-none"
+          className={`absolute right-0 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-3xl p-2 text-left outline-none ${variant === "bar" ? "bottom-[calc(100%+0.75rem)]" : "top-[calc(100%+0.5rem)]"} ${FLOATING_SURFACE}`}
         >
           <div className="flex items-center gap-3 px-3 py-2">
-            {avatar}
+            {avatar("size-9 text-xs")}
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-ink">{view.header.name}</p>
               <p className="truncate text-xs text-muted">{view.header.detail}</p>

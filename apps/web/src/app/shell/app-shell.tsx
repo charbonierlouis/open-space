@@ -44,22 +44,8 @@ import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { ProjectCatalogue } from "@/features/organisation/application/project-catalogue";
-import {
-  BuildingIcon,
-  ClipboardIcon,
-  DeskIcon,
-  FolderIcon,
-  GearIcon,
-  RepeatIcon,
-  ToolsIcon,
-  LinkIcon,
-  ShopIcon,
-  SunIcon,
-  WorkflowIcon,
-} from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
-import { closesDrawerOnViewPost, drawerMode, sideLayout } from "@/shared/ui/drawer-layout";
-import { SideDrawer } from "@/shared/ui/side-drawer";
+import { NoticeCard } from "@/shared/ui/notice-card";
 import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import { useCeoChat } from "../ceo-chat-provider";
 import { useLiveWork } from "../live-work-provider";
@@ -71,18 +57,18 @@ import {
 } from "@/features/organisation/ui/task-board-focus";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
+import { countAgents } from "./header-summary";
+import { activeTab, type NavTabId } from "./nav-tabs";
+import { SystemControls } from "./system-controls";
 import { CeoChatHost } from "./ceo-chat-host";
 import { shouldPromptConnection } from "./first-launch";
 import {
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
-  permissionsBlocked,
   guardPanelAction,
   type PanelAction,
-  isDrawer,
   panelReducer,
-  TEAM_DRAWER_ID,
   PANEL_VIEWS,
   SETTINGS_HELP,
   type OpenPanel,
@@ -93,19 +79,8 @@ import { ShellHeader } from "./shell-header";
 import { MyDayPanel } from "./my-day-panel";
 import { UsageBanners } from "./usage-banners";
 
-const PANEL_ICONS: Record<PanelId, { icon: ReactNode; className: string }> = {
-  shop: { icon: <ShopIcon />, className: "bg-warning/10 text-warning" },
-  offices: { icon: <DeskIcon />, className: "bg-accent/10 text-accent" },
-  build: { icon: <BuildingIcon />, className: "bg-accent/10 text-accent" },
-  connection: { icon: <LinkIcon />, className: "bg-success/10 text-success" },
-  settings: { icon: <GearIcon />, className: "bg-surface2 text-ink" },
-  tasks: { icon: <ClipboardIcon />, className: "bg-success/10 text-success" },
-  workflows: { icon: <WorkflowIcon />, className: "bg-surface2 text-accent" },
-  routines: { icon: <RepeatIcon />, className: "bg-success/10 text-success" },
-  tools: { icon: <ToolsIcon />, className: "bg-surface2 text-accent" },
-  deliverables: { icon: <FolderIcon />, className: "bg-warning/10 text-warning" },
-  day: { icon: <SunIcon />, className: "bg-warning/10 text-warning" },
-};
+/** À partir de cette largeur, la barre du bas tient sur une rangée et porte compte et réglages. */
+const WIDE_BAR_MIN_WIDTH = 1024;
 
 function PanelContent({
   panel,
@@ -124,6 +99,7 @@ function PanelContent({
   routineId,
   onOpenRoutines,
   focusRequest,
+  team,
 }: {
   panel: PanelId;
   createAt: FloorSlot | null;
@@ -143,8 +119,12 @@ function PanelContent({
   onOpenRoutines: (routineId: string | null) => void;
   /** Demande « Voir la tâche » : la carte visée de « Tâches » reçoit le focus (à chaque clic). */
   focusRequest: FocusRequest | null;
+  /** « Mon équipe » : monté ici, son état vit dans la coque. */
+  team: ReactNode;
 }) {
   switch (panel) {
+    case "team":
+      return team;
     case "shop":
       return <AgentShop onBuild={onBuild} onHired={onHired} />;
     case "offices":
@@ -199,7 +179,7 @@ function PanelContent({
 }
 
 /**
- * Coque de la page : scène en plein écran, en-tête, barre d'actions, boutons de caméra et fenêtres.
+ * Coque de la page : scène en plein écran, en-tête, barre d'onglets, boutons de caméra et fenêtres.
  * Rien ne couvre la scène en dehors de ces barres. Une seule fenêtre est ouverte à la fois
  * (`panelReducer`) ; à la fermeture, le focus revient au bouton qui l'a ouverte.
  */
@@ -259,12 +239,12 @@ export function AppShell() {
     ceoChat.close();
   };
 
-  // Modifications non enregistrées de la fiche ouverte dans le tiroir, et tentatives de fermeture retenues.
+  // Modifications non enregistrées de la fiche ouverte dans « Mon équipe », et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
   const [closeAttempt, setCloseAttempt] = useState(0);
 
-  // Garde unique : toute action qui ferait quitter le tiroir passe ici ; avec des modifications en
-  // attente, il reste ouvert et la fiche affiche l'avertissement (comme Échap).
+  // Garde unique : toute action qui ferait quitter « Mon équipe » passe ici ; avec des modifications en
+  // attente, la fenêtre reste ouverte et la fiche affiche l'avertissement (comme Échap).
   const request = (action: PanelAction) => {
     if (guardPanelAction(openPanel, action, teamPending) === "warn") {
       setCloseAttempt((count) => count + 1);
@@ -274,8 +254,8 @@ export function AppShell() {
     return true;
   };
 
-  // Agent dont la fiche s'ouvre à l'ouverture du tiroir (clic sur son poste dans la scène) ; `nonce`
-  // remonte le panneau quand le tiroir est déjà ouvert.
+  // Agent dont la fiche s'ouvre avec « Mon équipe » (clic sur son poste dans la scène) ; `nonce`
+  // remonte le panneau quand la fenêtre est déjà ouverte.
   const [teamAgent, setTeamAgent] = useState<TeamAgent | null>(null);
   // Agent que le panneau d'équipe affiche (ouvert depuis la scène ou la liste) : anneau dans la scène.
   const [shownAgent, setShownAgent] = useState<string | null>(null);
@@ -285,9 +265,8 @@ export function AppShell() {
     [],
   );
 
-  const open = (panel: PanelId | "team") => (event: MouseEvent<HTMLElement>) => {
-    // Résumé « N agents » et bouton « Équipe » (aria-expanded) : un second clic referme le tiroir.
-    const accepted = request({ type: panel === "team" ? "toggle" : "open", panel });
+  const open = (panel: PanelId) => (event: MouseEvent<HTMLElement>) => {
+    const accepted = request({ type: "open", panel });
     // Retenue par la garde : l'agent ciblé (donc la clé du panneau) est gardé, la saisie n'est pas perdue.
     setTeamAgent((current) => afterOpenRequest(current, accepted));
     if (!accepted) return;
@@ -347,27 +326,25 @@ export function AppShell() {
     });
   };
 
-  // « Embaucher un agent » (tiroir Mon équipe) : la Boutique remplace le tiroir (un seul à la fois) ; à sa
-  // fermeture le focus revient au bouton qui avait ouvert le tiroir.
+  // « Embaucher un agent » (Mon équipe) : la Boutique remplace la fenêtre ; à sa fermeture le focus
+  // revient au bouton qui avait ouvert « Mon équipe ».
   const hireFromTeam = () => {
     if (!request({ type: "open", panel: "shop" })) return;
     setCreateAt(null);
   };
 
-  // « Régler les outils du bureau » (fiche d'un agent) : « Mes bureaux » remplace le tiroir.
+  // « Régler les outils du bureau » (fiche d'un agent) : « Mes bureaux » remplace « Mon équipe ».
   const openOfficesFromTeam = () => {
     if (!request({ type: "open", panel: "offices" })) return;
     setCreateAt(null);
   };
 
-  // « Voir son poste » : la feuille modale cache la scène, elle se ferme (le focus revient au bouton
-  // « Équipe ») ; le tiroir latéral reste ouvert à côté de la scène.
+  // « Voir son poste » : la fenêtre cache la scène, elle se ferme (le focus revient à « Équipe »).
   const viewPost = () => {
-    if (closesDrawerOnViewPost(drawerMode(viewportWidth))) request({ type: "close" });
+    request({ type: "close" });
   };
 
-  // « Voir dans les tâches » / « Lui confier une tâche » (tiroir Mon équipe) : la fenêtre Tâches remplace
-  // le tiroir ; à sa fermeture le focus revient au bouton qui avait ouvert le tiroir.
+  // « Voir dans les tâches » / « Lui confier une tâche » : la fenêtre Tâches remplace « Mon équipe ».
   const openTasksFromTeam = () => {
     if (!request({ type: "open", panel: "tasks" })) return;
     setCreateAt(null);
@@ -385,27 +362,6 @@ export function AppShell() {
   // Menu du compte : « Ordinateur relié sur cet appareil : réglages » ; le focus revient au bouton du compte.
   const openComputerSettings = () => {
     if (!request({ type: "open", panel: "settings" })) return;
-    setTrigger(accountRef.current);
-    setCreateAt(null);
-  };
-
-  // Menu du compte : « Mes workflows » ; le focus revient au bouton du compte.
-  const openWorkflowsFromAccount = () => {
-    if (!request({ type: "open", panel: "workflows" })) return;
-    setTrigger(accountRef.current);
-    setCreateAt(null);
-  };
-
-  // Menu du compte : « Outils de l'entreprise » ; le focus revient au bouton du compte.
-  const openToolsFromAccount = () => {
-    if (!request({ type: "open", panel: "tools" })) return;
-    setTrigger(accountRef.current);
-    setCreateAt(null);
-  };
-
-  // Menu du compte : « Livrables » ; le focus revient au bouton du compte.
-  const openDeliverablesFromAccount = () => {
-    if (!request({ type: "open", panel: "deliverables" })) return;
     setTrigger(accountRef.current);
     setCreateAt(null);
   };
@@ -438,8 +394,7 @@ export function AppShell() {
   useEffect(() => {
     if (openPanel !== null || trigger === null) return;
     // Repli : le bouton Bureaux, qui existe à toutes les largeurs.
-    // Un déclencheur masqué (ex. bouton « Équipe » de la barre après un élargissement) ne peut pas
-    // recevoir le focus.
+    // Un déclencheur masqué ou remonté (changement de largeur) ne peut pas recevoir le focus.
     const usable = trigger.isConnected && (trigger.checkVisibility?.() ?? true);
     const target = usable ? trigger : officesRef.current;
     target?.focus();
@@ -461,98 +416,85 @@ export function AppShell() {
     if (openPanel !== null) updateArrived({ type: "panel-opened" });
   }, [openPanel]);
 
-  const drawerOpen = isDrawer(openPanel);
   const viewportWidth = useViewportWidth();
-  // Tiroir latéral ouvert : barre d'actions, caméra et pilule se rangent à gauche du tiroir.
-  const layout = drawerOpen ? sideLayout(viewportWidth) : null;
-  const windowPanel = openPanel !== null && !isDrawer(openPanel) ? openPanel : null;
-  const view = windowPanel ? PANEL_VIEWS[windowPanel] : null;
-  const icon = windowPanel ? PANEL_ICONS[windowPanel] : null;
+  const wideBar = viewportWidth >= WIDE_BAR_MIN_WIDTH;
+  const view = openPanel ? PANEL_VIEWS[openPanel] : null;
   const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
+  const active = activeTab(openPanel, chatOpen);
+  const agentCount = countAgents(organisation.agentsByOffice);
+  const openTab = (tab: Exclude<NavTabId, "messages">) => open(tab);
+  const systemControls = (
+    <SystemControls
+      variant={wideBar ? "bar" : "header"}
+      active={active}
+      pillRef={pillRef}
+      accountRef={accountRef}
+      announceConnection={announcementHost(openPanel) === "header"}
+      onOpenConnection={open("connection")}
+      onOpenSettings={open("settings")}
+      onOpenComputerSettings={openComputerSettings}
+    />
+  );
 
   return (
     <>
-      <SiteVersionBanner
-        refusedByAssistant={bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"}
-      />
       <OfficeFloor
         cameraCommands={commands}
         onCreateAt={createOfficeAt}
         onSelectAgent={openAgentFromScene}
-        selectedAgentId={sceneSelection(shownAgent, drawerOpen)}
+        selectedAgentId={sceneSelection(shownAgent, openPanel === "team")}
       />
-      <ShellHeader
-        pillRef={pillRef}
-        accountRef={accountRef}
-        onOpenComputerSettings={openComputerSettings}
-        onOpenWorkflows={openWorkflowsFromAccount}
-        onOpenDeliverables={openDeliverablesFromAccount}
-        onOpenTools={openToolsFromAccount}
-        announceConnection={announcementHost(openPanel) === "header"}
-        onOpenConnection={open("connection")}
-        onOpenSettings={open("settings")}
-        onOpenTeam={open("team")}
-        onOpenDay={open("day")}
-        teamOpen={drawerOpen}
-      />
-      <UsageBanners
-        hidden={openPanel !== null && !drawerOpen}
-        onOpenDetail={() => {
-          if (request({ type: "open", panel: "day" })) {
-            setTrigger(null);
-            setCreateAt(null);
-          }
-        }}
-      />
+      <ShellHeader onOpenDay={open("day")} system={wideBar ? null : systemControls} />
       {focusedOfficeId !== null && (
-        <div
-          style={layout ? { maxWidth: layout.pillMaxWidth } : undefined}
-          className="pointer-events-none fixed top-[5.25rem] left-6 z-20 flex max-w-[calc(100vw-3rem)] max-sm:left-3 max-sm:max-w-[calc(100vw-1.5rem)]"
-        >
+        <div className="pointer-events-none fixed top-[7.5rem] left-3 z-20 flex max-w-[calc(100vw-1.5rem)] lg:top-[5.25rem] lg:left-6">
           <div className="pointer-events-auto min-w-0">
             <FocusedOfficePill />
           </div>
         </div>
       )}
-      <div
-        style={layout ? { right: layout.cameraRight, bottom: layout.cameraBottom } : undefined}
-        className="fixed right-6 bottom-40 z-20 max-sm:right-3 sm:bottom-6"
-      >
-        <CameraControls
-          commands={commands}
-          onFit={() => {
-            showFloor();
-            commands.fit();
-          }}
-        />
+      {/* Bandeaux puis caméra, au-dessus de la barre : l'un sous l'autre, côte à côte sur grand écran. */}
+      <div className="pointer-events-none fixed right-3 bottom-[10rem] left-3 z-30 flex flex-col items-end gap-3 lg:right-6 lg:bottom-[6.75rem] lg:left-auto lg:flex-row lg:items-end">
+        <div className="flex w-full flex-col gap-3 sm:w-[22.5rem]">
+          <SiteVersionBanner
+            refusedByAssistant={
+              bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"
+            }
+          />
+          <UsageBanners
+            hidden={openPanel !== null}
+            onOpenDetail={() => {
+              if (request({ type: "open", panel: "day" })) {
+                setTrigger(null);
+                setCreateAt(null);
+              }
+            }}
+          />
+          <div role="status" className={joined ? undefined : "sr-only"}>
+            {joined && <NoticeCard tone="success" message={joined.message} />}
+          </div>
+        </div>
+        <div className="pointer-events-auto">
+          <CameraControls
+            commands={commands}
+            onFit={() => {
+              showFloor();
+              commands.fit();
+            }}
+          />
+        </div>
       </div>
       <ActionBar
+        active={active}
+        onOpen={openTab}
         officesRef={officesRef}
         tasksRef={tasksRef}
         messagesRef={messagesRef}
         onOpenMessages={toggleChat}
         messagesOpen={chatOpen}
         unreadCount={ceoChat.state.unreadCount}
-        onOpenShop={open("shop")}
-        onOpenOffices={open("offices")}
-        onOpenTasks={open("tasks")}
-        onOpenWorkflows={open("workflows")}
-        onOpenTeam={open("team")}
-        teamOpen={drawerOpen}
-        centerX={layout?.barCenterX}
+        agentCount={agentCount}
+        system={wideBar ? systemControls : null}
       />
-      <div className="pointer-events-none fixed inset-x-0 top-[9.5rem] z-30 flex justify-center px-3">
-        <p
-          role="status"
-          className={
-            joined
-              ? "pointer-events-auto rounded-full bg-surface2 px-5 py-3 text-sm font-bold text-ink shadow-[0_8px_24px_rgba(28,27,34,0.35)] motion-safe:animate-sheet-up"
-              : "sr-only"
-          }
-        >
-          {joined?.message}
-        </p>
-      </div>
       <ClaudeConnectedToast />
       {chatOpen && (
         <CeoChatHost
@@ -564,7 +506,6 @@ export function AppShell() {
           onClose={closeChat}
           onOpenTask={openTasksFromChat}
           returnFocus={() => messagesRef.current}
-          {...(layout && { rightOffset: layout.cameraRight })}
         />
       )}
       <WelcomeDialog />
@@ -573,59 +514,25 @@ export function AppShell() {
         linked={linked}
         claudeImport={claudeImport}
       />
-      <PermissionsLayer
-        blocked={permissionsBlocked(openPanel, drawerMode(viewportWidth))}
-        tasksRef={tasksRef}
-      />
-      {drawerOpen && (
-        <SideDrawer
-          id={TEAM_DRAWER_ID}
-          label="Mon équipe"
-          onClose={() => request({ type: "close" })}
-          liveRegion={<ConnectionAnnouncer />}
-        >
-          <TeamPanel
-            key={teamAgent?.nonce ?? 0}
-            {...(teamAgent ? { initialAgent: { id: teamAgent.id, name: teamAgent.name } } : {})}
-            onHire={hireFromTeam}
-            onViewPost={viewPost}
-            onOpenOffices={openOfficesFromTeam}
-            onPendingChange={setTeamPending}
-            onViewChange={showAgent}
-            closeAttempt={closeAttempt}
-            wrapSheet={({ agent, sheet, hidden, onBack, registry, closeAttempt: attempt }) => (
-              <AgentPanel
-                agent={agent}
-                sheet={sheet}
-                hidden={hidden}
-                onBack={onBack}
-                registry={registry}
-                closeAttempt={attempt}
-                onOpenTasks={openTasksFromTeam}
-              />
-            )}
-          />
-        </SideDrawer>
-      )}
-      {windowPanel && view && icon && (
+      <PermissionsLayer blocked={openPanel !== null} tasksRef={tasksRef} />
+      {openPanel && view && (
         <ModalWindow
-          key={windowPanel}
+          key={openPanel}
           title={view.title}
           subtitle={view.subtitle}
-          icon={icon.icon}
-          iconClassName={icon.className}
           onClose={() => {
+            // « Mon équipe » peut retenir la fermeture (modifications non enregistrées).
+            if (!request({ type: "close" })) return false;
             setCreateAt(null);
-            dispatch({ type: "close" });
           }}
           closeBlockedReason={blockedReason}
           // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
           liveRegion={<ConnectionAnnouncer />}
           wide={view.wide}
-          board={windowPanel === "tasks"}
+          board={openPanel === "tasks"}
         >
           <PanelContent
-            panel={windowPanel}
+            panel={openPanel}
             createAt={createAt}
             projectCatalogue={projectCatalogue}
             linked={linked}
@@ -644,6 +551,42 @@ export function AppShell() {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });
             }}
+            team={
+              <div className="-mx-6 max-sm:-mx-5">
+                <div className="mx-auto w-full max-w-3xl">
+                  <TeamPanel
+                    key={teamAgent?.nonce ?? 0}
+                    {...(teamAgent
+                      ? { initialAgent: { id: teamAgent.id, name: teamAgent.name } }
+                      : {})}
+                    onHire={hireFromTeam}
+                    onViewPost={viewPost}
+                    onOpenOffices={openOfficesFromTeam}
+                    onPendingChange={setTeamPending}
+                    onViewChange={showAgent}
+                    closeAttempt={closeAttempt}
+                    wrapSheet={({
+                      agent,
+                      sheet,
+                      hidden,
+                      onBack,
+                      registry,
+                      closeAttempt: attempt,
+                    }) => (
+                      <AgentPanel
+                        agent={agent}
+                        sheet={sheet}
+                        hidden={hidden}
+                        onBack={onBack}
+                        registry={registry}
+                        closeAttempt={attempt}
+                        onOpenTasks={openTasksFromTeam}
+                      />
+                    )}
+                  />
+                </div>
+              </div>
+            }
           />
         </ModalWindow>
       )}

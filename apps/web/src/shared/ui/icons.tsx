@@ -214,3 +214,12 @@ export const SendIcon = (p: IconProps) => (
     <path d="M22 2l-7 20-4-9-9-4 20-7z" />
   </Icon>
 );
+
+export function MonitorIcon({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </Icon>
+  );
+}

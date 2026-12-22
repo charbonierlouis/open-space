@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   PANEL_IDS,
-  permissionsBlocked,
   PANEL_VIEWS,
   SETTINGS_HELP,
   acceptsBuiltRoom,
   announcementHost,
   closeBlockedReason,
   guardPanelAction,
-  isDrawer,
   panelReducer,
-  TEAM_DRAWER_ID,
   type OpenPanel,
 } from "./open-panel";
 
@@ -45,6 +42,7 @@ describe("fenêtres de la coque", () => {
       "settings",
       "shop",
       "tasks",
+      "team",
       "tools",
       "workflows",
     ]);
@@ -209,89 +207,43 @@ describe("vocabulaire de la fenêtre de connexion et des réglages (#46)", () =>
   });
 });
 
-describe("tiroir « Mon équipe » (#52)", () => {
-  it("est un tiroir, pas une fenêtre : les autres panneaux n'en sont pas", () => {
-    expect(isDrawer("team")).toBe(true);
-    for (const id of PANEL_IDS) expect(isDrawer(id)).toBe(false);
-    expect(isDrawer(null)).toBe(false);
-  });
-
-  it("une seule fenêtre ou un seul tiroir à la fois, dans les deux sens", () => {
+describe("fenêtre « Mon équipe » (#374)", () => {
+  it("est une fenêtre comme les autres : une seule à la fois", () => {
+    expect(PANEL_IDS).toContain("team");
     expect(panelReducer(null, { type: "open", panel: "team" })).toBe("team");
     expect(panelReducer("team", { type: "open", panel: "shop" })).toBe("shop");
-    expect(panelReducer("offices", { type: "open", panel: "team" })).toBe("team");
     expect(panelReducer("team", { type: "close" })).toBeNull();
+    expect(PANEL_VIEWS.team.title).toBe("Mon équipe");
   });
 
-  it("le tiroir héberge sa propre région d'annonces (mobile : il est modal et l'en-tête inerte)", () => {
-    expect(announcementHost("team")).toBe("window");
-  });
-
-  it("n'a jamais sa fermeture bloquée (aucune fenêtre modale à protéger)", () => {
+  it("n'a jamais sa fermeture bloquée par une opération d'une autre fenêtre", () => {
     expect(closeBlockedReason("team", { hiring: true, building: true, officeAction: true })).toBe(
       undefined,
     );
-  });
-
-  it("a un identifiant stable pour aria-controls", () => {
-    expect(TEAM_DRAWER_ID).toBe("team-drawer");
-  });
-});
-
-describe("panelReducer : bascule du tiroir (boutons à aria-expanded)", () => {
-  it("ouvre le tiroir s'il est fermé", () => {
-    expect(panelReducer(null, { type: "toggle", panel: "team" })).toBe("team");
-  });
-
-  it("le ferme s'il est déjà ouvert", () => {
-    expect(panelReducer("team", { type: "toggle", panel: "team" })).toBeNull();
-  });
-
-  it("remplace une autre fenêtre ouverte", () => {
-    expect(panelReducer("shop", { type: "toggle", panel: "team" })).toBe("team");
   });
 });
 
 describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
   it("sans modification en attente : l'action s'applique", () => {
     expect(guardPanelAction("team", { type: "close" }, false)).toBe("apply");
-    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, false)).toBe("apply");
   });
 
-  it("fermer le tiroir avec des modifications : avertir", () => {
+  it("fermer la fenêtre avec des modifications : avertir", () => {
     expect(guardPanelAction("team", { type: "close" }, true)).toBe("warn");
   });
 
-  it("un second clic sur Équipe : avertir", () => {
-    expect(guardPanelAction("team", { type: "toggle", panel: "team" }, true)).toBe("warn");
-  });
-
-  it("ouvrir Boutique ou Bureaux à la place du tiroir : avertir", () => {
+  it("ouvrir Boutique, Bureaux ou Tâches à la place : avertir", () => {
     expect(guardPanelAction("team", { type: "open", panel: "shop" }, true)).toBe("warn");
     expect(guardPanelAction("team", { type: "open", panel: "offices" }, true)).toBe("warn");
-    expect(guardPanelAction("team", { type: "open", panel: "build" }, true)).toBe("warn");
+    expect(guardPanelAction("team", { type: "open", panel: "tasks" }, true)).toBe("warn");
   });
 
-  it("rouvrir le tiroir déjà ouvert ne change rien : pas d'avertissement", () => {
+  it("rouvrir la fenêtre déjà ouverte ne change rien : pas d'avertissement", () => {
     expect(guardPanelAction("team", { type: "open", panel: "team" }, true)).toBe("apply");
   });
 
-  it("tiroir fermé ou autre fenêtre : jamais d'avertissement", () => {
+  it("fenêtre fermée ou autre fenêtre : jamais d'avertissement", () => {
     expect(guardPanelAction(null, { type: "open", panel: "shop" }, true)).toBe("apply");
     expect(guardPanelAction("shop", { type: "close" }, true)).toBe("apply");
-  });
-});
-
-describe("permissionsBlocked", () => {
-  it("rien d'ouvert : rien n'est bloqué", () => {
-    expect(permissionsBlocked(null, "side")).toBe(false);
-    expect(permissionsBlocked(null, "sheet")).toBe(false);
-  });
-  it("une fenêtre modale bloque", () => {
-    expect(permissionsBlocked("shop", "side")).toBe(true);
-  });
-  it("le tiroir latéral laisse la page utilisable, la feuille modale bloque", () => {
-    expect(permissionsBlocked("team", "side")).toBe(false);
-    expect(permissionsBlocked("team", "sheet")).toBe(true);
   });
 });

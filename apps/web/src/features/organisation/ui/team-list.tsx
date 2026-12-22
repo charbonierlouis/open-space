@@ -52,25 +52,17 @@ export function TeamList({
   const empty = teamEmptyMessage(filter, total, shown);
 
   return (
-    <section
-      aria-labelledby={`${uid}-title`}
-      className="flex flex-col gap-4 px-6 pt-5 pb-6 max-sm:px-5"
-    >
-      <header className="pr-12">
-        <h2
-          id={`${uid}-title`}
-          ref={(element) => registry.listHeading(element)}
-          tabIndex={-1}
-          className="text-2xl font-bold outline-none"
-        >
-          Mon équipe
-        </h2>
-        <p className="text-sm text-muted">
-          {status === "ready"
-            ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
-            : "Vos agents, par bureau."}
-        </p>
-      </header>
+    <section aria-label="Liste de l'équipe" className="flex flex-col gap-4 px-6 pb-6 max-sm:px-5">
+      {/* Le titre est celui de la fenêtre ; ce résumé reçoit le focus à l'ouverture et au retour. */}
+      <p
+        ref={(element) => registry.listHeading(element)}
+        tabIndex={-1}
+        className={status === "ready" ? "text-sm font-medium text-muted outline-none" : "sr-only"}
+      >
+        {status === "ready"
+          ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
+          : "Mon équipe"}
+      </p>
 
       <button
         type="button"
