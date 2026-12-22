@@ -481,3 +481,71 @@ describe("BridgeCeoChatLink", () => {
     expect(channel.listeners.size).toBe(1);
   });
 });
+
+describe("recrutement (#302)", () => {
+  const RECRUITMENT = {
+    kind: "recruitment",
+    profileId: "reviewer",
+    officeId: "studio",
+    reason: "Personne ne relit.",
+  };
+  const wrap = (proposal: unknown) =>
+    toChatNotice({ type: "ceo.proposal", requestId: "r", proposal });
+
+  it("lit la proposition : raison rognée, champs superflus retirés", () => {
+    expect(wrap({ ...RECRUITMENT, reason: "  Utile. ", name: "Rose" })).toEqual({
+      type: "proposal",
+      requestId: "r",
+      proposal: { ...RECRUITMENT, reason: "Utile." },
+    });
+  });
+
+  it("refuse un profil, un bureau ou une raison hors forme", () => {
+    for (const bad of [
+      { ...RECRUITMENT, profileId: "" },
+      { ...RECRUITMENT, profileId: "x".repeat(201) },
+      { ...RECRUITMENT, officeId: 3 },
+      { ...RECRUITMENT, reason: " " },
+      { ...RECRUITMENT, reason: "x".repeat(MAX_CEO_REASON_LENGTH + 1) },
+    ]) {
+      expect(wrap(bad)).toBeNull();
+    }
+  });
+
+  const studio = { officeId: "studio", name: "Studio", project: "" };
+  const request: ChatRequest = {
+    requestId: "r1",
+    message: "Bonjour",
+    history: [],
+    summary: "",
+    model: "",
+    context: {
+      now: 1,
+      timeZone: "UTC",
+      offices: [{ ...studio, seats: 4, headcount: 1 }],
+      team: [],
+      tasks: [],
+      tasksTruncated: false,
+      routines: [],
+      routinesTruncated: false,
+      recruitableProfiles: [{ profileId: "reviewer", role: "Relectrice" }],
+    },
+  };
+  const sentContext = (version: number | null) => {
+    const channel = new FakeChannel();
+    new BridgeCeoChatLink(channel, () => version).send(request);
+    return (channel.posted[0] as unknown as ChatRequest).context;
+  };
+
+  it("v31 : profils recrutables et places sont transmis", () => {
+    expect(sentContext(31)).toEqual(request.context);
+  });
+
+  it("avant la v31, ou version inconnue : ni profils ni places", () => {
+    for (const version of [30, 27, null]) {
+      const context = sentContext(version);
+      expect(context).not.toHaveProperty("recruitableProfiles");
+      expect(context.offices).toEqual([studio]);
+    }
+  });
+});

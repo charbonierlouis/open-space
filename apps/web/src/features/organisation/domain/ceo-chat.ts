@@ -1,6 +1,7 @@
 import {
   MAX_CEO_CHAT_HISTORY_MESSAGES,
   MAX_CEO_CHAT_OFFICES,
+  MAX_CEO_CHAT_RECRUITABLE_PROFILES,
   MAX_CEO_CHAT_ROUTINES,
   MAX_CEO_CHAT_SUMMARY_LENGTH,
   MAX_CEO_CHAT_TASKS,
@@ -13,9 +14,11 @@ import {
   type TaskStatus,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import { isCeoOffice } from "./ceo";
 import type { CeoTeamMember } from "./ceo-team";
 import type { ConversationMessage, MessageAuthor } from "./conversation";
-import { proposalSummary, type MessageProposal } from "./task-proposal";
+import { RECRUITMENT_CATALOGUE } from "./recruitment-catalogue";
+import { proposalSummary, recruitmentRecall, type MessageProposal } from "./task-proposal";
 import type { Office } from "./office";
 import type { Routine } from "./routine";
 import { summarizeSchedule } from "./routine-summary";
@@ -46,6 +49,15 @@ export interface ChatOffice {
   officeId: Id;
   name: string;
   project: string;
+  /** Places et effectif ; absents pour le bureau du CEO, où l'on n'embauche pas. */
+  seats?: number;
+  headcount?: number;
+}
+
+/** Profil du catalogue intégré que le CEO peut proposer de recruter (#302). */
+export interface ChatRecruitableProfile {
+  profileId: string;
+  role: string;
 }
 
 /** Une tâche réduite à ses métadonnées : jamais sa description ni son résultat. */
@@ -78,6 +90,8 @@ export interface ChatContext {
   tasksTruncated: boolean;
   routines: ChatRoutine[];
   routinesTruncated: boolean;
+  /** Profils pas encore embauchés ; le lien ne les envoie qu'à un bridge v31 ou plus. */
+  recruitableProfiles?: ChatRecruitableProfile[];
 }
 
 /** `ceo.message` sans son `type`. */
@@ -100,7 +114,7 @@ const RETIRED_AGENT = "Agent retiré";
 const WORKFLOW_ASSIGNEE = "Workflow";
 const CEO_ASSIGNEE = "CEO";
 
-function toTrace(proposal: MessageProposal): ChatProposalTrace {
+function toTrace(proposal: Exclude<MessageProposal, { recruitment: unknown }>): ChatProposalTrace {
   const { kind, title, agentId } = proposalSummary(proposal);
   return {
     title: title.slice(0, MAX_CEO_PROPOSAL_TITLE_LENGTH),
@@ -112,20 +126,27 @@ function toTrace(proposal: MessageProposal): ChatProposalTrace {
 
 /** Les `MAX_CEO_CHAT_HISTORY_MESSAGES` derniers messages, du plus ancien au plus récent, en forme de protocole. */
 export function toHistory(messages: readonly ConversationMessage[]): ChatTurn[] {
-  return messages.slice(-MAX_CEO_CHAT_HISTORY_MESSAGES).map((message) => ({
-    author: message.author,
-    text: message.content.slice(0, MAX_CEO_CHAT_TURN_LENGTH),
-    ...(message.proposal && { proposal: toTrace(message.proposal) }),
-  }));
+  return messages.slice(-MAX_CEO_CHAT_HISTORY_MESSAGES).map(({ author, content, proposal }) => {
+    if (proposal && "recruitment" in proposal) {
+      const recall = recruitmentRecall(proposal);
+      const text = content.slice(0, MAX_CEO_CHAT_TURN_LENGTH - recall.length - 1);
+      return { author, text: text === "" ? recall : `${text}\n${recall}` };
+    }
+    return {
+      author,
+      text: content.slice(0, MAX_CEO_CHAT_TURN_LENGTH),
+      ...(proposal && { proposal: toTrace(proposal) }),
+    };
+  });
 }
 
 export interface ChatContextInput {
   readonly now: number;
   readonly timeZone: string;
-  readonly offices: readonly Pick<Office, "id" | "name" | "workingDirectory">[];
+  readonly offices: readonly Pick<Office, "id" | "name" | "workingDirectory" | "kind" | "seats">[];
   readonly team: readonly CeoTeamMember[];
-  /** Pour nommer le destinataire d'une routine. */
-  readonly agents: readonly Pick<Agent, "id" | "name">[];
+  /** Tous les agents : destinataire d'une routine, effectif des bureaux, profils déjà embauchés. */
+  readonly agents: readonly Pick<Agent, "id" | "name" | "officeId" | "profileId">[];
   readonly tasks: readonly TaskView[];
   readonly routines: readonly Routine[];
   /** La liste des tâches lue en amont était déjà tronquée (plafond de pages) : le CEO doit le savoir. */
@@ -159,6 +180,10 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
       officeId: office.id,
       name: field(office.name),
       project: field(office.workingDirectory),
+      ...(!isCeoOffice(office) && {
+        seats: office.seats,
+        headcount: input.agents.filter((agent) => agent.officeId === office.id).length,
+      }),
     }));
   const known = new Set(offices.map((office) => office.officeId));
   const team = uniqueBy(input.team, (member) => member.agentId)
@@ -206,6 +231,11 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
     nextRunAt: routine.status === "active" ? routine.nextDueAt : null,
   }));
 
+  const hired = new Set(input.agents.map((agent) => agent.profileId));
+  const recruitableProfiles = RECRUITMENT_CATALOGUE.filter((profile) => !hired.has(profile.id))
+    .slice(0, MAX_CEO_CHAT_RECRUITABLE_PROFILES)
+    .map((profile) => ({ profileId: profile.id, role: field(profile.jobTitle) }));
+
   return {
     now: input.now,
     timeZone: CEO_CHAT_TIME_ZONE_PATTERN.test(input.timeZone) ? input.timeZone : FALLBACK_TIME_ZONE,
@@ -215,6 +245,7 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
     tasksTruncated: input.tasksTruncated === true || ordered.length > tasks.length,
     routines,
     routinesTruncated: input.routinesTruncated === true || uniqueRoutines.length > routines.length,
+    recruitableProfiles,
   };
 }
 

@@ -3,9 +3,9 @@ import type { Agent } from "../domain/agent";
 import { mergeCatalogue } from "../domain/custom-profile";
 import { unknownReference, type OrganisationError } from "../domain/errors";
 import { modelChoiceToModel } from "../domain/model-choice";
-import { hireDraftOf } from "../domain/recruitment-catalogue";
+import { hireDraftOf, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { Result } from "../domain/result";
-import { HireAgent } from "./hire-agent";
+import { HireAgent, type HireAgentInput } from "./hire-agent";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 
 export interface HireProfileInput {
@@ -14,6 +14,18 @@ export interface HireProfileInput {
   /** Modèle choisi (alias, ou `""` pour celui du compte) ; absent : le modèle conseillé du profil. */
   readonly model?: string;
 }
+
+/** Fiche d'embauche d'un profil dans un bureau ; sans `model`, le modèle conseillé du profil. */
+export const profileHire = (
+  profile: RecruitmentProfile,
+  officeId: Id,
+  model?: string,
+): HireAgentInput => ({
+  ...hireDraftOf(profile),
+  profileId: profile.id,
+  model: model ?? modelChoiceToModel(profile.recommendedModel),
+  officeId,
+});
 
 /**
  * Cas d'usage : recruter un profil (catalogue intégré ou profil personnalisé de l'entreprise) dans un
@@ -38,12 +50,7 @@ export class HireProfile {
       const catalogue = mergeCatalogue(await tx.customProfiles.list());
       const profile = catalogue.find((candidate) => candidate.id === input.profileId);
       if (!profile) return unknownReference("profileId", "Profil introuvable.");
-      return this.hireAgent.executeIn(tx, {
-        ...hireDraftOf(profile),
-        profileId: profile.id,
-        model: input.model ?? modelChoiceToModel(profile.recommendedModel),
-        officeId: input.officeId,
-      });
+      return this.hireAgent.executeIn(tx, profileHire(profile, input.officeId, input.model));
     });
   }
 }

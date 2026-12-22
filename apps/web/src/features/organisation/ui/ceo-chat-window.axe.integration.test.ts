@@ -60,6 +60,13 @@ const routine = (title: string) => ({
   reason: "Camille suit déjà les ventes.",
 });
 
+const recruitment = (jobTitle: string, reason = "Personne ne relit le code.") => ({
+  profileId: "reviewer",
+  jobTitle,
+  officeId: "studio",
+  reason,
+});
+
 const BASE = {
   load: "ready",
   loadError: null,
@@ -110,6 +117,19 @@ const FULL = {
     }),
     message(13, "ceo", "Ou un bilan quotidien ?", {
       routine: routine("Bilan quotidien"),
+      decision: { status: "declined", at: NOW },
+    }),
+    // Cartes « Recrutement proposé » (#304) : en attente (raison à la borne), acceptée, refusée.
+    message(14, "ceo", "", {
+      recruitment: recruitment("Relectrice de code", "Relire évite des bugs. ".repeat(21).trim()),
+      decision: { status: "pending" },
+    }),
+    message(15, "ceo", "Et pour les tests ?", {
+      recruitment: recruitment("Testeuse"),
+      decision: { status: "accepted", agentId: "rose", agentName: "Rose (2)", at: NOW },
+    }),
+    message(16, "ceo", "Et un rédacteur ?", {
+      recruitment: recruitment("Rédacteur"),
       decision: { status: "declined", at: NOW },
     }),
   ],
@@ -457,6 +477,44 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
             name: "Routine proposée : Bilan quotidien",
           });
           await declined.getByText("Proposition refusée").waitFor();
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("carte de recrutement : lisible, au clavier, raison longue tronquée, aucune violation", async () => {
+        const page = await open(width, height, FULL);
+        try {
+          await page.getByRole("button", { name: "Messages", exact: true }).click();
+          const dialog = page.getByRole("dialog", { name: "Discussion avec le CEO" });
+          const card = dialog.getByRole("article", {
+            name: "Recrutement proposé : Relectrice de code",
+          });
+          await card.getByRole("heading", { name: "Relectrice de code" }).waitFor();
+          await card.getByText("Studio Web").waitFor();
+          expect(await card.getByText("Agent", { exact: true }).count()).toBe(0);
+          expect(await card.getByRole("button", { name: "Modifier" }).count()).toBe(0);
+          // La raison est coupée par le style (le texte entier reste lisible à la voix) sans débordement.
+          const reason = card.getByText(/^Relire évite des bugs/);
+          expect(await reason.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+          expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+          await card.scrollIntoViewIfNeeded();
+          await shot(page, "recrutement", width);
+          const accept = card.getByRole("button", { name: "Accepter" });
+          await accept.focus();
+          await page.keyboard.press("Enter");
+          expect((await calls(page)).at(-1)).toMatchObject({ name: "accept", args: ["m-14"] });
+          await page.keyboard.press("Tab");
+          const decline = card.getByRole("button", { name: "Refuser" });
+          expect(await decline.evaluate((el) => el === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+          expect((await calls(page)).at(-1)).toMatchObject({ name: "decline", args: ["m-14"] });
+          const hired = dialog.getByRole("article", { name: "Recrutement proposé : Testeuse" });
+          await hired.getByText("Accepté : Rose (2) a rejoint l'équipe").waitFor();
+          expect(await hired.getByRole("button").count()).toBe(0);
+          const refused = dialog.getByRole("article", { name: "Recrutement proposé : Rédacteur" });
+          await refused.getByText("Refusé", { exact: true }).waitFor();
           expect((await violations(page)).violations).toEqual([]);
         } finally {
           await page.close();

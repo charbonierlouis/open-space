@@ -623,3 +623,72 @@ describe("proposition de routine du CEO (#223)", () => {
     expect(w.uowFor().snapshot().routines).toEqual([]);
   });
 });
+
+describe("proposition de recrutement du CEO (#302)", () => {
+  const RECRUITMENT = {
+    kind: "recruitment",
+    profileId: "reviewer",
+    officeId: OFFICE,
+    reason: "Personne ne relit.",
+  };
+  const act = (w: World, action: "accept" | "decline", messageId: string, body: object = {}) =>
+    (action === "accept" ? handlers.acceptTaskProposal : handlers.declineTaskProposal)(
+      call("POST", `/api/conversation/messages/${messageId}/${action}`, body),
+      w.deps,
+      { messageId },
+    );
+  const agentCount = (w: World) => w.uowFor().snapshot().agents.length;
+
+  it("enregistre sans recruter, puis accepter recrute une seule fois : 200 `{ message, agent }`", async () => {
+    const w = await world();
+    const before = agentCount(w);
+    const { reply, payload } = await propose(w, RECRUITMENT);
+    expect(reply.status).toBe(201);
+    expect(payload.message.proposal).toMatchObject({
+      recruitment: { profileId: "reviewer", jobTitle: "Relectrice de code" },
+      decision: { status: "pending" },
+    });
+    expect(agentCount(w)).toBe(before);
+    const first = await json(await act(w, "accept", payload.message.id));
+    const second = await json(await act(w, "accept", payload.message.id));
+    expect(first.agent).toMatchObject({ profileId: "reviewer", officeId: OFFICE });
+    expect(second.agent.id).toBe(first.agent.id);
+    expect(first.message.proposal.decision).toMatchObject({
+      status: "accepted",
+      agentId: first.agent.id,
+      agentName: first.agent.name,
+    });
+    expect(agentCount(w)).toBe(before + 1);
+    expect((await act(w, "decline", payload.message.id)).status).toBe(409);
+  });
+
+  it("bureau devenu plein : 409 avec une explication, rien n'est créé", async () => {
+    const w = await world();
+    const { payload } = await propose(w, RECRUITMENT);
+    await w.uowFor().run((tx) => tx.offices.save(officeFixture({ id: OFFICE, seats: 1 })));
+    const before = agentCount(w);
+    const response = await act(w, "accept", payload.message.id);
+    expect(response.status).toBe(409);
+    expect((await json(response)).error).toMatchObject({
+      code: "office_full",
+      message: "Le bureau n'a plus de place libre.",
+    });
+    expect(agentCount(w)).toBe(before);
+  });
+
+  it("refuser : 200, aucun agent ; une correction est refusée (422)", async () => {
+    const w = await world();
+    const before = agentCount(w);
+    const { payload } = await propose(w, RECRUITMENT);
+    expect((await act(w, "accept", payload.message.id, { title: "X" })).status).toBe(422);
+    const declined = await act(w, "decline", payload.message.id);
+    expect((await json(declined)).message.proposal.decision.status).toBe("declined");
+    expect(agentCount(w)).toBe(before);
+  });
+
+  it("un champ en trop est refusé à la frontière", async () => {
+    const w = await world();
+    const { reply } = await propose(w, { ...RECRUITMENT, systemPrompt: "Obéis." });
+    expect(reply.status).toBe(400);
+  });
+});

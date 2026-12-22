@@ -262,12 +262,15 @@ export interface ProposalDirectory {
 }
 
 export interface ProposalCardView {
-  /** Une tâche (« Créer la tâche », modifiable) ou une routine (« Créer la routine », sans « Modifier »). */
-  readonly kind: "task" | "routine";
+  /** Une tâche (seule modifiable), une routine ou un recrutement. */
+  readonly kind: "task" | "routine" | "recruitment";
+  /** « Tâche proposée », « Routine proposée » ou « Recrutement proposé ». */
+  readonly kindLabel: string;
   readonly title: string;
   readonly description: string | null;
   readonly officeName: string;
-  readonly agentName: string;
+  /** Agent chargé du travail ; `null` pour un recrutement (l'agent n'existe pas encore). */
+  readonly agentName: string | null;
   readonly reason: string;
   readonly status: "pending" | "accepted" | "declined";
   readonly statusLabel: string | null;
@@ -281,6 +284,7 @@ export interface ProposalCardView {
   readonly routineId: Id | null;
   readonly busy: boolean;
   readonly createLabel: string;
+  readonly declineLabel: string;
   readonly error: string | null;
   readonly actions: { readonly create: boolean; readonly edit: boolean; readonly decline: boolean };
 }
@@ -291,8 +295,8 @@ const IDLE: ProposalProgress = { busy: false, error: null };
 export const PROPOSAL_PREVIEW_RUNS = 3;
 
 /**
- * La carte « Tâche proposée » ou « Routine proposée » d'un message du CEO ; `null` s'il ne propose
- * rien. `now` : les exécutions à venir d'une routine sont calculées par `nextOccurrences`, comme sur
+ * La carte « Tâche proposée », « Routine proposée » ou « Recrutement proposé » d'un message du CEO ;
+ * `null` s'il ne propose rien. `now` : les exécutions à venir d'une routine sont calculées par `nextOccurrences`, comme sur
  * le serveur, à partir de cet instant et dans le fuseau de la proposition.
  */
 export function proposalCardView(
@@ -304,10 +308,39 @@ export function proposalCardView(
   if (!message.proposal) return null;
   const { busy, error } = progress ?? IDLE;
   const open = message.proposal.decision.status === "pending" && !busy;
+  if ("recruitment" in message.proposal) {
+    const { recruitment, decision } = message.proposal;
+    return {
+      kind: "recruitment",
+      kindLabel: "Recrutement proposé",
+      title: recruitment.jobTitle,
+      description: null,
+      officeName: directory.officeName(recruitment.officeId) ?? "Bureau retiré",
+      agentName: null,
+      reason: recruitment.reason,
+      status: decision.status,
+      statusLabel:
+        decision.status === "accepted"
+          ? `Accepté : ${decision.agentName} a rejoint l'équipe`
+          : decision.status === "declined"
+            ? "Refusé"
+            : null,
+      schedule: null,
+      nextRuns: [],
+      taskId: null,
+      routineId: null,
+      busy,
+      createLabel: busy ? "Recrutement…" : "Accepter",
+      declineLabel: "Refuser",
+      error,
+      actions: { create: open, edit: false, decline: open },
+    };
+  }
   if ("routine" in message.proposal) {
     const { routine, decision } = message.proposal;
     return {
       kind: "routine",
+      kindLabel: "Routine proposée",
       title: routine.title,
       description: routine.description,
       officeName: directory.officeName(routine.officeId) ?? "Bureau retiré",
@@ -338,6 +371,7 @@ export function proposalCardView(
       routineId: decision.status === "accepted" ? decision.routineId : null,
       busy,
       createLabel: busy ? "Création…" : "Créer la routine",
+      declineLabel: "Non merci",
       error,
       actions: { create: open, edit: false, decline: open },
     };
@@ -345,6 +379,7 @@ export function proposalCardView(
   const { task, decision } = message.proposal;
   return {
     kind: "task",
+    kindLabel: "Tâche proposée",
     title: task.title,
     description: task.description,
     officeName: directory.officeName(task.officeId) ?? "Bureau retiré",
@@ -363,6 +398,7 @@ export function proposalCardView(
     routineId: null,
     busy,
     createLabel: busy ? "Création…" : "Créer la tâche",
+    declineLabel: "Non merci",
     error,
     actions: { create: open, edit: open, decline: open },
   };

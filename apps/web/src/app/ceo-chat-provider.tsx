@@ -28,11 +28,11 @@ export interface CeoChatSession {
 }
 
 /**
- * Relais vers la réaction du moment (relire les tâches, répartir) : le cas d'usage est composé une fois,
+ * Relais vers la réaction du moment (relire l'entreprise, répartir) : le cas d'usage est composé une fois,
  * la réaction change avec les fournisseurs (`requestDispatch`) sans le recomposer, ce qui perdrait la
  * discussion en cours.
  */
-class TaskCreatedRelay {
+class ReactionRelay {
   private handler: () => void = () => {};
   set(handler: () => void): void {
     this.handler = handler;
@@ -51,7 +51,8 @@ export function CeoChatProvider({ children }: { children: ReactNode }) {
   const { channel, state: bridge } = useSharedBridgeConnection();
   const session = useOrganisationSession();
   const { requestDispatch } = useLiveWork();
-  const [created] = useState(() => new TaskCreatedRelay());
+  const [created] = useState(() => new ReactionRelay());
+  const [hired] = useState(() => new ReactionRelay());
   // La tâche vient d'être créée par le serveur : relire les tâches, puis répartir sans attendre.
   useEffect(
     () =>
@@ -62,13 +63,22 @@ export function CeoChatProvider({ children }: { children: ReactNode }) {
     [created, session, requestDispatch],
   );
 
-  // Lue à chaque envoi : la trace d'une routine dans l'historique ne part qu'à un bridge v30 ou plus.
+  // Un agent vient d'être recruté depuis une carte : il apparaît dans son bureau sans recharger.
+  useEffect(() => hired.set(() => void session.refresh()), [hired, session]);
+
+  // Lue à chaque envoi : la trace d'une routine ne part qu'à un bridge v30 ou plus, les profils
+  // recrutables et les places des bureaux qu'à un bridge v31 ou plus.
   const negotiatedVersion = useLatest(
     bridge.status === "connected" ? bridge.negotiatedProtocolVersion : null,
   );
   const chat = useMemo<CeoChat>(
-    () => composeCeoChat(channel, { onTaskCreated: created.run, negotiatedVersion }),
-    [channel, created, negotiatedVersion],
+    () =>
+      composeCeoChat(channel, {
+        onTaskCreated: created.run,
+        onAgentHired: hired.run,
+        negotiatedVersion,
+      }),
+    [channel, created, hired, negotiatedVersion],
   );
   const state = useCeoChatState(chat);
 
