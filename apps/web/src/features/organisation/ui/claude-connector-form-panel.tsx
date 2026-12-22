@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useId, useState, type FormEvent } from "react";
 import type { ClaudeConnectorDraft } from "@open-space/shared/domain";
 import type { ConnectorSearchApi } from "../application/connector-search-api";
@@ -82,7 +83,7 @@ export function ClaudeConnectorFormPanel({
       onSubmit={(event) => void submit(event)}
       noValidate
       aria-label="Ajouter un connecteur"
-      className="flex flex-col gap-4 rounded-2xl bg-surface2 p-4"
+      className={`${CARD} flex flex-col gap-4`}
     >
       <h4 className="text-base font-bold">Ajouter un connecteur à Claude Code</h4>
       <p role="note" className="text-sm text-ink">

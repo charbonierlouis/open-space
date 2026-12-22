@@ -1,8 +1,7 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { PlusIcon } from "@/shared/ui/icons";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import { OfficeCard } from "./office-card";
 import { routinesRemovedByOfficeClosure } from "../domain/routine-removal";
@@ -13,7 +12,7 @@ import { useOrganisation } from "./organisation-provider";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
 
 /**
- * Contenu de la fenêtre « Mes bureaux » : une carte par bureau et la carte « Ouvrir un bureau »
+ * Contenu de la fenêtre « Mes bureaux » : une carte par bureau et le bouton « Ouvrir un bureau »
  * (qui ouvre « Construire une pièce »). « Y aller » cible le bureau dans la scène et ferme la fenêtre.
  */
 export function OfficesWindow({
@@ -57,19 +56,6 @@ export function OfficesWindow({
 
   return (
     <section aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
-      <div className="flex justify-end">
-        <button
-          ref={newButton}
-          type="button"
-          disabled={status !== "ready"}
-          onClick={onBuild}
-          className={`flex min-h-11 items-center gap-2 rounded-2xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          <PlusIcon className="size-4" />
-          Nouveau bureau
-        </button>
-      </div>
-
       {actionFailure && (
         <p role="alert" className="text-sm font-medium text-danger">
           {actionFailure}
@@ -86,18 +72,14 @@ export function OfficesWindow({
         <div role="status" className="text-sm">
           <p className="font-medium text-warning">{UNAVAILABLE_TITLE}</p>
           <p className="mt-1 text-xs text-muted">{UNAVAILABLE_DETAIL}</p>
-          <button
-            type="button"
-            onClick={reload}
-            className={`mt-2 min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold hover:bg-surface2 ${FOCUS_RING}`}
-          >
+          <button type="button" onClick={reload} className={`${BUTTON.secondary} mt-2`}>
             Réessayer
           </button>
         </div>
       )}
 
       {status === "ready" && (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {cards.map((card) => (
             <li key={card.id}>
               <OfficeCard
@@ -131,24 +113,21 @@ export function OfficesWindow({
               />
             </li>
           ))}
-          <li>
-            <button
-              type="button"
-              onClick={onBuild}
-              className={`flex h-full min-h-[18rem] w-full flex-col items-center justify-center gap-2 rounded-[22px] border-2 border-dashed border-line p-4 text-center text-accent hover:bg-accent/10 ${FOCUS_RING}`}
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-12 items-center justify-center rounded-2xl bg-accent/10"
-              >
-                <PlusIcon />
-              </span>
-              <span className="text-lg font-bold">Ouvrir un bureau</span>
-              <span className="text-sm text-muted">Construire une nouvelle pièce</span>
-            </button>
-          </li>
         </ul>
       )}
+
+      {/* « Ouvrir un bureau » (maquette) : en bas à droite, pleine largeur sur mobile. */}
+      <div className="flex justify-end">
+        <button
+          ref={newButton}
+          type="button"
+          disabled={status !== "ready"}
+          onClick={onBuild}
+          className={`${BUTTON.primary} max-sm:w-full`}
+        >
+          Ouvrir un bureau
+        </button>
+      </div>
     </section>
   );
 }

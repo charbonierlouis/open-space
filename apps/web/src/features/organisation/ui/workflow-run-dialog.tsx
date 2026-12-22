@@ -1,5 +1,6 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useId, useRef } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
@@ -114,7 +115,7 @@ export function WorkflowRunDialog({
                 type="button"
                 disabled={pending}
                 onClick={() => void retry()}
-                className={`min-h-11 rounded-xl bg-accent px-5 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+                className={BUTTON.primary}
               >
                 Relancer l&apos;étape
               </button>
@@ -125,7 +126,7 @@ export function WorkflowRunDialog({
                 disabled={pending || actions.stop === "disabled"}
                 aria-describedby={actions.stopHint ? `${uid}-stop-hint` : undefined}
                 onClick={onStop}
-                className={`min-h-11 rounded-xl border border-danger/10 bg-surface px-5 text-sm font-extrabold text-danger enabled:hover:bg-danger/10 disabled:opacity-50 ${FOCUS_RING}`}
+                className={BUTTON.danger}
               >
                 Arrêter le workflow
               </button>

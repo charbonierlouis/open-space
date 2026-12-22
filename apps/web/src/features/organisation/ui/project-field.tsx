@@ -1,7 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import {
   PROJECT_TEXT,
@@ -11,9 +12,7 @@ import {
 } from "./project-choice-view";
 import { useProjectList } from "./use-project-list";
 
-const control =
-  "min-h-11 w-full rounded-xl border border-line-strong bg-night px-3 py-2 text-sm text-ink aria-[invalid=true]:border-danger " +
-  FOCUS_RING;
+const control = FIELD;
 
 /** Identifiants des deux contrôles : le champ de saisie garde celui que le formulaire met au point. */
 export const projectFieldIds = (uid: string) => ({
@@ -78,7 +77,7 @@ export function ProjectField({
             onClick={refresh}
             disabled={!view.canRefresh}
             aria-label="Actualiser la liste des projets"
-            className={`min-h-11 rounded-xl px-3 text-sm font-bold text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+            className={BUTTON.discrete}
           >
             {PROJECT_TEXT.refresh}
           </button>

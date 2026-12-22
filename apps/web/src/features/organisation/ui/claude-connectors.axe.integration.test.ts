@@ -87,6 +87,7 @@ async function stylesheet(): Promise<string> {
       path.join(SRC, "shared/ui/focus-ring.ts"),
 
       path.join(SRC, "shared/ui/button.ts"),
+      path.join(SRC, "shared/ui/surface.ts"),
     ].map((file) => readFile(file, "utf8")),
   );
   const words = new Set((sources.join("\n") + HARNESS).split(/[\s"'`]+/).filter(Boolean));

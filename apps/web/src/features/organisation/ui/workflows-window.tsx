@@ -1,8 +1,8 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
+import { BUTTON } from "@/shared/ui/button";
 import { useId, useMemo, useRef, useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { PlusIcon } from "@/shared/ui/icons";
 import type { Workflow } from "../domain/workflow";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { useOrganisation } from "./organisation-provider";
@@ -24,7 +24,7 @@ import {
 
 const EMPTY_SCHEMA = { name: "", steps: [], startStepId: "" } as const;
 
-const outlined = `min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-sm font-bold text-ink enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
+const outlined = BUTTON.secondary;
 
 type Dialog =
   | { kind: "editor"; editing: Workflow | null; initial: EditorForm | null }
@@ -113,10 +113,10 @@ export function WorkflowsWindow() {
   const renderCard = (card: WorkflowCard) => (
     <li
       key={card.id}
-      className="flex flex-col gap-3 rounded-2xl border border-line-strong bg-surface p-4 max-sm:p-3"
+      className={`${CARD} flex flex-col gap-3 ${card.needsRepair ? "border-warning" : ""}`}
     >
       <div className="flex min-w-0 flex-col gap-2">
-        <h4 className="text-base font-extrabold break-words">
+        <h4 className="text-sm font-bold break-words">
           {card.name}
           {card.needsRepair && (
             <span className="ml-2 rounded-full bg-warning/10 px-2 py-0.5 align-middle text-xs font-bold text-warning">
@@ -142,14 +142,14 @@ export function WorkflowsWindow() {
           {card.use.hint}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="mt-auto flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={busy || !agentsReady || card.use.disabled}
           aria-label={`Utiliser « ${card.name} »`}
           aria-describedby={card.use.hint ? `${uid}-use-hint-${card.id}` : undefined}
           onClick={(event) => chooseWorkflow(card, event.currentTarget)}
-          className={`min-h-11 rounded-xl bg-accent px-3 text-sm font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+          className={BUTTON.primary}
         >
           Utiliser
         </button>
@@ -171,7 +171,7 @@ export function WorkflowsWindow() {
           disabled={busy || !agentsReady}
           aria-label={`Dupliquer « ${card.name} »`}
           onClick={(event) => duplicateAndEdit(card, event.currentTarget)}
-          className={outlined}
+          className={BUTTON.discrete}
         >
           Dupliquer
         </button>
@@ -181,7 +181,7 @@ export function WorkflowsWindow() {
             disabled={busy}
             aria-label={`Supprimer « ${card.name} »`}
             onClick={(event) => open({ kind: "delete", card }, event.currentTarget)}
-            className={`${outlined} text-danger`}
+            className={`${BUTTON.discrete} text-danger`}
           >
             Supprimer
           </button>
@@ -192,21 +192,6 @@ export function WorkflowsWindow() {
 
   return (
     <section aria-label="Workflows" className="flex flex-col gap-5 text-left">
-      <div className="flex justify-end">
-        <button
-          ref={createButton}
-          type="button"
-          disabled={state.status !== "ready" || !agentsReady}
-          onClick={(event) =>
-            open({ kind: "editor", editing: null, initial: null }, event.currentTarget)
-          }
-          className={`flex min-h-11 items-center gap-2 rounded-2xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          <PlusIcon className="size-4" />
-          Créer un workflow
-        </button>
-      </div>
-
       <p role="status" className={info ? "text-sm font-medium text-success" : "sr-only"}>
         {info}
       </p>
@@ -258,6 +243,20 @@ export function WorkflowsWindow() {
           </section>
         </>
       )}
+
+      <div className="flex justify-end">
+        <button
+          ref={createButton}
+          type="button"
+          disabled={state.status !== "ready" || !agentsReady}
+          onClick={(event) =>
+            open({ kind: "editor", editing: null, initial: null }, event.currentTarget)
+          }
+          className={`${BUTTON.primary} max-sm:w-full`}
+        >
+          Créer un workflow
+        </button>
+      </div>
 
       {dialog?.kind === "editor" && (
         <WorkflowEditorDialog

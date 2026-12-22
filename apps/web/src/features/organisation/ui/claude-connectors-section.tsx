@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useId, useRef, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
@@ -63,10 +64,7 @@ function Row({
 }) {
   const uid = useId();
   return (
-    <li
-      aria-busy={working || undefined}
-      className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-surface p-2"
-    >
+    <li aria-busy={working || undefined} className={`${CARD} flex flex-col gap-2`}>
       <div className="flex flex-wrap items-center gap-3">
         <ToolBadge initial={row.initial} />
         <div className="min-w-40 flex-1">

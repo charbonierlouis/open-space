@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useEffect, useId, useReducer, useState } from "react";
 import type { ConnectorSearchApi } from "../application/connector-search-api";
 import type { ConnectorSuggestion } from "../domain/connector-registry";
@@ -69,10 +70,7 @@ export function ConnectorSearchPanel({
       {view.items.length > 0 && (
         <ul aria-label="Connecteurs trouvés" className="flex flex-col gap-2">
           {view.items.map((item) => (
-            <li
-              key={item.key}
-              className="flex flex-col gap-1 rounded-xl border border-line-strong bg-surface p-3"
-            >
+            <li key={item.key} className={`${CARD} flex flex-col gap-1`}>
               <h5 className="text-sm font-bold break-words">{item.name}</h5>
               <p className="text-sm break-words text-ink">{item.description}</p>
               <p className="text-sm text-muted">

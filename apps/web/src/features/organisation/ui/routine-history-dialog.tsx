@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useEffect, useState } from "react";
 import type { Id } from "@open-space/shared/domain";
 import { SubDialog } from "@/shared/ui/sub-dialog";
@@ -10,11 +11,12 @@ import { HISTORY_EMPTY, HISTORY_LIMIT, historyRows, type HistoryRow } from "./ro
 import type { ResultTone } from "./routine-list-view";
 import { routineFailureMessage } from "./routine-save";
 
-const TONES: Record<ResultTone, string> = {
-  good: "bg-success/10 text-success",
-  waiting: "bg-warning/10 text-warning",
-  warning: "bg-warning/10 text-warning",
-  bad: "bg-danger/10 text-danger",
+/** Le résultat se lit par son icône et son texte, pas par la seule couleur. */
+const TONES: Record<ResultTone, { icon: string; color: string }> = {
+  good: { icon: "✓", color: "text-success" },
+  waiting: { icon: "…", color: "text-warning" },
+  warning: { icon: "!", color: "text-warning" },
+  bad: { icon: "✕", color: "text-danger" },
 };
 
 /** Historique d'une routine : chaque exécution est une tâche liée, chaque échéance ignorée est tracée. */
@@ -69,15 +71,11 @@ export function RoutineHistoryDialog({
             aria-label="Exécutions, de la plus récente à la plus ancienne"
           >
             {state.rows.map((row) => (
-              <li
-                key={row.key}
-                className="flex flex-col gap-1 rounded-xl border border-line bg-surface px-3 py-2 text-sm"
-              >
+              <li key={row.key} className={`${CARD} flex flex-col gap-1 text-sm`}>
                 <span className="font-semibold">{row.when}</span>
                 {row.title && <span className="break-words text-muted">{row.title}</span>}
-                <span
-                  className={`self-start rounded-lg px-2 py-0.5 text-xs font-bold ${TONES[row.tone]}`}
-                >
+                <span className={`text-xs font-bold ${TONES[row.tone].color}`}>
+                  <span aria-hidden="true">{TONES[row.tone].icon} </span>
                   {row.outcome}
                 </span>
               </li>

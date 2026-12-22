@@ -300,7 +300,7 @@ export function AppShell() {
     setCreateAt(slot);
   };
 
-  // « Nouveau bureau » (fenêtre Mes bureaux) : même fenêtre, sans emplacement imposé.
+  // « Ouvrir un bureau » (fenêtre Mes bureaux) : même fenêtre, sans emplacement imposé.
   const buildRoom = () => {
     setCreateAt(null);
     dispatch({ type: "open", panel: "build" });

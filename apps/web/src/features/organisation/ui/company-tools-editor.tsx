@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BROWSER_TOOL_ID, type ToolRef } from "../domain/tool";
 import {
@@ -74,7 +75,7 @@ function PluginFormPanel({
       onSubmit={(event) => void submit(event)}
       noValidate
       aria-label="Ajouter un plugin"
-      className="flex flex-col gap-4 rounded-2xl bg-surface2 p-4"
+      className={`${CARD} flex flex-col gap-4`}
     >
       <h4 className="text-base font-bold">Ajouter un plugin local</h4>
       <p
@@ -161,7 +162,7 @@ function Row({
     typeof status === "object" && status !== null ? STATUS_TONES[status.tone] : "text-warning";
   const action = typeof status === "object" && status !== null ? status.action : null;
   return (
-    <li className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-surface p-2">
+    <li className={`${CARD} flex flex-col gap-2`}>
       <div className="flex items-center gap-3">
         <ToolBadge initial={initial} />
         <div className="min-w-0 flex-1">

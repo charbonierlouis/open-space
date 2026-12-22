@@ -1,7 +1,8 @@
 "use client";
 
+import { CARD } from "@/shared/ui/surface";
+import { BUTTON } from "@/shared/ui/button";
 import { useRef, useState } from "react";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { PlusIcon } from "@/shared/ui/icons";
 import type { RoutineListing } from "../application/routine-api";
 import { useOrganisation } from "./organisation-provider";
@@ -32,7 +33,7 @@ import { TaskConfirmDialog } from "./task-confirm-dialog";
 import { ToolSwitch } from "./tool-switch";
 import { useRoutines } from "./use-routines";
 
-const outlined = `min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-sm font-bold text-ink enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
+const outlined = BUTTON.secondary;
 
 const TONES: Record<ResultTone, string> = {
   good: "bg-success/10 text-success",
@@ -179,18 +180,6 @@ export function RoutinesWindow({
       </span>
     );
 
-  const avatar = (card: RoutineCardView) => (
-    <span className="flex items-center gap-2">
-      <span
-        aria-hidden="true"
-        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xs font-bold text-accent"
-      >
-        {card.assigneeChip.initial}
-      </span>
-      <span className="min-w-0 break-words">{card.assigneeChip.name}</span>
-    </span>
-  );
-
   /** Le bandeau « Bloquée » : étape en échec, motif, conséquence, et les deux actions (Relancer d'abord). */
   const blockedPanel = (card: RoutineCardView) => {
     const { blocked } = card;
@@ -208,9 +197,7 @@ export function RoutinesWindow({
         {blocked.reasonLine && <p className="break-words">{blocked.reasonLine}</p>}
         {blocked.fullReason && (
           <details>
-            <summary className={`min-h-11 cursor-pointer py-2 font-bold underline ${FOCUS_RING}`}>
-              Voir tout
-            </summary>
+            <summary className={BUTTON.secondary}>Voir tout</summary>
             <p className="break-words whitespace-pre-wrap">{blocked.fullReason}</p>
           </details>
         )}
@@ -232,7 +219,7 @@ export function RoutinesWindow({
             disabled={busy || isRetrying}
             aria-label={blocked.labels.retry}
             onClick={() => void retryBlocked(card)}
-            className={`min-h-11 rounded-xl bg-accent px-3 text-sm font-bold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
+            className={BUTTON.primary}
           >
             {isRetrying ? RETRYING_LABEL : error ? "Réessayer" : RETRY_LABEL}
           </button>
@@ -244,7 +231,7 @@ export function RoutinesWindow({
               const routine = find(card.id);
               if (routine) open({ kind: "stop", routine, card }, event.currentTarget);
             }}
-            className={`${outlined} border-danger text-danger`}
+            className={BUTTON.danger}
           >
             {STOP_LABEL}
           </button>
@@ -254,7 +241,7 @@ export function RoutinesWindow({
   };
 
   const rowActions = (card: RoutineCardView) => (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap justify-end gap-2">
       <button
         type="button"
         disabled={busy}
@@ -272,7 +259,7 @@ export function RoutinesWindow({
           const routine = find(card.id);
           if (routine) open({ kind: "history", routine }, event.currentTarget);
         }}
-        className={outlined}
+        className={BUTTON.discrete}
       >
         Historique
       </button>
@@ -288,15 +275,15 @@ export function RoutinesWindow({
     />
   );
 
-  /** Petit écran : une carte par routine. */
+  /** Une carte par routine (maquette). */
   const renderCard = (card: RoutineCardView) => (
     <li
       key={card.id}
-      className="flex flex-col gap-3 rounded-2xl border border-line-strong bg-surface p-3"
+      className={`${CARD} flex flex-col gap-2 ${card.blocked ? "border-danger" : ""}`}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="text-base font-extrabold break-words">
+          <h3 className="text-sm font-bold break-words">
             <span aria-hidden="true">↻ </span>
             {card.title}
           </h3>
@@ -332,37 +319,6 @@ export function RoutinesWindow({
     </li>
   );
 
-  /** Grand écran : le tableau de la maquette. */
-  const renderRow = (card: RoutineCardView) => (
-    <tr key={card.id} className="border-t border-line align-top">
-      <td className="px-3 py-3">{activeSwitch(card)}</td>
-      <th scope="row" className="px-3 py-3 text-left font-normal">
-        <span className="block font-extrabold break-words">
-          <span aria-hidden="true">↻ </span>
-          {card.title}
-          {!card.active && <span className="sr-only"> (en pause)</span>}
-        </span>
-        <span className="block text-xs text-muted">{card.officeLine}</span>
-        {card.blocked && <div className="mt-2 font-normal">{blockedPanel(card)}</div>}
-        {card.cost.alert && (
-          <span className="mt-1 block rounded-lg bg-warning/10 px-2 py-1 text-xs font-medium text-warning">
-            {card.cost.alert}
-          </span>
-        )}
-      </th>
-      <td className="px-3 py-3 text-sm">
-        <span className="block font-semibold">{card.summary}</span>
-        {card.approximateTime && (
-          <span className="block text-xs text-muted">{card.approximateTime}</span>
-        )}
-      </td>
-      <td className="px-3 py-3 text-sm">{avatar(card)}</td>
-      <td className="px-3 py-3 text-sm whitespace-nowrap">{card.nextShort}</td>
-      <td className="px-3 py-3 text-sm">{lastChip(card)}</td>
-      <td className="px-3 py-3">{rowActions(card)}</td>
-    </tr>
-  );
-
   return (
     <section aria-label="Routines" className="flex flex-col gap-4 text-left">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -378,7 +334,7 @@ export function RoutinesWindow({
           type="button"
           disabled={state.status !== "ready" || defaultOfficeId === ""}
           onClick={(event) => open({ kind: "editor", editing: null }, event.currentTarget)}
-          className={`flex min-h-11 items-center gap-2 rounded-2xl bg-accent px-4 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full max-sm:justify-center ${FOCUS_RING}`}
+          className={`${BUTTON.primary} max-sm:w-full max-sm:justify-center`}
         >
           <PlusIcon className="size-4" />
           Nouvelle routine
@@ -416,42 +372,9 @@ export function RoutinesWindow({
         (cards.length === 0 ? (
           <p className="text-sm text-muted">{EMPTY_ROUTINES}</p>
         ) : (
-          <>
-            <ul aria-label="Mes routines" className="flex flex-col gap-3 md:hidden">
-              {cards.map(renderCard)}
-            </ul>
-            <div className="hidden overflow-x-auto rounded-2xl border border-line-strong bg-surface md:block">
-              <table className="w-full border-collapse text-left">
-                <caption className="sr-only">Mes routines</caption>
-                <thead>
-                  <tr className="text-xs text-muted">
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Active
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Routine
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Quand
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Confiée à
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Prochaine
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      Dernier résultat
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-bold">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>{cards.map(renderRow)}</tbody>
-              </table>
-            </div>
-          </>
+          <ul aria-label="Mes routines" className="flex flex-col gap-3">
+            {cards.map(renderCard)}
+          </ul>
         ))}
 
       <p role="note" className="rounded-xl bg-accent/10 px-3 py-2 text-sm text-accent">

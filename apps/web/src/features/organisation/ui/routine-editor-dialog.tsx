@@ -1,8 +1,8 @@
 "use client";
 
+import { BUTTON } from "@/shared/ui/button";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Id } from "@open-space/shared/domain";
-import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { RoutineListing } from "../application/routine-api";
 import type { Result } from "../domain/result";
@@ -29,7 +29,7 @@ import { RoutineScheduleFields } from "./routine-schedule-fields";
 import type { RoutineSaveError } from "./routine-save";
 import { useRoutinePreview } from "./use-routine-preview";
 
-const outlined = `min-h-11 rounded-xl border border-line-strong bg-surface px-4 text-sm font-bold text-ink enabled:hover:bg-surface2 disabled:opacity-50 ${FOCUS_RING}`;
+const outlined = BUTTON.secondary;
 
 /**
  * Fenêtre « Nouvelle routine » (aussi « Modifier ») : titre et consigne, destinataire (un agent, le CEO
@@ -347,11 +347,7 @@ export function RoutineEditorDialog({
               Créer et lancer une fois
             </button>
           )}
-          <button
-            type="submit"
-            disabled={pending}
-            className={`min-h-11 rounded-xl bg-accent px-4 text-sm font-extrabold text-on-accent enabled:hover:bg-accent-hover disabled:opacity-50 ${FOCUS_RING}`}
-          >
+          <button type="submit" disabled={pending} className={BUTTON.primary}>
             {editing ? "Enregistrer" : "Créer la routine"}
           </button>
         </div>
