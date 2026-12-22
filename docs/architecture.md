@@ -4642,6 +4642,14 @@ bridge**.
   la scène n'adopte une nouvelle lumière que si `isNoticeableChange` (au plus quelques rendus par
   heure, au repos sinon) ; pas de fondu, donc rien à adapter pour `prefers-reduced-motion`. Les lampes
   du décor n'émettent pas de lumière (pas de lampes d'appoint).
+- **Animations d'ambiance** (#244, purement visuel, rien n'est enregistré ni envoyé) :
+  `office-scene/domain/ambiance-schedule.ts` décide tout (éligibilité, fréquence, plafonds, places
+  réservées, retours immédiats, croisements), avec horloge et aléa injectés ; `coffee-corner.ts` place
+  le coin café, `ambiance-world.ts` et `walk-route.ts` calculent les trajets, une fois par poste.
+  `ui/ambiance-life.ts` n'a qu'un minuteur, réveillé au prochain événement : des images ne sont
+  demandées que pendant une marche ou un étirement. Un agent qui marche ne projette pas d'ombre.
+  Réglage dans `features/settings` (navigateur), la préférence système « moins de mouvement » prime.
+  La scène sait afficher la salle de pause (`breakRoomSlot`), que rien ne renseigne encore (#250).
 - **Horloge** : `useDayClock(pas)` (`useSyncExternalStore`) ne re-rend ses consommateurs que lorsque la
   valeur arrondie change ; le plancher ne se re-rend donc plus toutes les 30 s. `MyDayProvider` est
   clé par entreprise. L'annonce « +1 » (`role="status"`) vit hors du conteneur masqué sur mobile.

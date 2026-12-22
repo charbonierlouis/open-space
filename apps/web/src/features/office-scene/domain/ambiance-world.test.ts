@@ -283,7 +283,8 @@ describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
     return { min, breaks };
   }
 
-  it("sans interruption : toujours l'écart d'un corps", () => {
+  // Des heures simulées : sous couverture et machine chargée, plus que les 5 s par défaut.
+  it("sans interruption : toujours l'écart d'un corps", { timeout: 30_000 }, () => {
     for (const seed of [1, 2, 3]) {
       const { min, breaks } = closest(seed, 0);
       expect(breaks).toBeGreaterThan(20);
@@ -291,7 +292,7 @@ describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
     }
   });
 
-  it("avec des tâches qui arrivent n'importe quand : personne ne se traverse", () => {
+  it("avec des tâches n'importe quand : personne ne se traverse", { timeout: 30_000 }, () => {
     for (const seed of [4, 5, 6, 7]) {
       const { min, breaks } = closest(seed, 0.002);
       expect(breaks).toBeGreaterThan(10);
