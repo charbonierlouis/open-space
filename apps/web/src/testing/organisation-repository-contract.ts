@@ -915,6 +915,31 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         );
       });
 
+      it("lit la dernière exécution de plusieurs tâches d'un coup, une par tâche (#312)", async () => {
+        const uow = await create();
+        await seed(uow);
+        await uow.run(async (tx) => {
+          await tx.tasks.save(taskFixture({ id: uid("task-2") }));
+          await tx.tasks.save(taskFixture({ id: uid("task-3") }));
+          const save = (
+            id: string,
+            task: string,
+            status: "stopped" | "paused",
+            createdAt: number,
+          ) =>
+            tx.workflowRuns.save(runFixture({ id: uid(id), taskId: uid(task), status, createdAt }));
+          await save("run-a", "task-1", "stopped", 1);
+          await save("run-b", "task-1", "paused", 2);
+          await save("run-c", "task-2", "stopped", 3);
+        });
+        const read = (ids: string[]) =>
+          uow.run((tx) => tx.workflowRuns.listLatestByTasks(ids.map((id) => uid(id))));
+        const latest = await read(["task-1", "task-2", "task-3"]);
+        expect(latest.map((run) => run.id).sort()).toEqual([uid("run-b"), uid("run-c")].sort());
+        expect((await read(["task-2"])).map((run) => run.id)).toEqual([uid("run-c")]);
+        expect(await read([])).toEqual([]);
+      });
+
       it("liste les exécutions actives de l'entreprise", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {
@@ -1497,6 +1522,7 @@ export function describeCompanyIsolationContract(
         expect(await workflowRuns.get(uid("run-1"))).toBeNull();
         expect(await workflowRuns.getActiveByTask(uid("task-1"))).toBeNull();
         expect(await workflowRuns.latestByTask(uid("task-1"))).toBeNull();
+        expect(await workflowRuns.listLatestByTasks([uid("task-1")])).toEqual([]);
         expect(await workflowRuns.listActive()).toEqual([]);
       });
     });

@@ -103,6 +103,19 @@ describe("HttpRoutineApi.list : GET /api/routines", () => {
     expect(await new HttpRoutineApi(fetchFn).list()).toEqual({ ok: true, value: [paused] });
   });
 
+  it("lit l'avancement du workflow dans le dernier résultat", async () => {
+    const running = {
+      ...listing,
+      lastResult: {
+        kind: "running",
+        dueAt: 7,
+        workflowProgress: { stepIndex: 2, stepCount: 4, stepTitle: "Dév", status: "running" },
+      },
+    };
+    const { fetchFn } = fakeFetch(() => json(200, { routines: [running] }));
+    expect(await new HttpRoutineApi(fetchFn).list()).toEqual({ ok: true, value: [running] });
+  });
+
   it("un 401 devient « non connecté »", async () => {
     const { fetchFn } = fakeFetch(() =>
       json(401, { error: { code: "unauthenticated", message: "x" } }),
@@ -188,6 +201,27 @@ describe("HttpRoutineApi.history : GET /api/routines/:id/history", () => {
     const result = await new HttpRoutineApi(fetchFn).history("routine-1", 10);
     expect(calls[0]?.url).toBe("/api/routines/routine-1/history?limit=10");
     expect(result).toEqual({ ok: true, value: entries });
+  });
+
+  it("lit l'avancement du workflow ; une forme inconnue est ignorée sans casser l'historique", async () => {
+    const task = toTaskView(
+      taskFixture({ routine: { routineId: "routine-1", dueAt: 7, manual: false } }),
+    );
+    const workflowProgress = { stepIndex: 2, stepCount: 4, stepTitle: "Dév", status: "running" };
+    const entry = { kind: "task", dueAt: 7, task };
+    const { fetchFn } = fakeFetch(() =>
+      json(200, {
+        entries: [
+          { ...entry, workflowProgress },
+          { ...entry, workflowProgress: { ...workflowProgress, status: "mystère" } },
+          { ...entry, workflowProgress: { ...workflowProgress, stepIndex: "deux" } },
+        ],
+      }),
+    );
+    expect(await new HttpRoutineApi(fetchFn).history("routine-1", 10)).toEqual({
+      ok: true,
+      value: [{ ...entry, workflowProgress }, entry, entry],
+    });
   });
 
   it("une entrée illisible rend l'historique indisponible", async () => {

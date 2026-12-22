@@ -22,6 +22,7 @@ import {
   stepStarted,
   stepUnavailable,
   stopRun,
+  workflowProgress,
   type WorkflowRun,
 } from "./workflow-run";
 import type { Workflow } from "./workflow";
@@ -604,5 +605,22 @@ describe("exécution lancée par un agent (#213)", () => {
       { taskId: "task-1", workflow: assigned(example), agents: AGENTS, startedByAgent },
     );
     expect(started).toMatchObject({ ok: true, value: { startedByAgent } });
+  });
+});
+
+describe("workflowProgress : où en est une exécution (#312)", () => {
+  const progress = (override: Partial<WorkflowRun>) =>
+    workflowProgress(workflowRunFixture({ currentStepId: "review", ...override }));
+
+  it("donne la place de l'étape courante, le total, son titre et l'état", () => {
+    expect(progress({})).toEqual({
+      stepIndex: 2,
+      stepCount: 3,
+      stepTitle: "Relire",
+      status: "running",
+    });
+    expect(progress({ status: "paused" }).status).toBe("paused");
+    expect(progress({ status: "completed" }).status).toBe("done");
+    expect(progress({ status: "stopped" }).status).toBe("stopped");
   });
 });
