@@ -7,13 +7,7 @@ import {
   workstationFootprint,
   type FurnitureItem,
 } from "./ambiance-furniture";
-import {
-  CELL_DEPTH,
-  CELL_WIDTH,
-  CEO_ROOM_SCALE,
-  doorZones,
-  type Footprint,
-} from "./building-grid";
+import { CELL_DEPTH, CELL_WIDTH, CEO_ROOM_SCALE, doorZones, type Footprint } from "./building-grid";
 import { BREAK_ROOM_FURNITURE } from "./break-room";
 import { findCoffeeCorner, type CoffeeCorner } from "./coffee-corner";
 import { computeFloorPlan } from "./floor-plan";
@@ -98,9 +92,7 @@ describe("coin café : aucun chevauchement, pour tout effectif et toute ambiance
       depth: CELL_DEPTH,
       rotationY: 0,
     };
-    expect(
-      findCoffeeCorner({ dimensions: SIZES[0]!, furniture: [wall], stations: [] }),
-    ).toBeNull();
+    expect(findCoffeeCorner({ dimensions: SIZES[0]!, furniture: [wall], stations: [] })).toBeNull();
   });
 });
 

@@ -38,9 +38,7 @@ describe("findRoute : trajet le plus court par des couloirs droits, sans travers
   });
 
   it("aucun passage : null", () => {
-    expect(
-      findRoute({ x: -3, z: 0 }, { x: 3, z: 0 }, [box(-0.5, 0.5, -5, 5)], BOUNDS),
-    ).toBeNull();
+    expect(findRoute({ x: -3, z: 0 }, { x: 3, z: 0 }, [box(-0.5, 0.5, -5, 5)], BOUNDS)).toBeNull();
   });
 
   it("départ ou arrivée dans un obstacle : null", () => {
