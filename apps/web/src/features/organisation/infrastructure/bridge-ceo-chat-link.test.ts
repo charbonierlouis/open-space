@@ -209,6 +209,90 @@ describe("toChatNotice (couche anti-corruption des événements de la discussion
   });
 });
 
+const ROUTINE = {
+  kind: "routine",
+  title: "Rapport hebdomadaire",
+  description: "Résumer les ventes.",
+  officeId: "studio",
+  agentId: "camille",
+  schedule: { kind: "weekly", days: [1, 3], time: { hour: 9, minute: 0 } },
+  timeZone: "Europe/Paris",
+  reason: "Camille suit les ventes.",
+};
+
+describe("toChatNotice : proposition de routine (#223)", () => {
+  const wrap = (proposal: unknown) =>
+    toChatNotice({ type: "ceo.proposal", requestId: "r", proposal });
+
+  it("lit une routine : textes rognés, description vide retirée, planning conservé", () => {
+    expect(wrap({ ...ROUTINE, title: "  Rapport ", description: "  " })).toEqual({
+      type: "proposal",
+      requestId: "r",
+      proposal: {
+        kind: "routine",
+        title: "Rapport",
+        officeId: "studio",
+        agentId: "camille",
+        schedule: ROUTINE.schedule,
+        timeZone: "Europe/Paris",
+        reason: ROUTINE.reason,
+      },
+    });
+  });
+
+  it("lit une routine portée par ceo.done, texte vide compris (la carte seule)", () => {
+    expect(
+      toChatNotice({
+        type: "ceo.done",
+        requestId: "r",
+        text: "",
+        truncated: false,
+        proposal: ROUTINE,
+      }),
+    ).toMatchObject({
+      type: "done",
+      text: "",
+      proposal: { kind: "routine", title: ROUTINE.title },
+    });
+  });
+
+  it("refuse un planning hors forme ou hors bornes, un fuseau illisible ou une sorte inconnue", () => {
+    const time = { hour: 9, minute: 0 };
+    const bad: unknown[] = [
+      { ...ROUTINE, schedule: undefined },
+      { ...ROUTINE, schedule: { kind: "cron", expression: "0 9 * * 1" } },
+      { ...ROUTINE, schedule: { kind: "once", at: 1 } },
+      { ...ROUTINE, schedule: { kind: "daily", time: { hour: 24, minute: 0 } } },
+      { ...ROUTINE, schedule: { kind: "daily", time: { hour: 9, minute: 60 } } },
+      { ...ROUTINE, schedule: { kind: "daily", time: { hour: 9.5, minute: 0 } } },
+      { ...ROUTINE, schedule: { kind: "daily" } },
+      { ...ROUTINE, schedule: { kind: "weekly", days: [], time } },
+      { ...ROUTINE, schedule: { kind: "weekly", days: [7], time } },
+      { ...ROUTINE, schedule: { kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6, 0], time } },
+      { ...ROUTINE, schedule: { kind: "monthly", dayOfMonth: 0, time } },
+      { ...ROUTINE, schedule: { kind: "monthly", dayOfMonth: 32, time } },
+      { ...ROUTINE, timeZone: "" },
+      { ...ROUTINE, timeZone: undefined },
+      { ...ROUTINE, agentId: "" },
+      { ...ROUTINE, reason: "   " },
+      { ...ROUTINE, kind: "workflow" },
+    ];
+    for (const proposal of bad) expect(wrap(proposal)).toBeNull();
+  });
+
+  it("une routine invalide portée par ceo.done devient un échec lisible", () => {
+    expect(
+      toChatNotice({
+        type: "ceo.done",
+        requestId: "r",
+        text: "Voilà",
+        truncated: false,
+        proposal: { ...ROUTINE, schedule: { kind: "daily" } },
+      }),
+    ).toMatchObject({ type: "failed", reason: "execution_error" });
+  });
+});
+
 describe("BridgeCeoChatLink", () => {
   const request: ChatRequest = {
     requestId: "r1",
@@ -240,6 +324,51 @@ describe("BridgeCeoChatLink", () => {
     requestId,
     seq,
     text,
+  });
+
+  describe("trace d'une routine dans l'historique (kind), selon la version négociée", () => {
+    const withRoutineTrace: ChatRequest = {
+      ...request,
+      history: [
+        {
+          author: "ceo",
+          text: "",
+          proposal: { title: "Rapport", agentId: "camille", outcome: "pending", kind: "routine" },
+        },
+        {
+          author: "ceo",
+          text: "",
+          proposal: { title: "FAQ", agentId: "camille", outcome: "declined" },
+        },
+      ],
+    };
+    const sentHistory = (version: number | null) => {
+      const channel = new FakeChannel();
+      const link = new BridgeCeoChatLink(channel, () => version);
+      link.send(withRoutineTrace);
+      return (channel.posted[0] as unknown as ChatRequest).history;
+    };
+
+    it("v26 : kind est transmis", () => {
+      expect(sentHistory(30)[0]?.proposal).toEqual({
+        title: "Rapport",
+        agentId: "camille",
+        outcome: "pending",
+        kind: "routine",
+      });
+    });
+
+    it("bridge v25 ou version inconnue : kind est retiré (un bridge v25 refuserait la clé), le reste est intact", () => {
+      for (const version of [29, 17, null]) {
+        const history = sentHistory(version);
+        expect(history[0]).toEqual({
+          author: "ceo",
+          text: "",
+          proposal: { title: "Rapport", agentId: "camille", outcome: "pending" },
+        });
+        expect(history[1]).toEqual(withRoutineTrace.history[1]);
+      }
+    });
   });
 
   it("envoie ceo.message tel quel, et ceo.chat_cancel avec le requestId", () => {

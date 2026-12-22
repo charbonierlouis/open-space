@@ -8,7 +8,7 @@ import { composeCeoChat } from "@/features/organisation/ui/compose-ceo-chat";
 import type { CeoChatActions } from "@/features/organisation/ui/ceo-chat-window";
 import { useOrganisationSession } from "@/features/organisation/ui/organisation-provider";
 import { useCeoChatState } from "@/features/organisation/ui/use-ceo-chat";
-import { useLiveWork } from "./live-work-provider";
+import { useLatest, useLiveWork } from "./live-work-provider";
 
 /** Le badge de non-lus est relu à cette cadence tant que la fenêtre est fermée. */
 const UNREAD_REFRESH_MS = 60_000;
@@ -62,9 +62,13 @@ export function CeoChatProvider({ children }: { children: ReactNode }) {
     [created, session, requestDispatch],
   );
 
+  // Lue à chaque envoi : la trace d'une routine dans l'historique ne part qu'à un bridge v30 ou plus.
+  const negotiatedVersion = useLatest(
+    bridge.status === "connected" ? bridge.negotiatedProtocolVersion : null,
+  );
   const chat = useMemo<CeoChat>(
-    () => composeCeoChat(channel, { onTaskCreated: created.run }),
-    [channel, created],
+    () => composeCeoChat(channel, { onTaskCreated: created.run, negotiatedVersion }),
+    [channel, created, negotiatedVersion],
   );
   const state = useCeoChatState(chat);
 

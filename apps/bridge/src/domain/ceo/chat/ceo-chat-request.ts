@@ -65,6 +65,11 @@ export interface CeoChatRequest {
   context: CeoChatContext;
   /** Identifiant de modèle ; vide = modèle par défaut du compte. */
   model: string;
+  /**
+   * Version du protocole négociée avec le site (posée par l'interface, jamais lue du fil) ; absente =
+   * ancienne : `propose_routine` n'est alors pas proposé au modèle.
+   */
+  protocolVersion?: number;
 }
 
 /** Statuts de tâche connus (exhaustif, vérifié à la compilation). */

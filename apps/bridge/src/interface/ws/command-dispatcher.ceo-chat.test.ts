@@ -19,6 +19,7 @@ type Call = [string, ...unknown[]];
 
 function setup(chatEvents: CeoChatEvent[] = []) {
   const calls: Call[] = [];
+  const versions: Array<number | undefined> = [];
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
@@ -38,6 +39,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
     chatWithCeo: {
       execute: (connectionId, request, emit) => {
         calls.push(["execute", connectionId, request.requestId]);
+        versions.push(request.protocolVersion);
         for (const event of chatEvents) emit(event);
         return Promise.resolve();
       },
@@ -58,7 +60,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
       connectionId: "c1",
       ...(protocolVersion === undefined ? {} : { protocolVersion }),
     });
-  return { send, calls, replies };
+  return { send, calls, replies, versions };
 }
 
 const message = { ok: true, command: { kind: "chatWithCeo", request: chatRequest() } } as const;
@@ -97,6 +99,13 @@ describe("CommandDispatcher — discussion avec le CEO (#126)", () => {
     const { send, calls } = setup();
     send(message);
     expect(calls).toHaveLength(1);
+  });
+
+  it("transmet la version négociée au cas d'usage (l'outil de routine en dépend)", () => {
+    const { send, versions } = setup();
+    send(message, 29);
+    send(message, 30);
+    expect(versions).toEqual([29, 30]);
   });
 
   it("ceo.message hors bornes : ceo.chat_failed invalid_request", () => {

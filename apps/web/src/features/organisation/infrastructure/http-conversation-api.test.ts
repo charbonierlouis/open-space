@@ -30,7 +30,7 @@ const ceo = conversationMessageFixture({
 const accepted = {
   ...ceo,
   proposal: {
-    task: ceo.proposal!.task,
+    task: (ceo.proposal as { task: object }).task,
     decision: { status: "accepted", taskId: "t1", at: 9 },
   },
 };
@@ -87,7 +87,12 @@ describe("HttpConversationApi.history : GET /api/conversation", () => {
       },
       {
         conversation: null,
-        messages: [{ ...ceo, proposal: { task: ceo.proposal!.task, decision: { status: "?" } } }],
+        messages: [
+          {
+            ...ceo,
+            proposal: { task: (ceo.proposal as { task: object }).task, decision: { status: "?" } },
+          },
+        ],
         nextBefore: null,
         unreadCount: 0,
       },
@@ -159,6 +164,42 @@ describe("écritures", () => {
     expect(await new HttpConversationApi(fetchFn).send("x")).toEqual({
       ok: false,
       error: { kind: "rejected", code: "invalid", message: "Message trop long.", field: "content" },
+    });
+  });
+
+  it("recordReply : une routine est relayée avec kind, planning et fuseau (description absente : null)", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(201, { conversation: { id: "conv-1" }, message: ceo }),
+    );
+    const api = new HttpConversationApi(fetchFn);
+    await api.recordReply({
+      conversationId: "conv-1",
+      requestId: "req-1",
+      content: "",
+      proposal: {
+        kind: "routine",
+        title: "Rapport",
+        officeId: "o",
+        agentId: "a",
+        schedule: { kind: "monthly", dayOfMonth: 31, time: { hour: 23, minute: 59 } },
+        timeZone: "Europe/Paris",
+        reason: "Parce que.",
+      },
+    });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      conversationId: "conv-1",
+      requestId: "req-1",
+      content: "",
+      proposal: {
+        kind: "routine",
+        title: "Rapport",
+        description: null,
+        officeId: "o",
+        agentId: "a",
+        schedule: { kind: "monthly", dayOfMonth: 31, time: { hour: 23, minute: 59 } },
+        timeZone: "Europe/Paris",
+        reason: "Parce que.",
+      },
     });
   });
 
@@ -282,7 +323,10 @@ describe("écritures", () => {
   it("decline : POST …/decline avec {}, rend le message", async () => {
     const declined = {
       ...ceo,
-      proposal: { task: ceo.proposal!.task, decision: { status: "declined", at: 9 } },
+      proposal: {
+        task: (ceo.proposal as { task: object }).task,
+        decision: { status: "declined", at: 9 },
+      },
     };
     const { fetchFn, calls } = fakeFetch(() => json(200, { message: declined }));
     expect(await new HttpConversationApi(fetchFn).decline("m2")).toEqual({

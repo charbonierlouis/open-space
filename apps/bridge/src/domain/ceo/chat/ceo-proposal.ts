@@ -15,7 +15,7 @@ export type CeoProposalValidation =
 const refuse = (message: string): CeoProposalValidation => ({ ok: false, message });
 
 /** Texte rogné puis neutralisé ; `null` si absent, non textuel ou hors bornes (jamais tronqué). */
-function boundedText(
+export function boundedText(
   value: unknown,
   max: number,
   options: { keepNewlines: boolean; required: boolean },

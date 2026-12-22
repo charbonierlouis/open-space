@@ -56,7 +56,9 @@ const doneFromEvent = (event: DoneEvent): Extract<CeoChatNotice, { type: "done" 
   requestId: event.requestId,
   text: event.text,
   truncated: event.truncated,
-  proposal: event.proposal ?? null,
+  // Proposition de routine (#223) : contrat figé (#224), pas encore prise en charge par le
+  // navigateur, qui n'annonce pas la v26 ; la sous-issue « navigateur » de #223 retire ce filtre.
+  proposal: event.proposal?.kind === "routine" ? null : (event.proposal ?? null),
 });
 const failedFromEvent = (event: FailedEvent): Extract<CeoChatNotice, { type: "failed" }> => ({
   type: "failed",

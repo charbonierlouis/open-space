@@ -129,7 +129,11 @@ const validateAssignee = (
 };
 
 /** Échéances strictement après `from` (au plus `n`), sans tenir compte de l'état actif ou en pause. */
-export function nextOccurrences(routine: Routine, from: number, n: number): number[] {
+export function nextOccurrences(
+  routine: Pick<Routine, "schedule" | "timeZone" | "startsAt" | "endsAt">,
+  from: number,
+  n: number,
+): number[] {
   return scheduleOccurrences(
     routine.schedule,
     routine.timeZone,

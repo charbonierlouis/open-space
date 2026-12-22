@@ -1,9 +1,4 @@
-import type {
-  CeoChatFailureReason,
-  CeoTaskProposal,
-  Id,
-  TaskUsage,
-} from "@open-space/shared/domain";
+import type { CeoChatFailureReason, CeoProposal, Id, TaskUsage } from "@open-space/shared/domain";
 
 // Événements de la discussion avec le CEO (#126). Adressés à l'émetteur seul : ils ne passent
 // jamais par le publisher de diffusion (`DomainEventPublisher`), ni par le pool ou le snapshot.
@@ -20,7 +15,7 @@ export interface CeoChatDelta {
 export interface CeoChatProposed {
   kind: "CeoChatProposed";
   requestId: Id;
-  proposal: CeoTaskProposal;
+  proposal: CeoProposal;
 }
 
 /** Fin de la réponse : le message complet fait foi. */
@@ -29,7 +24,7 @@ export interface CeoChatDone {
   requestId: Id;
   text: string;
   truncated: boolean;
-  proposal?: CeoTaskProposal;
+  proposal?: CeoProposal;
   usage?: TaskUsage;
 }
 

@@ -3,7 +3,7 @@ import { agentFixture, officeFixture } from "../../../testing/organisation-fixtu
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { CONTEXT_WINDOW_MESSAGES } from "../domain/conversation-context";
 import type { TaskProposalDraft } from "../domain/task-proposal";
-import { AcceptTaskProposal } from "./accept-task-proposal";
+import { AcceptMessageProposal } from "./accept-message-proposal";
 import { DeclineTaskProposal } from "./decline-task-proposal";
 import { GetConversationContext } from "./get-conversation-context";
 import { ListConversationMessages, MAX_CONVERSATION_PAGE } from "./list-conversation-messages";
@@ -34,7 +34,7 @@ const setup = async () => {
     execute: (input: Omit<CeoReplyInput, "requestId"> & { requestId?: string }) =>
       recordReply.execute({ requestId: `req-${(requestCounter += 1)}`, ...input }),
   };
-  const accept = new AcceptTaskProposal(...world.deps);
+  const accept = new AcceptMessageProposal(...world.deps);
   const decline = new DeclineTaskProposal(world.uow, world.clock);
   return { world, user, ceo, accept, decline };
 };
@@ -367,7 +367,7 @@ describe("GetConversationContext : ce que reçoit le CEO à chaque message", () 
   });
 });
 
-describe("AcceptTaskProposal : « Créer la tâche »", () => {
+describe("AcceptMessageProposal : « Créer la tâche »", () => {
   it("crée la tâche par le cas d'usage de création et garde son identifiant dans la proposition", async () => {
     const w = await setup();
     const message = await proposeTask(w);
@@ -398,7 +398,13 @@ describe("AcceptTaskProposal : « Créer la tâche »", () => {
     const message = await proposeTask(w);
     const first = await w.accept.execute({ messageId: message.id });
     const second = await w.accept.execute({ messageId: message.id });
-    expect(first.ok && second.ok && first.value.task?.id === second.value.task?.id).toBe(true);
+    expect(
+      first.ok &&
+        second.ok &&
+        "task" in first.value &&
+        "task" in second.value &&
+        first.value.task?.id === second.value.task?.id,
+    ).toBe(true);
     expect(w.world.uow.snapshot().tasks).toHaveLength(1);
   });
 

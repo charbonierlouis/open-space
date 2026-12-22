@@ -465,7 +465,7 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
 - **v26 sautée** : jamais publiée sur `main`. La branche d'épopée non fusionnée
   `issue-223-ceo-propose-routine` parle déjà « v26 » avec un autre sens (proposition de routine) ;
   la sauter évite qu'un build de cette branche négocie v26 avec un pair #290 sur deux contrats
-  différents (il est refusé proprement). L'épopée se renumérote au-dessus de 27 à son rebasage.
+  différents (il est refusé proprement). L'épopée a été renumérotée v30 (#223) à sa mise à jour sur `main`.
 - **Champ qui ne fait que restreindre** (#69) : l'émetteur ne l'envoie qu'à la version négociée qui
   le contient, mais le récepteur l'applique dès qu'il est présent et valide, quelle que soit la
   version négociée (l'ignorer serait le choix le moins sûr). Un bridge dont le cas d'usage n'est pas
@@ -3043,7 +3043,7 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
 - **Modèle et coût** : `model` = modèle choisi pour le CEO (#125), vide = modèle par défaut du
   compte ; `ceo.done.usage` (`TaskUsage`) comme `ceo.decided`. Réponses courtes par consigne.
 - **Sécurité** : session sans aucun outil du SDK (`tools` vide, `settingSources` vide, aucun dossier
-  de projet, tours bornés), seuls les quatre outils internes en processus, tout autre appel refusé
+  de projet, tours bornés), seuls les quatre outils internes en processus (cinq avec `propose_routine` dès la v30), tout autre appel refusé
   (vérifié par un test sur la configuration de session) ; commande validée (forme, bornes, unicité
   des identifiants, `officeId` de chaque membre présent dans `offices`, taille totale) ; message,
   historique, résumé et contexte, y compris les anciennes réponses du CEO, passés au modèle comme
@@ -3056,6 +3056,28 @@ l'entreprise et peut proposer une tâche. Protocole v17, ajout pur négocié.
   n'envoie `ceo.message` / `ceo.chat_cancel` qu'à une version négociée ≥ 17 (en dessous : CEO
   indisponible, « mettez à jour l'assistant ») ; le bridge les refuse (`error`) en dessous. Le
   bridge n'émet ces événements qu'en réponse : rien à adapter pour les connexions plus anciennes.
+- **Proposition de routine (#223, v30)** : `ceo.proposal.proposal` et `ceo.done.proposal` sont une
+  `CeoProposal` = `CeoTaskProposal` (sans `kind`, forme inchangée) | `CeoRoutineProposal`
+  (`kind: "routine"`, titre, consigne facultative, bureau, agent, planning `CeoRoutineSchedule`
+  `daily` | `weekly` | `monthly`, `timeZone` copié de `context.timeZone`, raison) ;
+  `CeoChatProposalTrace.kind?: "routine"`. Au plus une proposition par réponse, toutes sortes
+  confondues. Le bridge ne déclare `propose_routine` qu'à une version négociée ≥
+  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (30) ; le site n'envoie `kind` dans la trace qu'à cette
+  version. Contrat figé par #224 sans changer `PROTOCOL_VERSION` (25) : il passe à 26 avec la
+  sous-issue « navigateur », pour ne pas annoncer une capacité que le site ne sait pas afficher.
+  **Côté bridge (#226)** : `validateCeoRoutineProposal` (domaine, fonction pure,
+  `domain/ceo/chat/ceo-routine-proposal.ts`) vérifie que l'agent fait partie de l'équipe, que le
+  bureau est le sien et existe, et que le planning respecte les bornes de `domain/ceo.ts` (heure
+  0-23, minute 0-59, jours 0-6 dédoublonnés et non vides, jour du mois 1-31, entiers seulement) ;
+  ses messages d'erreur ne recopient jamais la valeur fournie. Le port `CeoChatHooks.proposeRoutine`
+  partage avec `proposeTask` la **même case « une proposition par réponse »** dans `ChatWithCeo`.
+  Le `timeZone` est toujours recopié depuis `context.timeZone` (une valeur du modèle est ignorée,
+  le schéma de l'outil n'en a pas). La version négociée est posée par le dispatcher sur la demande
+  (`CeoChatRequest.protocolVersion`) ; en dessous de 26 l'outil n'est ni déclaré dans le serveur MCP
+  ni cité dans la consigne système : comportement identique à la v25. La liste blanche
+  `CEO_CHAT_TOOL_NAMES` compte cinq outils ; la consigne demande de lire l'heure du planning comme
+  l'« heure locale de l'utilisateur ».
+  Format JSON de l'API web : « Proposition de routine par le CEO (#223) » plus bas.
 
 ### Bureau du CEO dans la scène (#89)
 
@@ -4781,6 +4803,11 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   ou application de bureau en arrière-plan ») ; supprimer un workflow utilisé par une routine n'est
   pas refusé (ses échéances sont tracées `assignee_unavailable`) ; congédier un agent supprime ses
   routines.
+- **Proposition par le CEO (#223, #226)** : le CEO peut proposer une routine (outil interne
+  `propose_routine`, `daily` | `weekly` | `monthly` seulement, heure locale de l'utilisateur dans le
+  fuseau du contexte) ; le bridge la valide, le serveur la revalide (`validateSchedule` reste
+  l'autorité) et rien n'est créé sans clic. Détail : « Discussion avec le CEO (#126) », sous-section
+  « Proposition de routine ».
 
 ### Discussion avec le CEO (#126)
 
@@ -4859,6 +4886,69 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   Réponse sans texte dont la proposition tombe : texte fixe « Ma proposition de tâche n'est plus
   valable. » (jamais de message vide ni de refus payant). Une réponse sans texte ni proposition reste
   refusée (422).
+
+#### Proposition de routine par le CEO (#223) : format JSON de l'API web
+
+Contrat figé par #224 (avant le serveur, le navigateur et le bridge). Une proposition est une
+**tâche** (forme de #126, inchangée, sans `kind`) **ou** une **routine** (`kind: "routine"`). Les
+types du fil viennent du shared kernel (`CeoRoutineProposal`, `CeoRoutineSchedule`, bornes
+`CEO_ROUTINE_*`) ; l'API web en reprend les noms de champs à l'identique.
+
+- **Planning proposable** : `daily`, `weekly`, `monthly` seulement (même forme JSON que les sortes
+  homonymes de `RoutineSchedule`) ; `once` et `cron` restent réservés à la fenêtre « Routines ».
+  Bornes : heure 0-23, minute 0-59, jours de la semaine 0 (dimanche) à 6, au moins un, sept au plus,
+  jour du mois 1-31. Le serveur revalide par `validateSchedule`, qui reste l'autorité finale.
+- **Enregistrement de la réponse** `POST /api/conversation/ceo-replies` : corps inchangé, seule la
+  proposition change de forme quand c'est une routine.
+
+  ```json
+  {
+    "conversationId": "…",
+    "requestId": "…",
+    "content": "",
+    "proposal": {
+      "kind": "routine",
+      "title": "Rapport hebdomadaire",
+      "description": "Résumer les ventes de la semaine.",
+      "officeId": "…",
+      "agentId": "…",
+      "schedule": { "kind": "weekly", "days": [1], "time": { "hour": 9, "minute": 0 } },
+      "timeZone": "Europe/Paris",
+      "reason": "Camille suit déjà les ventes."
+    }
+  }
+  ```
+
+  `description` (la consigne de chaque exécution) : `null` ou absente si vide, comme pour une tâche.
+  `timeZone` : celui du contexte envoyé au CEO, jamais choisi par le modèle. Proposition devenue
+  invalide (agent ou bureau, planning, fuseau) : même règle `proposalDropped`, texte de repli « Ma
+  proposition de routine n'est plus valable. ». `kind` inconnu ou planning hors des trois sortes : 400 (forme refusée à la frontière).
+
+- **Message relu** (`GET /api/conversation`, réponses de `ceo-replies`, `accept`, `decline`) : la
+  proposition est rangée sous une clé qui en donne la sorte, sans `kind` à l'intérieur.
+
+  ```json
+  { "proposal": { "task": { "title": "…", "description": null, "officeId": "…", "agentId": "…", "reason": "…" },
+                  "decision": { "status": "accepted", "taskId": "…", "at": 1765000000000 } } }
+  { "proposal": { "routine": { "title": "…", "description": "…", "officeId": "…", "agentId": "…",
+                               "schedule": { "kind": "daily", "time": { "hour": 8, "minute": 30 } },
+                               "timeZone": "Europe/Paris", "reason": "…" },
+                  "decision": { "status": "accepted", "routineId": "…", "at": 1765000000000 } } }
+  ```
+
+  `decision` : `{ "status": "pending" }`, `{ "status": "accepted", "taskId" | "routineId", "at" }`
+  (l'identifiant suit la sorte de la proposition) ou `{ "status": "declined", "at" }`. Les lignes
+  `jsonb` existantes (clé `task`) restent lisibles telles quelles, sans migration.
+
+- **Acceptation** `POST /api/conversation/messages/:id/accept` : pour une routine, réponse
+  `{ message, routine }` (au lieu de `{ message, task }`). La routine est créée avec `endsAt: null`,
+  `missedPolicy: "run_once"`, l'agent proposé comme responsable, dans la même transaction que le
+  sort de la proposition (idempotent, comme pour une tâche). Les corrections « Modifier » ne sont
+  pas prises en charge pour une routine en v1 : un corps de corrections est refusé (422).
+  `…/decline` est inchangé.
+- **Historique envoyé au CEO** (`CeoChatTurn.proposal`, `CeoChatProposalTrace`) : `kind: "routine"`
+  pour une routine, absent pour une tâche, envoyé seulement si la version négociée atteint
+  `CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION` (30).
 
 #### Interface de la discussion (#126)
 

@@ -15,6 +15,7 @@ import {
 import type { Agent } from "./agent";
 import type { CeoTeamMember } from "./ceo-team";
 import type { ConversationMessage, MessageAuthor } from "./conversation";
+import { proposalSummary, type MessageProposal } from "./task-proposal";
 import type { Office } from "./office";
 import type { Routine } from "./routine";
 import { summarizeSchedule } from "./routine-summary";
@@ -30,6 +31,8 @@ export interface ChatProposalTrace {
   title: string;
   agentId: Id;
   outcome: CeoProposalOutcome;
+  /** `"routine"` pour une routine, absent pour une tâche (forme d'avant #223). */
+  kind?: "routine";
 }
 
 /** Un message de l'historique envoyé au CEO. */
@@ -97,18 +100,22 @@ const RETIRED_AGENT = "Agent retiré";
 const WORKFLOW_ASSIGNEE = "Workflow";
 const CEO_ASSIGNEE = "CEO";
 
+function toTrace(proposal: MessageProposal): ChatProposalTrace {
+  const { kind, title, agentId } = proposalSummary(proposal);
+  return {
+    title: title.slice(0, MAX_CEO_PROPOSAL_TITLE_LENGTH),
+    agentId,
+    outcome: proposal.decision.status,
+    ...(kind === "routine" && { kind }),
+  };
+}
+
 /** Les `MAX_CEO_CHAT_HISTORY_MESSAGES` derniers messages, du plus ancien au plus récent, en forme de protocole. */
 export function toHistory(messages: readonly ConversationMessage[]): ChatTurn[] {
   return messages.slice(-MAX_CEO_CHAT_HISTORY_MESSAGES).map((message) => ({
     author: message.author,
     text: message.content.slice(0, MAX_CEO_CHAT_TURN_LENGTH),
-    ...(message.proposal && {
-      proposal: {
-        title: message.proposal.task.title.slice(0, MAX_CEO_PROPOSAL_TITLE_LENGTH),
-        agentId: message.proposal.task.agentId,
-        outcome: message.proposal.decision.status,
-      },
-    }),
+    ...(message.proposal && { proposal: toTrace(message.proposal) }),
   }));
 }
 

@@ -187,7 +187,7 @@
  *    `issue-223-ceo-propose-routine` (proposition de routine par le CEO), dont tout build (préversion
  *    Vercel, essai local) parle « v26 » avec un autre sens : la sauter évite qu'un tel build négocie
  *    v26 avec un pair #290 sur deux contrats différents (il est refusé proprement). Cette épopée se renumérote au-dessus de v27 à
- *    son rebasage (son ajout doit contenir le contrat #290, puisque le minimum est 27).
+ *    son rebasage (son ajout doit contenir le contrat #290, puisque le minimum est 27) : c'est la v30.
  *  - v27 (#290) : Claude Code (CLI) devient la seule source des connecteurs MCP. Commandes
  *    `connectors.list` (`refresh?`), `connector.add` (`ClaudeConnectorDraft`, sans secret, après
  *    accord LOCAL), `connector.login` (`claude mcp login` dans un terminal de l'ordinateur) et
@@ -218,8 +218,14 @@
  *    secret, chemin, argument, nom de variable ni empreinte ne transite ; seul `entryId`, identifiant
  *    opaque, désigne une entrée. Ajout pur, négocié (`CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION`) : un
  *    site v28 ne peut pas envoyer les commandes (`error`) ; `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v30 (#223) : proposition de routine par le CEO (l'épopée qui avait réservé v26). `ceo.proposal`
+ *    et `ceo.done.proposal` peuvent porter une `CeoRoutineProposal` (`kind: "routine"`), et
+ *    `CeoChatProposalTrace.kind` rappelle une routine dans l'historique. Ajout pur, négocié
+ *    (`CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION`) : un bridge v30 n'offre l'outil `propose_routine`
+ *    qu'à un site v30 ; un site v30 n'envoie `kind` qu'à un bridge v30. `MIN_PROTOCOL_VERSION`
+ *    reste à 27.
  */
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -366,6 +372,16 @@ export const CONNECTOR_TRUST_PROTOCOL_VERSION = 28;
  * négociée l'atteint (sinon `error`, rien n'est lu ni écrit).
  */
 export const CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION = 29;
+
+/**
+ * Version du protocole qui introduit la proposition de routine par le CEO (#223) : le bridge ne
+ * déclare l'outil `propose_routine` que si la version négociée l'atteint, donc `ceo.proposal` /
+ * `ceo.done.proposal` ne portent une `CeoRoutineProposal` (`kind: "routine"`) que vers une
+ * connexion qui l'atteint ; en dessous, seules des propositions de tâche. Le site ne rappelle
+ * `CeoChatProposalTrace.kind` qu'à cette version. Contrat figé par #224 (alors numéroté v26),
+ * renuméroté v30 à la mise à jour de l'épopée sur `main` (v26 sautée, v27 à v29 prises).
+ */
+export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 30;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

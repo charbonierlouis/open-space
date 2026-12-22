@@ -26,7 +26,11 @@ const notLoggedIn = {
 };
 const otherFailure = { ...notLoggedIn, result: "boum" };
 
-const hooks: CeoChatHooks = { onText: () => {}, proposeTask: () => ({ accepted: true }) };
+const hooks: CeoChatHooks = {
+  onText: () => {},
+  proposeTask: () => ({ accepted: true }),
+  proposeRoutine: () => ({ accepted: true }),
+};
 const decideRequest: CeoRequest = {
   requestId: "r1",
   task: { id: "t1", title: "Corriger", description: "" },

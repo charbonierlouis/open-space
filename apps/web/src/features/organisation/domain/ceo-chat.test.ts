@@ -68,6 +68,30 @@ describe("toHistory : l'historique envoyé au CEO", () => {
     ]);
   });
 
+  it('rappelle une proposition de routine avec kind: "routine" (jamais pour une tâche)', () => {
+    const routine = {
+      title: "Rapport hebdomadaire",
+      description: null,
+      officeId: "o",
+      agentId: "camille",
+      schedule: { kind: "weekly", days: [1], time: { hour: 9, minute: 0 } },
+      timeZone: "Europe/Paris",
+      reason: "r",
+    } as const;
+    const history = toHistory([
+      message(2, { proposal: { routine, decision: { status: "pending" } } }),
+      message(4, {
+        proposal: { routine, decision: { status: "accepted", routineId: "ro-1", at: 9 } },
+      }),
+      message(6, { proposal: { routine, decision: { status: "declined", at: 9 } } }),
+    ]);
+    expect(history.map((turn) => turn.proposal)).toEqual([
+      { title: "Rapport hebdomadaire", agentId: "camille", outcome: "pending", kind: "routine" },
+      { title: "Rapport hebdomadaire", agentId: "camille", outcome: "accepted", kind: "routine" },
+      { title: "Rapport hebdomadaire", agentId: "camille", outcome: "declined", kind: "routine" },
+    ]);
+  });
+
   it("garde au plus les MAX_CEO_CHAT_HISTORY_MESSAGES derniers et borne chaque texte", () => {
     const many = Array.from({ length: 30 }, (_, i) => message(i + 1));
     const history = toHistory(many);

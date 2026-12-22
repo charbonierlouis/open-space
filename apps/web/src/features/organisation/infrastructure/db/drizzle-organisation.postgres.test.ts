@@ -22,7 +22,7 @@ import {
 } from "../../../../testing/organisation-repository-contract";
 import { EnsureLegacyCompany } from "../../application/ensure-legacy-company";
 import { ResolveCompany } from "../../application/resolve-company";
-import { AcceptTaskProposal } from "../../application/accept-task-proposal";
+import { AcceptMessageProposal } from "../../application/accept-message-proposal";
 import { RecordCeoReply } from "../../application/record-ceo-reply";
 import { RecordUserMessage } from "../../application/record-user-message";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
@@ -350,13 +350,62 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           proposal: PROPOSAL,
         });
         if (!reply.ok) throw new Error(reply.error.message);
-        const accept = new AcceptTaskProposal(uow, ids, clock);
+        const accept = new AcceptMessageProposal(uow, ids, clock);
         const results = await Promise.all(
           [1, 2, 3].map(() => accept.execute({ messageId: reply.value.message.id })),
         );
         expect(results.every((result) => result.ok)).toBe(true);
         const { rows } = await pool.query("SELECT count(*)::int AS n FROM tasks");
         expect(rows[0]).toEqual({ n: 1 });
+      }
+    });
+
+    it("deux acceptations simultanées d'une proposition de routine ne créent qu'une routine", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+        const ids = new CryptoIdGenerator();
+        const clock = new SystemClock();
+        await pool.query(
+          `INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_ID}', '${OFFICE}', 'Web', 'web', 3, 0, 0, 'light_wood', now(), now())`,
+        );
+        await pool.query(
+          `INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, office_id, appearance, created_at, updated_at)
+           VALUES ('${TEST_COMPANY_ID}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '${OFFICE}', '{"color":"#112233"}', now(), now())`,
+        );
+        const sent = await new RecordUserMessage(uow, ids, clock).execute({
+          content: "Un rapport ?",
+        });
+        if (!sent.ok) throw new Error(sent.error.message);
+        const reply = await new RecordCeoReply(uow, ids, clock).execute({
+          conversationId: sent.value.conversation.id,
+          requestId: "req-1",
+          content: "",
+          proposal: {
+            kind: "routine",
+            title: "Rapport du matin",
+            officeId: OFFICE,
+            agentId: AGENT,
+            schedule: { kind: "daily", time: { hour: 8, minute: 30 } },
+            timeZone: "Europe/Paris",
+            reason: "Ada suit les ventes.",
+          },
+        });
+        if (!reply.ok) throw new Error(reply.error.message);
+        const accept = new AcceptMessageProposal(uow, ids, clock);
+        const results = await Promise.all(
+          [1, 2, 3].map(() => accept.execute({ messageId: reply.value.message.id })),
+        );
+        expect(results.every((result) => result.ok)).toBe(true);
+        const { rows } = await pool.query(
+          "SELECT count(*)::int AS n, min(ends_at) AS ends_at, min(missed_policy) AS missed_policy, bool_and(next_due_at IS NOT NULL) AS due FROM routines",
+        );
+        expect(rows[0]).toEqual({ n: 1, ends_at: null, missed_policy: "run_once", due: true });
+        const decided = await pool.query(
+          "SELECT proposal FROM conversation_messages WHERE author = 'ceo'",
+        );
+        expect(decided.rows[0].proposal.decision.status).toBe("accepted");
       }
     });
 

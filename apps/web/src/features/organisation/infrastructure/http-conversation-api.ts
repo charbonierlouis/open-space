@@ -1,4 +1,4 @@
-import type { CeoTaskProposal, Id } from "@open-space/shared/domain";
+import type { CeoProposal, Id } from "@open-space/shared/domain";
 import type {
   ConversationApi,
   ConversationApiFailure,
@@ -9,7 +9,8 @@ import type {
 } from "../application/conversation-api";
 import type { ConversationMessage } from "../domain/conversation";
 import { err, ok, type Result } from "../domain/result";
-import type { ProposalDecision } from "../domain/task-proposal";
+import type { RoutineSchedule } from "../domain/routine-schedule";
+import type { ProposalDecision, RoutineProposalDecision } from "../domain/task-proposal";
 import type { TaskView } from "../domain/task";
 import type { FetchLike } from "./http-company-api";
 import { toTask } from "./http-organisation-api";
@@ -34,8 +35,51 @@ function toDecision(raw: unknown): ProposalDecision | null {
   }
 }
 
+function toRoutineDecision(raw: unknown): RoutineProposalDecision | null {
+  if (!isObject(raw)) return null;
+  if (raw.status !== "accepted") return toDecision(raw) as RoutineProposalDecision | null;
+  return isString(raw.routineId) && isCount(raw.at)
+    ? { status: "accepted", routineId: raw.routineId, at: raw.at }
+    : null;
+}
+
+function toRoutineProposal(
+  raw: Record<string, unknown>,
+): ConversationMessage["proposal"] | undefined {
+  const routine = raw.routine as Record<string, unknown>;
+  const { title, description, officeId, agentId, schedule, timeZone, reason } = routine;
+  const decision = toRoutineDecision(raw.decision);
+  if (
+    !isString(title) ||
+    !(description === null || isString(description)) ||
+    !isString(officeId) ||
+    !isString(agentId) ||
+    !isObject(schedule) ||
+    !isString(schedule.kind) ||
+    !isString(timeZone) ||
+    !isString(reason) ||
+    decision === null
+  ) {
+    return undefined;
+  }
+  // Planning du serveur (déjà validé) : repris tel quel.
+  return {
+    routine: {
+      title,
+      description,
+      officeId,
+      agentId,
+      schedule: schedule as unknown as RoutineSchedule,
+      timeZone,
+      reason,
+    },
+    decision,
+  };
+}
+
 function toProposal(raw: unknown): ConversationMessage["proposal"] | undefined {
   if (raw === null) return null;
+  if (isObject(raw) && isObject(raw.routine)) return toRoutineProposal(raw);
   if (!isObject(raw) || !isObject(raw.task)) return undefined;
   const { title, description, officeId, agentId, reason } = raw.task;
   const decision = toDecision(raw.decision);
@@ -237,10 +281,22 @@ export class HttpConversationApi implements ConversationApi {
 }
 
 /** Le serveur reçoit la description absente comme `null` (jamais `undefined`, que JSON efface). */
-const proposalBody = (proposal: CeoTaskProposal): Json => ({
-  title: proposal.title,
-  description: proposal.description ?? null,
-  officeId: proposal.officeId,
-  agentId: proposal.agentId,
-  reason: proposal.reason,
-});
+const proposalBody = (proposal: CeoProposal): Json =>
+  proposal.kind === "routine"
+    ? {
+        kind: "routine",
+        title: proposal.title,
+        description: proposal.description ?? null,
+        officeId: proposal.officeId,
+        agentId: proposal.agentId,
+        schedule: proposal.schedule,
+        timeZone: proposal.timeZone,
+        reason: proposal.reason,
+      }
+    : {
+        title: proposal.title,
+        description: proposal.description ?? null,
+        officeId: proposal.officeId,
+        agentId: proposal.agentId,
+        reason: proposal.reason,
+      };

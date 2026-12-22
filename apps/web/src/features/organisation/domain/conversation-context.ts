@@ -1,4 +1,5 @@
 import type { Conversation, ConversationMessage } from "./conversation";
+import { proposalSummary } from "./task-proposal";
 
 // Fenêtre de contexte envoyée au CEO à chaque message (#126) : les N derniers messages en clair plus
 // un résumé des plus anciens, pour borner la consommation de crédits.
@@ -72,9 +73,11 @@ function excerpt(text: string): string {
 }
 
 function line(message: ConversationMessage): string {
-  const proposal = message.proposal
-    ? ` [tâche proposée « ${excerpt(message.proposal.task.title)} » : ${DECISION_LABEL[message.proposal.decision.status]}]`
-    : "";
+  const summary = message.proposal && proposalSummary(message.proposal);
+  const proposal =
+    message.proposal && summary
+      ? ` [${summary.kind === "routine" ? "routine" : "tâche"} proposée « ${excerpt(summary.title)} » : ${DECISION_LABEL[message.proposal.decision.status]}]`
+      : "";
   return `${AUTHOR_LABEL[message.author]} : ${excerpt(message.content)}${proposal}`;
 }
 

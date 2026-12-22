@@ -2,6 +2,7 @@ import {
   AGENT_ACTION_REQUEST_ID_PATTERN,
   CEO_REQUEST_ID_PATTERN,
   DELIVERABLE_KINDS,
+  MAX_CEO_ROUTINE_WEEKDAYS,
   type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -472,21 +473,44 @@ export const conversationQuerySchema = z.strictObject({
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
   before: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
+/** Proposition de tâche : la forme d'avant #223, sans `kind`. */
+const ceoTaskProposal = z.strictObject({
+  title: z.string(),
+  description: z.string().nullable().optional(),
+  officeId: id,
+  agentId: id,
+  reason: z.string(),
+});
+/**
+ * Proposition de routine (#223) : seulement la forme (trois sortes de planning, au plus sept jours) ;
+ * bornes des heures et jours, fuseau, titre, consigne et raison sont des règles du domaine
+ * (la proposition est alors retirée, `proposalDropped`). Un `kind` inconnu est refusé (422).
+ */
+const ceoRoutineProposal = z.strictObject({
+  kind: z.literal("routine"),
+  title: z.string(),
+  description: z.string().nullable().optional(),
+  officeId: id,
+  agentId: id,
+  schedule: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("daily"), time: timeOfDay }),
+    z.strictObject({
+      kind: z.literal("weekly"),
+      days: z.array(z.number()).max(MAX_CEO_ROUTINE_WEEKDAYS),
+      time: timeOfDay,
+    }),
+    z.strictObject({ kind: z.literal("monthly"), dayOfMonth: z.number(), time: timeOfDay }),
+  ]),
+  timeZone: z.string(),
+  reason: z.string(),
+});
 /** Réponse du CEO : texte et proposition éventuelle (bornes, bureau, agent : règles du domaine). */
 export const ceoReplySchema = z.strictObject({
   conversationId: id,
   /** Demande à laquelle le CEO répond : l'enregistrement est idempotent par `requestId`. */
   requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
   content: z.string(),
-  proposal: z
-    .strictObject({
-      title: z.string(),
-      description: z.string().nullable().optional(),
-      officeId: id,
-      agentId: id,
-      reason: z.string(),
-    })
-    .optional(),
+  proposal: z.union([ceoTaskProposal, ceoRoutineProposal]).optional(),
 });
 /** « Nouvelle conversation » : aucun paramètre (un corps `{}` est requis comme pour toute écriture). */
 export const conversationNewSchema = z.strictObject({});

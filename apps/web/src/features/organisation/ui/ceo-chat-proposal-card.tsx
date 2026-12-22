@@ -45,7 +45,8 @@ function EditForm({
   onSubmit: (corrections: ProposalCorrections) => void;
   onCancel: () => void;
 }) {
-  const task = message.proposal!.task;
+  const task = (message.proposal as Extract<ConversationMessage["proposal"], { task: unknown }>)
+    .task;
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [agentId, setAgentId] = useState(task.agentId);
@@ -144,9 +145,10 @@ function EditForm({
 }
 
 /**
- * Carte « Tâche proposée » : le titre, le bureau, l'agent et la raison du choix, puis Créer la tâche,
- * Modifier ou Non merci. Rien n'est créé sans clic. Tout le texte vient du modèle : affiché en texte
- * brut (React échappe), jamais en HTML.
+ * Carte « Tâche proposée » ou « Routine proposée » : le titre, la consigne, le bureau, l'agent et la
+ * raison du choix ; pour une routine, aussi le planning et les prochaines exécutions. Puis Créer (la
+ * tâche ou la routine), Modifier (tâches seulement) et Non merci. Rien n'est créé sans clic. Tout le
+ * texte vient du modèle : affiché en texte brut (React échappe), jamais en HTML.
  */
 export function CeoChatProposalCard({
   message,
@@ -164,15 +166,17 @@ export function CeoChatProposalCard({
   onOpenTask: (taskId: Id) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const form = editing && card.status === "pending";
+  const isRoutine = card.kind === "routine";
+  const form = !isRoutine && editing && card.status === "pending";
   const errorId = useId();
+  const kindLabel = isRoutine ? "Routine proposée" : "Tâche proposée";
 
   return (
     <article
-      aria-label={`Tâche proposée : ${card.title}`}
+      aria-label={`${kindLabel} : ${card.title}`}
       className="mt-2 rounded-2xl bg-white p-3 text-[#1C1B22] shadow-sm ring-1 ring-[#CFCBC0]"
     >
-      <p className="text-xs font-bold tracking-wide text-[#4338CA] uppercase">Tâche proposée</p>
+      <p className="text-xs font-bold tracking-wide text-[#4338CA] uppercase">{kindLabel}</p>
       <h3 className="mt-1 text-sm font-bold break-words">{card.title}</h3>
       {card.description && !form && (
         <p className="mt-1 line-clamp-4 text-sm break-words whitespace-pre-wrap text-[#3F3D4A]">
@@ -189,6 +193,26 @@ export function CeoChatProposalCard({
             <dt className="shrink-0 font-bold text-[#3F3D4A]">Agent</dt>
             <dd className="min-w-0 break-words">{card.agentName}</dd>
           </div>
+          {card.schedule !== null && (
+            <div className="flex gap-2">
+              <dt className="shrink-0 font-bold text-[#3F3D4A]">Planning</dt>
+              <dd className="min-w-0 break-words">{card.schedule}</dd>
+            </div>
+          )}
+          {card.nextRuns.length > 0 && (
+            <div className="flex gap-2">
+              <dt className="shrink-0 font-bold text-[#3F3D4A]">Prochaines exécutions</dt>
+              <dd className="min-w-0">
+                <ul className="list-disc pl-4">
+                  {card.nextRuns.map((run) => (
+                    <li key={run} className="break-words">
+                      {run}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
           <div className="flex gap-2">
             <dt className="shrink-0 font-bold text-[#3F3D4A]">Pourquoi</dt>
             <dd className="min-w-0 break-words">{card.reason}</dd>
@@ -224,14 +248,16 @@ export function CeoChatProposalCard({
           >
             {card.createLabel}
           </button>
-          <button
-            type="button"
-            disabled={!card.actions.edit}
-            onClick={() => setEditing(true)}
-            className={SECONDARY}
-          >
-            Modifier
-          </button>
+          {!isRoutine && (
+            <button
+              type="button"
+              disabled={!card.actions.edit}
+              onClick={() => setEditing(true)}
+              className={SECONDARY}
+            >
+              Modifier
+            </button>
+          )}
           <button
             type="button"
             disabled={!card.actions.decline}

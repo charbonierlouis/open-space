@@ -9,12 +9,13 @@ import type { CeoChatRequest } from "../../domain/ceo/chat/ceo-chat-request";
 /** Nom du serveur MCP en processus du CEO. */
 export const CEO_CHAT_SERVER_NAME = "ceo";
 
-/** Les quatre seuls outils du CEO : lecture du contexte, et proposition (qui ne crée rien). */
+/** Liste blanche des outils du CEO : lecture du contexte, et propositions (qui ne créent rien). `propose_routine` n'est réellement déclaré qu'à partir du protocole 30. */
 export const CEO_CHAT_TOOL_NAMES = [
   "list_team",
   "list_tasks",
   "list_routines",
   "propose_task",
+  "propose_routine",
 ] as const;
 
 /** Noms complets vus par le SDK (`mcp__<serveur>__<outil>`) : tout autre outil est refusé. */
@@ -23,6 +24,10 @@ export const CEO_CHAT_ALLOWED_TOOLS: readonly string[] = CEO_CHAT_TOOL_NAMES.map
 );
 
 /** Tours maximum d'une réponse : lectures, proposition refusée puis corrigée, puis la réponse. */
+/** Consigne ajoutée seulement si `propose_routine` est déclaré (site en protocole 30 ou plus). */
+export const CEO_CHAT_ROUTINE_PROMPT =
+  "Si l'utilisateur veut qu'un travail revienne régulièrement, propose une routine avec l'outil propose_routine (agentId et officeId exacts, planning daily, weekly ou monthly). L'heure du planning est l'heure locale de l'utilisateur, dans le fuseau indiqué dans les données (company.timeZone) : ne fournis jamais de fuseau. Une seule proposition par réponse, tâche ou routine confondues.";
+
 const CEO_CHAT_MAX_TURNS = 12;
 
 /**
@@ -95,8 +100,10 @@ export interface CeoChatSessionParams {
   /** Dossier neutre et vide (jamais un projet ni le dossier du bridge). */
   cwd: string;
   abortController: AbortController;
-  /** Serveur MCP en processus des quatre outils du CEO. */
+  /** Serveur MCP en processus des outils du CEO. */
   server: McpSdkServerConfigWithInstance;
+  /** `propose_routine` est déclaré (protocole 30) : sa consigne est ajoutée au prompt système. */
+  routineProposals?: boolean;
 }
 
 /**
@@ -110,13 +117,17 @@ export function buildCeoChatOptions({
   cwd,
   abortController,
   server,
+  routineProposals = false,
 }: CeoChatSessionParams): Options {
   const chosenModel = model.trim();
   return {
     cwd,
     abortController,
     ...(chosenModel === "" ? {} : { model: chosenModel }),
-    systemPrompt: CEO_CHAT_SYSTEM_PROMPT,
+    systemPrompt: routineProposals
+      ? `${CEO_CHAT_SYSTEM_PROMPT}
+${CEO_CHAT_ROUTINE_PROMPT}`
+      : CEO_CHAT_SYSTEM_PROMPT,
     // `tools: []` retire tous les outils intégrés ; seuls les quatre outils internes sont autorisés.
     tools: [],
     allowedTools: [...CEO_CHAT_ALLOWED_TOOLS],

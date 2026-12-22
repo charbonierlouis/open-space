@@ -518,3 +518,108 @@ describe("isolation : l'entreprise B ne voit ni n'accepte la proposition de A", 
     expect(w.uowFor().snapshot().tasks).toEqual([]);
   });
 });
+
+describe("proposition de routine du CEO (#223)", () => {
+  const ROUTINE = {
+    kind: "routine",
+    title: "Rapport du matin",
+    description: "Résumer les ventes.",
+    officeId: OFFICE,
+    agentId: AGENT,
+    schedule: { kind: "daily", time: { hour: 8, minute: 30 } },
+    timeZone: "Europe/Paris",
+    reason: "Ada suit les ventes.",
+  };
+  const accept = (w: World, messageId: string, body: object = {}) =>
+    handlers.acceptTaskProposal(
+      call("POST", `/api/conversation/messages/${messageId}/accept`, body),
+      w.deps,
+      { messageId },
+    );
+
+  it("enregistre la proposition sous la clé `routine`, sans `kind` dedans, sans rien créer", async () => {
+    const w = await world();
+    const { reply, payload } = await propose(w, ROUTINE);
+    expect(reply.status).toBe(201);
+    expect(payload.proposalDropped).toBe(false);
+    const { kind: _kind, ...stored } = ROUTINE;
+    void _kind;
+    expect(payload.message.proposal).toEqual({
+      routine: { ...stored },
+      decision: { status: "pending" },
+    });
+    expect(w.uowFor().snapshot().routines).toEqual([]);
+  });
+
+  it("accepter : 200 `{ message, routine }`, décision relue avec `routineId`, idempotent", async () => {
+    const w = await world();
+    const { payload } = await propose(w, ROUTINE);
+    const first = await json(await accept(w, payload.message.id));
+    const second = await json(await accept(w, payload.message.id));
+    expect(first.task).toBeUndefined();
+    expect(first.routine).toMatchObject({
+      title: "Rapport du matin",
+      endsAt: null,
+      missedPolicy: "run_once",
+      assignee: { kind: "agent", agentId: AGENT },
+    });
+    expect(second.routine.id).toBe(first.routine.id);
+    expect(w.uowFor().snapshot().routines).toHaveLength(1);
+    const page = await json(
+      await handlers.getConversation(call("GET", "/api/conversation"), w.deps),
+    );
+    expect(
+      page.messages.find((m: { id: string }) => m.id === payload.message.id).proposal.decision,
+    ).toMatchObject({
+      status: "accepted",
+      routineId: first.routine.id,
+    });
+  });
+
+  it("une correction « Modifier » sur une routine : 422, rien n'est créé", async () => {
+    const w = await world();
+    const { payload } = await propose(w, ROUTINE);
+    const response = await accept(w, payload.message.id, { title: "Autre" });
+    expect(response.status).toBe(422);
+    expect(w.uowFor().snapshot().routines).toEqual([]);
+  });
+
+  it("refuser : 200, rien n'est créé", async () => {
+    const w = await world();
+    const { payload } = await propose(w, ROUTINE);
+    const id = payload.message.id;
+    const response = await handlers.declineTaskProposal(
+      call("POST", `/api/conversation/messages/${id}/decline`, {}),
+      w.deps,
+      { messageId: id },
+    );
+    expect(response.status).toBe(200);
+    expect((await json(response)).message.proposal).toMatchObject({
+      routine: { title: "Rapport du matin" },
+      decision: { status: "declined" },
+    });
+    expect(w.uowFor().snapshot().routines).toEqual([]);
+  });
+
+  it("planning ou fuseau invalide : la proposition est retirée (`proposalDropped`), le texte reste", async () => {
+    const w = await world();
+    const { payload } = await propose(w, {
+      ...ROUTINE,
+      schedule: { kind: "daily", time: { hour: 25, minute: 0 } },
+    });
+    expect(payload.proposalDropped).toBe(true);
+    expect(payload.message).toMatchObject({ proposal: null, content: "Je propose cette tâche." });
+  });
+
+  it("un `kind` inconnu ou un planning `cron` est refusé à la frontière", async () => {
+    const w = await world();
+    for (const proposal of [
+      { ...ROUTINE, kind: "workflow" },
+      { ...ROUTINE, schedule: { kind: "cron", expression: "0 9 * * 1" } },
+    ]) {
+      const { reply } = await propose(w, proposal);
+      expect(reply.status).toBe(400);
+    }
+    expect(w.uowFor().snapshot().routines).toEqual([]);
+  });
+});
