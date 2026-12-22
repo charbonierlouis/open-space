@@ -268,6 +268,15 @@ describe("bubbleMode : Complet, Picto, badge de pièce", () => {
     expect(bubbleMode(sharing, { focused: false, zoom: 20 })).toBe("icon");
   });
 
+  it("tous les agents changent de format au même zoom : un état urgent n'est jamais réduit avant un autre", () => {
+    const short = only({ activity: "done" });
+    const long = only({ activity: "waiting_permission" });
+    for (let zoom = 4; zoom <= 400; zoom += 4) {
+      const view = { focused: false, zoom };
+      expect(bubbleMode(long, view), `zoom ${zoom}`).toBe(bubbleMode(short, view));
+    }
+  });
+
   it("petit écran : regroupé par pièce", () => {
     expect(bubbleMode(editing, { focused: false, zoom: 6 })).toBe("grouped");
   });
@@ -333,7 +342,10 @@ describe("groupBubblesByRoom : un seul badge par pièce quand tout est trop peti
 describe("beaucoup d'agents", () => {
   const plan = computeFloorPlan(
     Array.from({ length: 30 }, (_, r) => ({
-      ...room(`o${r}`, Array.from({ length: 4 }, (_, i) => agent(`a${r}-${i}`))),
+      ...room(
+        `o${r}`,
+        Array.from({ length: 4 }, (_, i) => agent(`a${r}-${i}`)),
+      ),
       slot: { x: r % 6, y: Math.floor(r / 6) },
     })),
   );

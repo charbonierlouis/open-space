@@ -1,8 +1,9 @@
 import type { AgentActivity } from "@open-space/shared/domain";
 import { placeCharacters } from "./characters";
 import type { FloorPlan } from "./floor-plan";
-import { ACTION_LABEL_SCALE, estimateLabelWidthPx, projectedCellWidthPx } from "./room-label";
-import { SCREEN_SHARE_HEAD_CLEARANCE, SCREEN_SHARE_LABEL } from "./screen-share";
+import type { CeoStage } from "./ceo-stage";
+import { projectedCellWidthPx } from "./room-label";
+import { SCREEN_SHARE_HEAD_CLEARANCE } from "./screen-share";
 
 /** Ce que la scène sait de l'activité en direct d'un agent : l'activité et sa phrase d'outil (#56). */
 export interface AgentLiveState {
@@ -87,155 +88,289 @@ function describeFileAction(detail: string, fallback: string): string {
   return shortenMiddle(shown, BUBBLE_MAX_CHARS);
 }
 
-/** Ton de la bulle : `attention` (accord demandé), `error`, `success` (terminé), sinon `neutral`. */
-export type BubbleTone = "neutral" | "attention" | "error" | "success";
+/**
+ * Rang d'affichage des pastilles (Figma, « Pastilles d'agent : quand elles s'affichent ») : une seule
+ * par agent, le plus petit rang l'emporte. Le rang 4 (« Vous pose une question ») n'est pas un état
+ * d'ici : aucune donnée ne le signale encore.
+ */
+export const PASTILLE_RANK = {
+  offline: 1,
+  error: 2,
+  permission: 3,
+  paused: 5,
+  screen_share: 6,
+  done: 7,
+  task_assigned: 8,
+  thinking: 9,
+  reading: 9,
+  editing: 9,
+  command: 9,
+  working: 10,
+  to_review: 11,
+  idle: 12,
+} as const;
 
-export interface ActivityBubbleContent {
-  readonly icon: string;
+export type PastilleState = keyof typeof PASTILLE_RANK;
+
+export interface PastilleContent {
+  readonly state: PastilleState;
   readonly text: string;
-  readonly tone: BubbleTone;
 }
 
+const TEXT: Record<PastilleState, string> = {
+  offline: "Ordinateur déconnecté",
+  error: "Rencontre une erreur",
+  permission: "Attend votre accord",
+  paused: "En pause · limite atteinte",
+  screen_share: "Partage son écran · Voir",
+  done: "Terminé",
+  task_assigned: "Tâche confiée !",
+  thinking: "Réfléchit…",
+  reading: "Consulte des fichiers",
+  editing: "Édite un fichier",
+  command: "Lance une commande",
+  working: "Travaille",
+  to_review: "Travail à relire",
+  idle: "Disponible",
+};
+
+const content = (state: PastilleState, text: string = TEXT[state]): PastilleContent => ({
+  state,
+  text,
+});
+
 /**
- * Bulle de l'action courante ; `null` au repos. Le détail du bridge n'est repris que pour la lecture et
- * l'édition (un chemin de fichier), épuré et coupé. Les autres activités ont une phrase fixe : jamais la
- * commande d'un terminal ni un texte libre (ils peuvent contenir un secret).
+ * Pastille de l'action courante ; `null` au repos. Le détail du bridge n'est repris que pour la lecture
+ * et l'édition (un chemin de fichier), épuré et coupé. Les autres activités ont une phrase fixe : jamais
+ * la commande d'un terminal ni un texte libre (ils peuvent contenir un secret).
  */
-export function activityBubble(
-  activity: AgentActivity,
-  detail?: string,
-): ActivityBubbleContent | null {
-  const fromDetail = (fallback: string): string =>
-    detail === undefined ? fallback : describeFileAction(detail, fallback);
+export function activityBubble(activity: AgentActivity, detail?: string): PastilleContent | null {
+  const fromDetail = (state: "reading" | "editing"): PastilleContent =>
+    content(state, detail === undefined ? TEXT[state] : describeFileAction(detail, TEXT[state]));
   switch (activity) {
     case "idle":
       return null;
-    case "thinking":
-      return { icon: "💭", text: "Réfléchit…", tone: "neutral" };
     case "reading":
-      return { icon: "📂", text: fromDetail("Consulte des fichiers"), tone: "neutral" };
     case "editing":
-      return { icon: "⌨️", text: fromDetail("Édite un fichier"), tone: "neutral" };
+      return fromDetail(activity);
     case "running_command":
-      return { icon: "💻", text: "Lance une commande", tone: "neutral" };
+      return content("command");
     case "waiting_permission":
-      return { icon: "✋", text: "Attend votre accord", tone: "attention" };
+      return content("permission");
+    case "thinking":
     case "done":
-      return { icon: "✅", text: "Terminé", tone: "success" };
     case "error":
-      return { icon: "⚠️", text: "Rencontre une erreur", tone: "error" };
+      return content(activity);
   }
 }
 
-/** Libellé dessiné : le picto puis la phrase. */
-export const bubbleLabel = (content: Pick<ActivityBubbleContent, "icon" | "text">): string =>
-  `${content.icon} ${content.text}`;
+/** Ce que les tâches disent d'un agent, en dehors de son activité en direct. */
+export interface AgentFlags {
+  /** Une tâche en cours. */
+  readonly working?: true;
+  /** Un résultat attend la relecture. */
+  readonly toReview?: true;
+  /** Limite d'utilisation Claude atteinte et une tâche en attente. */
+  readonly paused?: true;
+}
 
-/** Une bulle au-dessus de la tête d'un agent : l'indicateur d'écran partagé (#121) ou son activité. */
-export interface AgentBubble {
+export interface PastilleInput {
+  /** L'ordinateur qui exécute les agents n'est plus relié. */
+  readonly offline: boolean;
+  readonly sharing: boolean;
+  readonly live?: AgentLiveState;
+  readonly flags?: AgentFlags;
+  /** Le CEO seulement : ce qu'il fait dans son bureau (#89). */
+  readonly ceoStage?: CeoStage["mode"];
+}
+
+/** La pastille d'un agent : parmi les états vrais, celui de plus petit rang. */
+export function pastilleContent(input: PastilleInput): PastilleContent {
+  if (input.offline) return content("offline");
+  const activity = input.live ? activityBubble(input.live.activity, input.live.detail) : null;
+  const candidates: (PastilleContent | null | false | undefined)[] = [
+    input.ceoStage === "delegating" && content("task_assigned"),
+    // Avant la scène du CEO : à rang égal, une action précise l'emporte sur « Réfléchit… ».
+    activity,
+    input.ceoStage === "thinking" && content("thinking"),
+    input.flags?.paused && content("paused"),
+    input.sharing && content("screen_share"),
+    input.flags?.working && content("working"),
+    input.flags?.toReview && content("to_review"),
+  ];
+  return candidates.reduce<PastilleContent>(
+    (best, next) => (next && PASTILLE_RANK[next.state] < PASTILLE_RANK[best.state] ? next : best),
+    content("idle"),
+  );
+}
+
+/** La pastille d'un agent de la scène, au-dessus de sa tête. */
+export interface AgentBubble extends PastilleContent {
   readonly agentId: string;
   readonly officeId: string | null;
-  readonly kind: "screen-share" | "activity";
-  readonly icon: string;
-  readonly text: string;
-  /** Picto et phrase, tels que dessinés en mode complet. */
-  readonly label: string;
-  readonly tone: BubbleTone;
+  readonly name: string;
   /** À l'aplomb de l'agent assis, au sol (plan XZ de l'étage). */
   readonly position: { readonly x: number; readonly z: number };
-  /** Hauteur de la bulle, juste au-dessus de la tête. */
+  /** Bas de la pastille, juste au-dessus de la tête. */
   readonly elevation: number;
 }
 
-/**
- * Les bulles à afficher : au plus une par agent. Priorité : une demande d'accord (l'utilisateur doit
- * agir) > l'indicateur d'écran partagé (déjà cliquable vers la vue en direct) > l'activité courante.
- * Pas de bulle pour un agent au repos sans écran partagé, ni pour le CEO (sa bulle est celle de sa
- * scène, #89).
- */
+export interface SceneStatus {
+  readonly offline?: boolean;
+  readonly flags?: Readonly<Record<string, AgentFlags | undefined>>;
+  readonly ceoStage?: CeoStage["mode"];
+}
+
+/** Longueur maximale du prénom dessiné sur une pastille, ellipse comprise. */
+const NAME_MAX_CHARS = 24;
+
+/** Exactement une pastille par agent assis, CEO compris. */
 export function agentBubbles(
   plan: FloorPlan,
   live: Readonly<Record<string, AgentLiveState | undefined>>,
+  status: SceneStatus = {},
 ): AgentBubble[] {
   return plan.rooms.flatMap((room) => {
-    const sharing = new Set(
+    const occupants = new Map(
       room.workstations.flatMap((station) =>
-        station.occupant?.sharingScreen ? [station.occupant.id] : [],
+        station.occupant ? [[station.occupant.id, station.occupant] as const] : [],
       ),
     );
-    return placeCharacters(room.workstations).flatMap((character): AgentBubble[] => {
-      if (character.ceo) return [];
-      const state = live[character.agentId];
-      const where = {
+    return placeCharacters(room.workstations).map((character): AgentBubble => {
+      const occupant = occupants.get(character.agentId);
+      return {
+        ...pastilleContent({
+          offline: status.offline ?? false,
+          sharing: occupant?.sharingScreen ?? false,
+          live: live[character.agentId],
+          flags: status.flags?.[character.agentId],
+          ...(character.ceo ? { ceoStage: status.ceoStage } : {}),
+        }),
         agentId: character.agentId,
         officeId: room.officeId,
+        name: shortenMiddle(occupant?.name ?? "Agent", NAME_MAX_CHARS),
         position: { x: character.pivot.x, z: character.pivot.z },
         elevation: character.pivot.y + SCREEN_SHARE_HEAD_CLEARANCE,
       };
-      const needsUser = state?.activity === "waiting_permission";
-      if (sharing.has(character.agentId) && !needsUser) {
-        return [
-          {
-            ...where,
-            kind: "screen-share",
-            icon: "🖥",
-            text: "Partage son écran",
-            label: SCREEN_SHARE_LABEL,
-            tone: "neutral",
-          },
-        ];
-      }
-      const content = state ? activityBubble(state.activity, state.detail) : null;
-      if (!content) return [];
-      return [{ ...where, kind: "activity", ...content, label: bubbleLabel(content) }];
     });
   });
 }
 
-/** Une bulle d'activité tient en texte quand deux d'entre elles peuvent se partager la largeur d'une cellule. */
+/** Hauteurs à l'écran (px) des deux formats du Figma, et zone cliquable minimale. */
+export const PASTILLE_HEIGHT_PX = 48;
+export const PICTO_SIZE_PX = 32;
+export const MIN_HIT_PX = 44;
+
+/** Largeur estimée (px, à l'écran) d'une pastille « Complet » : marges, pictogramme et la plus longue des deux lignes. */
+export function estimatePastilleWidthPx(bubble: Pick<AgentBubble, "name" | "text">): number {
+  return 48 + Math.ceil(Math.max([...bubble.name].length * 9, [...bubble.text].length * 6.5));
+}
+
+/** Une pastille complète tient quand deux d'entre elles peuvent se partager la largeur d'une cellule. */
 const BUBBLES_PER_CELL_WIDTH = 2;
+/**
+ * Largeur de référence (la plus longue phrase fixe) : le même seuil pour tous les agents. Avec la largeur
+ * de chacun, « Terminé » resterait complet quand « Attend votre accord » serait déjà réduit.
+ */
+const REFERENCE_WIDTH_PX = estimatePastilleWidthPx({ name: "", text: TEXT.screen_share });
 /** Largeur projetée (px) d'une cellule sous laquelle les pictos s'empilent : ils sont regroupés par pièce. */
 export const MIN_ICON_CELL_PX = 90;
 
+export type PastilleMode = "full" | "icon" | "grouped" | "hidden";
+
 /**
- * Bulle lisible en entier (`full`), réduite à son picto (`icon`) ou regroupée avec celles de sa pièce
- * (`grouped`, voir `groupBubblesByRoom`). Vue d'ensemble : le picto seul, pour que vingt agents au travail
- * ne couvrent pas l'étage ; sur un très petit écran (cellule projetée sous `MIN_ICON_CELL_PX`) les pictos
- * se chevaucheraient : un badge par pièce. Texte complet dans la pièce ciblée ou quand le zoom lui laisse
- * la place. L'indicateur d'écran partagé (#121) reste toujours complet.
+ * « Complet » dans la pièce ciblée ou de près, « Picto » en vue d'ensemble, regroupée par pièce sur un
+ * petit écran. En vue d'ensemble, un agent disponible n'a pas de picto (« facultatif » au Figma).
  */
 export function bubbleMode(
-  bubble: Pick<AgentBubble, "kind" | "label" | "tone">,
+  bubble: Pick<AgentBubble, "state">,
   view: { readonly focused: boolean; readonly zoom: number },
-): "full" | "icon" | "grouped" {
-  if (bubble.kind === "screen-share" || view.focused) return "full";
+): PastilleMode {
+  if (view.focused) return "full";
   const cell = projectedCellWidthPx(view.zoom);
-  const width = estimateLabelWidthPx(bubble.label) * ACTION_LABEL_SCALE;
-  if (cell >= BUBBLES_PER_CELL_WIDTH * width) return "full";
+  if (cell >= BUBBLES_PER_CELL_WIDTH * REFERENCE_WIDTH_PX) return "full";
+  if (bubble.state === "idle") return "hidden";
   return cell >= MIN_ICON_CELL_PX ? "icon" : "grouped";
 }
 
-/** Badge d'une pièce : le résumé de ses bulles quand elles ne tiennent pas une à une. */
+export interface SinglePastille {
+  readonly bubble: AgentBubble;
+  readonly mode: "full" | "icon";
+}
+
+/** Inclinaison de la caméra isométrique par rapport à la verticale. */
+const CAMERA_POLAR = Math.acos(1 / Math.sqrt(3));
+/** Pas (px) de la grille de recherche des recouvrements. */
+const GRID_PX = 256;
+
+interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.left < b.right && b.left < a.right && Math.abs(a.bottom - b.bottom) < PASTILLE_HEIGHT_PX;
+
+/** Cases de la grille touchées par un rectangle. */
+function gridKeys(box: Box): string[] {
+  const keys: string[] = [];
+  const top = box.bottom + PASTILLE_HEIGHT_PX;
+  for (let i = Math.floor(box.left / GRID_PX); i <= Math.floor(box.right / GRID_PX); i++) {
+    for (let j = Math.floor(box.bottom / GRID_PX); j <= Math.floor(top / GRID_PX); j++) {
+      keys.push(`${i},${j}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * « Deux pastilles qui se chevauchent : la plus prioritaire passe devant en Complet, l'autre se réduit
+ * en Picto. » Les rectangles sont calculés à l'écran (caméra orthographique : zoom en pixels par unité,
+ * `azimuth` de la vue). Grille de recherche : le coût reste proportionnel au nombre de pastilles.
+ */
+export function resolveOverlaps(
+  items: readonly SinglePastille[],
+  view: { readonly zoom: number; readonly azimuth: number },
+): SinglePastille[] {
+  const sin = Math.sin(view.azimuth);
+  const cos = Math.cos(view.azimuth);
+  const grid = new Map<string, Box[]>();
+  const resolved = [...items];
+  const byPriority = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => PASTILLE_RANK[a.item.bubble.state] - PASTILLE_RANK[b.item.bubble.state]);
+  for (const { item, index } of byPriority) {
+    if (item.mode !== "full") continue;
+    const { position, elevation } = item.bubble;
+    const x = (position.x * cos - position.z * sin) * view.zoom;
+    const depth = position.x * sin + position.z * cos;
+    const bottom =
+      (elevation * Math.sin(CAMERA_POLAR) - depth * Math.cos(CAMERA_POLAR)) * view.zoom;
+    const half = estimatePastilleWidthPx(item.bubble) / 2;
+    const box: Box = { left: x - half, right: x + half, bottom };
+    const keys = gridKeys(box);
+    if (keys.some((key) => grid.get(key)?.some((other) => overlaps(box, other)))) {
+      resolved[index] = { bubble: item.bubble, mode: "icon" };
+      continue;
+    }
+    for (const key of keys) grid.set(key, [...(grid.get(key) ?? []), box]);
+  }
+  return resolved;
+}
+
+/** Badge d'une pièce : le résumé de ses pastilles quand elles ne tiennent pas une à une. */
 export interface RoomBadge {
   readonly officeId: string | null;
-  /** Nombre d'agents de la pièce qui ont une bulle. */
+  /** Nombre d'agents de la pièce regroupés. */
   readonly count: number;
-  readonly icon: string;
-  readonly tone: BubbleTone;
-  /** Picto seul pour un agent, picto et nombre au-delà. */
-  readonly label: string;
+  /** État le plus prioritaire de la pièce. */
+  readonly state: PastilleState;
   readonly position: { readonly x: number; readonly z: number };
   readonly elevation: number;
 }
 
-const TONE_PRIORITY: Record<BubbleTone, number> = {
-  neutral: 0,
-  success: 1,
-  attention: 2,
-  error: 3,
-};
-
-/** Un badge par pièce ; son picto et son ton sont ceux de l'urgence la plus haute (erreur, accord, fin, travail). */
+/** Un badge par pièce, à l'état de plus petit rang parmi ses agents. */
 export function groupBubblesByRoom(bubbles: readonly AgentBubble[]): RoomBadge[] {
   const rooms = new Map<string | null, AgentBubble[]>();
   for (const bubble of bubbles) {
@@ -245,15 +380,13 @@ export function groupBubblesByRoom(bubbles: readonly AgentBubble[]): RoomBadge[]
   }
   return [...rooms].map(([officeId, members]) => {
     const top = members.reduce((best, next) =>
-      TONE_PRIORITY[next.tone] > TONE_PRIORITY[best.tone] ? next : best,
+      PASTILLE_RANK[next.state] < PASTILLE_RANK[best.state] ? next : best,
     );
     const count = members.length;
     return {
       officeId,
       count,
-      icon: top.icon,
-      tone: top.tone,
-      label: count > 1 ? `${top.icon} ${count}` : top.icon,
+      state: top.state,
       position: {
         x: members.reduce((sum, b) => sum + b.position.x, 0) / count,
         z: members.reduce((sum, b) => sum + b.position.z, 0) / count,

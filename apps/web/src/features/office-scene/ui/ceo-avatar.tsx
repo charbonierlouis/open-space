@@ -5,7 +5,6 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, type Group, type Mesh } from "three";
 import { ceoScreenCaption } from "../domain/ceo-screen";
 import {
-  ceoBubbleText,
   ceoFrozenSeconds,
   ceoStageNeedsFrames,
   computeCeoPose,
@@ -26,7 +25,6 @@ import { SelectionRing } from "./agent-avatar";
 import { RoomLabel } from "./room-label";
 
 /** Hauteur de la bulle au-dessus des hanches du CEO assis. */
-const BUBBLE_ELEVATION = 1.55;
 /** Hauteur du diamant posé au-dessus du bureau de l'agent choisi. */
 const MARKER_ELEVATION = 2.3;
 
@@ -198,8 +196,7 @@ function TargetMarker({ x, z }: { x: number; z: number }) {
 }
 
 /**
- * Le CEO animé (#89) : l'avatar, la bulle « Le CEO réfléchit… » / « Tâche confiée ! » au-dessus de
- * lui, le diamant au-dessus du bureau choisi, et la légende de l'écran mural quand la pièce est
+ * Le CEO animé (#89) : l'avatar, le diamant au-dessus du bureau choisi, et la légende de l'écran mural quand la pièce est
  * ciblée. Absent sans bureau du CEO dans le plan.
  */
 export function CeoStageLayer({
@@ -227,18 +224,11 @@ export function CeoStageLayer({
   const screen = roomFurnitureOf(room).find(
     (item) => item.kind === "wall-screen" || item.kind === "standing-screen",
   );
-  const bubble = ceoBubbleText(stage);
   return (
     <>
       <CeoAvatar character={character} stage={stage} gestureYaw={gestureYaw} />
       <AgentHitZone volume={characterHitVolume(character)} onSelect={onSelect} />
       {selected && <SelectionRing x={character.pivot.x} z={character.pivot.z} />}
-      {bubble !== null && (
-        <RoomLabel
-          text={bubble}
-          position={[character.pivot.x, character.pivot.y + BUBBLE_ELEVATION, character.pivot.z]}
-        />
-      )}
       {target && <TargetMarker x={target.x} z={target.z} />}
       {focused && (
         <RoomLabel
