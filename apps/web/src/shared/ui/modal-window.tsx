@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type MouseEvent,
   type PointerEvent,
@@ -16,10 +16,8 @@ import { canRequestClose, closeButtonLabel } from "./modal-close";
 export interface ModalWindowProps {
   title: string;
   subtitle: string;
-  /** Pastille d'icône de l'en-tête (décorative). */
-  icon: ReactNode;
-  /** Classes de couleur de la pastille (fond et icône). */
-  iconClassName: string;
+  /** Portrait de l'en-tête (décoratif) : l'agent qui demande une autorisation. */
+  icon?: ReactNode;
   /** `wide` : fenêtre large (grille de cartes, plan) ; par défaut une colonne de 40 rem. */
   wide?: boolean;
   /**
@@ -27,8 +25,11 @@ export interface ModalWindowProps {
    * remplit la place (il gère son propre défilement) ; une feuille quasi plein écran sous 640 px.
    */
   board?: boolean;
-  /** Demande de fermeture : Échap, bouton Fermer, clic sur le fond. */
-  onClose: () => void;
+  /**
+   * Demande de fermeture : Échap, bouton Fermer, clic sur le fond. `false` : l'appelant la retient
+   * (saisie non enregistrée), la fenêtre reste ouverte.
+   */
+  onClose: () => unknown;
   /**
    * Raison qui empêche de fermer (opération en cours) : Fermer est désactivé et porte ce libellé,
    * Échap et le clic sur le fond sont ignorés.
@@ -56,7 +57,6 @@ export function ModalWindow({
   title,
   subtitle,
   icon,
-  iconClassName,
   onClose,
   closeBlockedReason,
   liveRegion,
@@ -72,7 +72,8 @@ export function ModalWindow({
   // que provoquerait notre propre `dialog.close()` au démontage.
   const closing = useRef(false);
 
-  useEffect(() => {
+  // Avant les effets du contenu : le focus qu'il pose ensuite n'est pas écrasé par l'ouverture native.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     closing.current = false;
@@ -89,7 +90,7 @@ export function ModalWindow({
       return;
     }
     closing.current = true;
-    onClose();
+    if (onClose() === false) closing.current = false;
   };
 
   const onBackdropPointerDown = (event: PointerEvent<HTMLDialogElement>) => {
@@ -128,7 +129,11 @@ export function ModalWindow({
         if (dialog?.open) return;
         // Fermeture bloquée : la fenêtre se rouvre (l'état de React ne l'a pas fermée).
         if (closeBlockedReason !== undefined && !closing.current) dialog?.showModal();
-        else requestClose();
+        else {
+          requestClose();
+          // Demande retenue par l'appelant alors que le navigateur a déjà fermé : on rouvre.
+          if (!closing.current) dialog?.showModal();
+        }
       }}
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
@@ -140,18 +145,21 @@ export function ModalWindow({
           aria-hidden="true"
           className="mx-auto mt-2 hidden h-1.5 w-10 shrink-0 rounded-full bg-line max-sm:block"
         />
-        <header className="flex shrink-0 items-start gap-4 px-6 pt-5 pb-4 max-sm:px-5">
-          <span
-            aria-hidden="true"
-            className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${iconClassName}`}
-          >
-            {icon}
-          </span>
+        <header className="flex shrink-0 items-start gap-4 p-6 pb-3.5 max-sm:px-5 max-sm:pt-4">
+          {icon && (
+            <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center">
+              {icon}
+            </span>
+          )}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-xl font-bold">
+            <h2 id={titleId} className="text-[28px] leading-[34px] font-bold max-sm:text-xl">
               {title}
             </h2>
-            <p className={`text-sm text-muted ${board ? "max-[819px]:hidden" : ""}`}>{subtitle}</p>
+            <p
+              className={`mt-0.5 text-[13px] leading-[18px] text-muted ${board ? "max-[819px]:hidden" : ""}`}
+            >
+              {subtitle}
+            </p>
           </div>
           <button
             type="button"

@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { BuildingIcon } from "@/shared/ui/icons";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { CompanyApiFailure } from "../application/company-api";
@@ -47,8 +46,6 @@ function WelcomeWindow({ welcome, companyName }: { welcome: Welcome; companyName
     <ModalWindow
       title={view.title}
       subtitle={view.subtitle}
-      icon={<BuildingIcon />}
-      iconClassName="bg-accent/10 text-accent"
       onClose={acknowledgeWelcome}
       closeBlockedReason={saving ? SAVING_REASON : undefined}
     >

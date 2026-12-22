@@ -10,17 +10,13 @@ import { SIGN_IN_PATH } from "./access-decision";
 export function ClerkAccountMenu({
   companyName,
   onOpenComputerSettings,
-  onOpenWorkflows,
-  onOpenDeliverables,
-  onOpenTools,
   triggerRef,
+  variant,
 }: {
   companyName: string | null;
   onOpenComputerSettings: () => void;
-  onOpenWorkflows: () => void;
-  onOpenDeliverables: () => void;
-  onOpenTools: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  variant: "bar" | "header";
 }) {
   const { isLoaded, user } = useUser();
   const clerk = useClerk();
@@ -40,9 +36,6 @@ export function ClerkAccountMenu({
   const pick = (key: AccountMenuKey) => {
     if (key === "manage") clerk.openUserProfile();
     else if (key === "signOut") void clerk.signOut({ redirectUrl: SIGN_IN_PATH });
-    else if (key === "workflows") onOpenWorkflows();
-    else if (key === "deliverables") onOpenDeliverables();
-    else if (key === "tools") onOpenTools();
     else onOpenComputerSettings();
   };
   return (
@@ -51,6 +44,7 @@ export function ClerkAccountMenu({
       imageUrl={user.hasImage ? user.imageUrl : null}
       onPick={pick}
       triggerRef={triggerRef}
+      variant={variant}
     />
   );
 }

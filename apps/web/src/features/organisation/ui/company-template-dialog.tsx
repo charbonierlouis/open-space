@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useState } from "react";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { BuildingIcon } from "@/shared/ui/icons";
 import { ModalWindow } from "@/shared/ui/modal-window";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import type { CompanyTemplateView } from "../application/company-template-api";
@@ -131,8 +130,6 @@ function TemplateWindow({
       wide
       title={TEMPLATE_TEXT.title}
       subtitle={TEMPLATE_TEXT.subtitle}
-      icon={<BuildingIcon />}
-      iconClassName="bg-accent/10 text-accent"
       onClose={onClose}
       closeBlockedReason={submitting ? "Création de l'entreprise en cours" : undefined}
     >

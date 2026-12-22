@@ -57,7 +57,6 @@ export function CeoChatWindow({
   onClose,
   onOpenTask,
   returnFocus,
-  rightOffset,
 }: {
   state: CeoChatState;
   actions: CeoChatActions;
@@ -70,8 +69,6 @@ export function CeoChatWindow({
   onOpenTask: (taskId: Id) => void;
   /** Où rendre le focus à la fermeture ; sinon l'élément qui l'avait à l'ouverture. */
   returnFocus?: () => HTMLElement | null;
-  /** Décalage (px) depuis le bord droit quand un tiroir latéral est ouvert. */
-  rightOffset?: number;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -114,9 +111,8 @@ export function CeoChatWindow({
       role="dialog"
       aria-label="Discussion avec le CEO"
       onKeyDown={onKeyDown}
-      style={rightOffset === undefined ? undefined : { right: rightOffset }}
-      className={`fixed right-6 bottom-36 z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none ${
-        minimized ? "" : "h-[min(36rem,calc(100dvh-11rem))]"
+      className={`fixed right-6 bottom-[10rem] z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none lg:bottom-[6.75rem] ${
+        minimized ? "" : "h-[min(36rem,calc(100dvh-18rem))] lg:h-[min(36rem,calc(100dvh-12.5rem))]"
       }`}
     >
       <header className="flex items-center gap-2 border-b border-line p-2 pl-4">

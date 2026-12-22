@@ -264,7 +264,7 @@ export function PermissionsLayer({
         onDismiss={() => setSendFailed(false)}
       />
       {waiting && pending.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 top-[5.25rem] z-20 flex justify-center px-3">
+        <div className="pointer-events-none fixed inset-x-0 top-[7.5rem] z-20 flex justify-center px-3 lg:top-[5.25rem]">
           <button
             ref={pillRef}
             type="button"
@@ -282,7 +282,6 @@ export function PermissionsLayer({
           title={view ? view.headline : "Cette demande n'attend plus"}
           subtitle={view ? requesterText(view.who) : "Passez à la suivante"}
           icon={view ? renderAvatar(current.request.agentId) : <span aria-hidden="true">⏳</span>}
-          iconClassName="bg-transparent"
           onClose={() => setOpen(null)}
         >
           <div className="space-y-4">

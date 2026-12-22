@@ -8,21 +8,17 @@ import { useAuthMode } from "./auth-mode-context";
 import { ClerkAccountMenu } from "./clerk-account-menu";
 
 /**
- * Bouton de compte de l'en-tête, selon le mode : Clerk (avatar, déconnexion), développement sans
+ * Bouton de compte (barre du bas ou en-tête), selon le mode : Clerk (avatar, déconnexion), développement sans
  * Clerk (mode annoncé, pas de compte), rien quand rien n'est configuré (aucune page n'est servie).
  */
 export function AccountMenuSlot({
   onOpenComputerSettings,
-  onOpenWorkflows,
-  onOpenDeliverables,
-  onOpenTools,
   triggerRef,
+  variant,
 }: {
   onOpenComputerSettings: () => void;
-  onOpenWorkflows: () => void;
-  onOpenDeliverables: () => void;
-  onOpenTools: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  variant: "bar" | "header";
 }) {
   const mode = useAuthMode();
   const { state } = useCompany();
@@ -32,10 +28,8 @@ export function AccountMenuSlot({
       <ClerkAccountMenu
         companyName={companyName}
         onOpenComputerSettings={onOpenComputerSettings}
-        onOpenWorkflows={onOpenWorkflows}
-        onOpenDeliverables={onOpenDeliverables}
-        onOpenTools={onOpenTools}
         triggerRef={triggerRef}
+        variant={variant}
       />
     );
   }
@@ -44,13 +38,9 @@ export function AccountMenuSlot({
       <AccountMenu
         view={accountMenuView({ mode: "dev-user", identity: null, companyName })}
         imageUrl={null}
-        onPick={(key) => {
-          if (key === "workflows") onOpenWorkflows();
-          else if (key === "deliverables") onOpenDeliverables();
-          else if (key === "tools") onOpenTools();
-          else onOpenComputerSettings();
-        }}
+        onPick={onOpenComputerSettings}
         triggerRef={triggerRef}
+        variant={variant}
       />
     );
   }
