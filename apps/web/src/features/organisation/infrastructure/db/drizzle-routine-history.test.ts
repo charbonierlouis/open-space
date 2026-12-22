@@ -19,7 +19,7 @@ let database: Awaited<ReturnType<typeof createPgliteDatabase>>;
 beforeAll(async () => {
   database = await createPgliteDatabase();
   await database.reset();
-});
+}, 60_000);
 afterAll(() => database.close());
 
 it("20 exécutions : une seule requête sur les exécutions de workflow", async () => {

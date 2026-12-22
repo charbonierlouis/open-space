@@ -411,6 +411,16 @@ export class DrizzleWorkflowRunRepository implements WorkflowRunRepository {
     return row ? toWorkflowRun(row) : null;
   }
 
+  async listLatestByTasks(taskIds: readonly Id[]): Promise<WorkflowRun[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .selectDistinctOn([workflowRuns.taskId])
+      .from(workflowRuns)
+      .where(this.mine(inArray(workflowRuns.taskId, [...taskIds])))
+      .orderBy(workflowRuns.taskId, desc(workflowRuns.createdAt), desc(workflowRuns.id));
+    return rows.map(toWorkflowRun);
+  }
+
   async listActive(): Promise<WorkflowRun[]> {
     const rows = await this.db
       .select()

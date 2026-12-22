@@ -1,3 +1,4 @@
+import type { Id } from "@open-space/shared/domain";
 import { estimateRunsPerWeek } from "../domain/routine-summary";
 import {
   nextOccurrences,
@@ -7,7 +8,7 @@ import {
   type RoutineBlocked,
   type RoutineLastResult,
 } from "../domain/routine";
-import { currentStep } from "../domain/workflow-run";
+import { currentStep, workflowProgress } from "../domain/workflow-run";
 import type { OrganisationTransaction } from "./ports";
 
 /** Combien d'exécutions à venir la liste affiche (aperçu du réglage). */
@@ -44,11 +45,25 @@ export async function routineView(
           taskId: run.taskId,
         }
       : null;
+  const lastResult = routineLastResult(lastTask ?? null, await tx.routines.latestSkip(routine.id));
   return {
     routine,
     nextRuns: routine.status === "active" ? nextOccurrences(routine, now, PREVIEW_RUNS) : [],
-    lastResult: routineLastResult(lastTask ?? null, await tx.routines.latestSkip(routine.id)),
+    lastResult: await withProgress(tx, routine, lastTask?.id, lastResult),
     blocked,
     runsPerWeek: estimateRunsPerWeek(routine.schedule, routine.timeZone, now),
   };
+}
+
+/** Ajoute l'avancement du workflow au résultat d'une exécution ; une échéance sautée n'en a pas. */
+async function withProgress(
+  tx: OrganisationTransaction,
+  routine: Routine,
+  lastTaskId: Id | undefined,
+  result: RoutineLastResult | null,
+): Promise<RoutineLastResult | null> {
+  if (!result || !lastTaskId || routine.assignee.kind !== "workflow") return result;
+  if (result.kind.startsWith("skipped_")) return result;
+  const run = await tx.workflowRuns.latestByTask(lastTaskId);
+  return run ? { ...result, workflowProgress: workflowProgress(run) } : result;
 }

@@ -386,6 +386,13 @@ class Session {
         ) ?? null,
       latestByTask: async (taskId) =>
         mostRecent([...this.view().workflowRuns.values()].filter((run) => run.taskId === taskId)),
+      listLatestByTasks: async (taskIds) =>
+        [...new Set(taskIds)].flatMap(
+          (taskId) =>
+            mostRecent(
+              [...this.view().workflowRuns.values()].filter((run) => run.taskId === taskId),
+            ) ?? [],
+        ),
       listActive: async () => byCreation(this.view().workflowRuns.values()).filter(isRunActive),
       findByAgentRequest: async (requestId) =>
         [...this.view().workflowRuns.values()].find(
