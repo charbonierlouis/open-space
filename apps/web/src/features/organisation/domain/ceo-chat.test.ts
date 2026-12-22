@@ -470,3 +470,66 @@ describe("describeChatFailure : un message clair pour chaque raison", () => {
     expect(failure.canRetry).toBe(true);
   });
 });
+
+describe("recrutement proposé par le CEO (#302)", () => {
+  const recruitment = {
+    profileId: "reviewer",
+    jobTitle: "Relectrice de code",
+    officeId: "studio",
+    reason: "r",
+  };
+  const pending = { recruitment, decision: { status: "pending" } } as const;
+
+  it("l'historique le rappelle dans le texte, jamais en `proposal` (le contrat exige un agent)", () => {
+    const history = toHistory([
+      message(2, { content: "Je propose.", proposal: pending }),
+      message(4, {
+        content: "",
+        proposal: { recruitment, decision: { status: "declined", at: 9 } },
+      }),
+    ]);
+    expect(history).toEqual([
+      {
+        author: "ceo",
+        text: "Je propose.\n[recrutement proposé « Relectrice de code » : en attente]",
+      },
+      { author: "ceo", text: "[recrutement proposé « Relectrice de code » : refusé]" },
+    ]);
+  });
+
+  it("un texte à la borne garde son rappel, sans dépasser le protocole", () => {
+    const [turn] = toHistory([
+      message(2, { content: "x".repeat(MAX_CEO_CHAT_TURN_LENGTH), proposal: pending }),
+    ]);
+    expect(turn?.text).toHaveLength(MAX_CEO_CHAT_TURN_LENGTH);
+    expect(turn?.text).toContain("[recrutement proposé");
+  });
+
+  it("le contexte porte places et effectif (sauf bureau du CEO) et les profils non embauchés", () => {
+    const context = buildChatContext({
+      now: 1,
+      timeZone: "UTC",
+      offices: [
+        officeFixture({ id: "ceo-office", kind: "ceo" }),
+        officeFixture({ id: "studio", seats: 4 }),
+      ],
+      team: [],
+      agents: [
+        agentFixture({ id: "ceo", kind: "ceo", officeId: "ceo-office" }),
+        agentFixture({ id: "rose", officeId: "studio", profileId: "reviewer" }),
+      ],
+      tasks: [],
+      routines: [],
+    });
+    expect(context.offices[0]).not.toHaveProperty("seats");
+    expect(context.offices[0]).not.toHaveProperty("headcount");
+    expect(context.offices[1]).toMatchObject({ seats: 4, headcount: 1 });
+    const ids = context.recruitableProfiles?.map((profile) => profile.profileId);
+    expect(ids).toContain("frontend-developer");
+    expect(ids).not.toContain("reviewer");
+    expect(context.recruitableProfiles?.[0]).toEqual({
+      profileId: "frontend-developer",
+      role: "Développeuse de sites et d'applis",
+    });
+  });
+});

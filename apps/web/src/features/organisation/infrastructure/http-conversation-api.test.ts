@@ -337,3 +337,70 @@ describe("écritures", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({});
   });
 });
+
+describe("HttpConversationApi : routine et recrutement acceptés (#302)", () => {
+  const withProposal = (proposal: unknown) => ({ ...ceo, proposal });
+  const recruitment = {
+    profileId: "reviewer",
+    jobTitle: "Relectrice de code",
+    officeId: "o",
+    reason: "Parce que.",
+  };
+  const hired = { status: "accepted", agentId: "a9", agentName: "Rose (2)", at: 9 };
+  const answer = (body: unknown) =>
+    new HttpConversationApi(fakeFetch(() => json(200, body)).fetchFn);
+
+  it("accept d'une routine : `{ message, routine }` est un succès, sans tâche", async () => {
+    const message = withProposal({
+      routine: {
+        title: "Rapport",
+        description: null,
+        officeId: "o",
+        agentId: "a",
+        schedule: { kind: "daily", time: { hour: 8, minute: 0 } },
+        timeZone: "UTC",
+        reason: "Parce que.",
+      },
+      decision: { status: "accepted", routineId: "ro-1", at: 9 },
+    });
+    expect(await answer({ message, routine: { id: "ro-1" } }).accept("m2")).toEqual({
+      ok: true,
+      value: { message, task: null },
+    });
+  });
+
+  it("accept d'un recrutement : `{ message, agent }` est un succès, le nom final est gardé", async () => {
+    const message = withProposal({ recruitment, decision: hired });
+    expect(await answer({ message, agent: { id: "a9" } }).accept("m2")).toEqual({
+      ok: true,
+      value: { message, task: null },
+    });
+  });
+
+  it("accept d'une tâche sans `task` dans la réponse : indisponible", async () => {
+    expect(await answer({ message: accepted }).accept("m2")).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+
+  it("relit un recrutement dans ses trois états ; hors forme : indisponible", async () => {
+    const read = (proposal: unknown) =>
+      answer({
+        conversation: { id: "conv-1" },
+        messages: [withProposal(proposal)],
+        nextBefore: null,
+        unreadCount: 0,
+      }).history();
+    for (const decision of [{ status: "pending" }, hired, { status: "declined", at: 9 }]) {
+      const proposal = { recruitment, decision };
+      expect(await read(proposal)).toMatchObject({ ok: true, value: { messages: [{ proposal }] } });
+    }
+    for (const proposal of [
+      { recruitment: { ...recruitment, jobTitle: 1 }, decision: { status: "pending" } },
+      { recruitment, decision: { ...hired, agentName: undefined } },
+    ]) {
+      expect((await read(proposal)).ok).toBe(false);
+    }
+  });
+});

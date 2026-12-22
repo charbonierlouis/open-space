@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { conversationMessageFixture } from "../../../testing/organisation-fixtures";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ConversationMessage } from "../domain/conversation";
-import type { ProposalDecision, RoutineProposalDecision } from "../domain/task-proposal";
+import type {
+  ProposalDecision,
+  RecruitmentProposalDecision,
+  RoutineProposalDecision,
+} from "../domain/task-proposal";
 import {
   GROUP_GAP_MS,
   availabilityBanner,
@@ -593,5 +597,57 @@ describe("lapsedProposalNote : la proposition retirée de la réponse est signal
     const current = state({ lapsedProposals: ["m-2"] });
     expect(lapsedProposalNote(current, "m-2")).toBe("La proposition n'est plus valable.");
     expect(lapsedProposalNote(current, "m-1")).toBeNull();
+  });
+});
+
+describe("proposalCardView : la carte « Recrutement proposé » (#304)", () => {
+  const recruitment = {
+    profileId: "reviewer",
+    jobTitle: "Relectrice de code",
+    officeId: "studio",
+    reason: "Personne ne relit.",
+  };
+  const directory = {
+    officeName: (id: string) => (id === "studio" ? "Studio Web" : null),
+    agentName: () => null,
+  };
+  const idle = { busy: false, error: null };
+  const proposed = (decision: RecruitmentProposalDecision) =>
+    conversationMessageFixture({ author: "ceo", proposal: { recruitment, decision } });
+
+  it("en attente : métier, bureau, raison, Accepter et Refuser ; ni agent ni « Modifier »", () => {
+    expect(cardView(proposed({ status: "pending" }), idle, directory)).toMatchObject({
+      kind: "recruitment",
+      kindLabel: "Recrutement proposé",
+      title: "Relectrice de code",
+      description: null,
+      officeName: "Studio Web",
+      agentName: null,
+      reason: "Personne ne relit.",
+      statusLabel: null,
+      createLabel: "Accepter",
+      declineLabel: "Refuser",
+      actions: { create: true, edit: false, decline: true },
+    });
+  });
+
+  it("acceptée : le nom final vient de la décision, même si l'agent est parti depuis", () => {
+    const decision = { status: "accepted", agentId: "a", agentName: "Rose (2)", at: 1 } as const;
+    expect(cardView(proposed(decision), idle, directory)).toMatchObject({
+      status: "accepted",
+      statusLabel: "Accepté : Rose (2) a rejoint l'équipe",
+      actions: { create: false, edit: false, decline: false },
+    });
+  });
+
+  it("refusée, et occupée pendant l'appel", () => {
+    expect(cardView(proposed({ status: "declined", at: 1 }), idle, directory)?.statusLabel).toBe(
+      "Refusé",
+    );
+    const busy = { busy: true, error: null };
+    expect(cardView(proposed({ status: "pending" }), busy, directory)).toMatchObject({
+      createLabel: "Recrutement…",
+      actions: { create: false, edit: false, decline: false },
+    });
   });
 });
