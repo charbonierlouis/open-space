@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatContext, chatRequest } from "../../testing/ceo-chat-fixtures";
+import { chatContext, chatRequest, recruitmentContext } from "../../testing/ceo-chat-fixtures";
 import type { CeoChatHooks } from "../../application/ports/ceo-chat-responder";
 import { createCeoChatServer, createCeoChatTools } from "./ceo-chat-server";
 import {
@@ -30,13 +30,20 @@ const build = (model = "") => {
 
 const signal = { signal: new AbortController().signal, toolUseID: "u1", requestId: "q1" };
 
-describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () => {
+describe("buildCeoChatOptions : aucun outil du SDK, cinq outils internes", () => {
   it("désactive tous les outils intégrés et pré-approuve seulement les quatre outils internes", () => {
     const o = build();
     expect(o.tools).toEqual([]);
     expect(o.allowedTools).toEqual([...CEO_CHAT_ALLOWED_TOOLS]);
     expect(CEO_CHAT_ALLOWED_TOOLS).toEqual(
-      ["list_team", "list_tasks", "list_routines", "propose_task", "propose_routine"].map(
+      [
+        "list_team",
+        "list_tasks",
+        "list_routines",
+        "propose_task",
+        "propose_routine",
+        "propose_recruitment",
+      ].map(
         (name) => `mcp__${CEO_CHAT_SERVER_NAME}__${name}`,
       ),
     );
@@ -56,7 +63,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
     expect(o.strictMcpConfig).toBe(true);
     const tools = createCeoChatTools(chatContext(), hooks());
     expect(tools.map((t) => t.name)).toEqual(
-      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine"),
+      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine" && n !== "propose_recruitment"),
     );
     const registered = (
       createCeoChatServer(chatContext(), hooks()) as unknown as {
@@ -64,7 +71,7 @@ describe("buildCeoChatOptions : aucun outil du SDK, quatre outils internes", () 
       }
     ).instance._registeredTools;
     expect(Object.keys(registered).sort()).toEqual(
-      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine").sort(),
+      CEO_CHAT_TOOL_NAMES.filter((n) => n !== "propose_routine" && n !== "propose_recruitment").sort(),
     );
   });
 
@@ -318,5 +325,48 @@ describe("propose_routine (#226) : réservé au protocole 30", () => {
     expect(refused.content[0]?.text).toContain("planning invalide");
     expect((await handler(args, {})).isError).toBeUndefined();
     expect(seen).toEqual([args, args]);
+  });
+});
+
+describe("propose_recruitment (#301) : réservé au protocole 31", () => {
+  const names = (recruitmentProposals?: boolean) =>
+    createCeoChatTools(recruitmentContext(), hooks(), { recruitmentProposals }).map((t) => t.name);
+
+  it("n'est ni déclaré ni annoncé sans l'option", () => {
+    expect(names()).not.toContain("propose_recruitment");
+    expect(build().systemPrompt).not.toContain("propose_recruitment");
+    const prompt = buildCeoChatPrompt(chatRequest({ context: recruitmentContext() }));
+    expect(prompt).not.toContain("recruitableProfiles");
+  });
+
+  it("est déclaré avec sa consigne, et les profils recrutables figurent dans les données", () => {
+    expect(names(true)).toContain("propose_recruitment");
+    const options = buildCeoChatOptions({
+      model: "",
+      cwd: "/tmp/x",
+      abortController: new AbortController(),
+      server: createCeoChatServer(recruitmentContext(), hooks(), { recruitmentProposals: true }),
+      recruitmentProposals: true,
+    });
+    expect(options.systemPrompt).toContain("propose_recruitment");
+    const prompt = buildCeoChatPrompt(chatRequest({ context: recruitmentContext() }), {
+      recruitmentProposals: true,
+    });
+    expect(prompt).toContain("database-expert");
+  });
+
+  it("transmet les arguments au cas d'usage ; un refus devient un résultat d'outil en erreur", async () => {
+    const tool = createCeoChatTools(
+      recruitmentContext(),
+      hooks({ proposeRecruitment: () => ({ accepted: false, message: "bureau plein" }) }),
+      { recruitmentProposals: true },
+    ).find((t) => t.name === "propose_recruitment")!;
+    const handler = tool.handler as unknown as (
+      args: unknown,
+      extra: unknown,
+    ) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }>;
+    const out = await handler({}, {});
+    expect(out.isError).toBe(true);
+    expect(out.content[0]?.text).toContain("bureau plein");
   });
 });
