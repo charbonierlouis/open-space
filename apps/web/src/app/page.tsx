@@ -1,6 +1,7 @@
 import { BridgeConnectionProvider } from "@/features/bridge-connection/ui/bridge-connection-provider";
 import { ClaudeConnectionProvider } from "@/features/bridge-connection/ui/claude-connection-provider";
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
+import { AmbianceHost } from "./ambiance-host";
 import { AgentActionsHost } from "./agent-actions-host";
 import { CeoChatProvider } from "./ceo-chat-provider";
 import { ClaudeLoginAccessHost } from "./claude-login-access-host";
@@ -28,7 +29,9 @@ export default function Home() {
                       <MyDayProvider>
                         <WorkflowRunsHost>
                           <main className="relative flex-1">
-                            <AppShell />
+                            <AmbianceHost>
+                              <AppShell />
+                            </AmbianceHost>
                           </main>
                         </WorkflowRunsHost>
                       </MyDayProvider>

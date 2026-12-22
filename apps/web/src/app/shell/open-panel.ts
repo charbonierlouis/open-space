@@ -134,9 +134,9 @@ export function announcementHost(panel: OpenPanel): "header" | "window" {
   return panel === null ? "header" : "window";
 }
 
-/** Texte de la fenêtre Réglages (pas encore de réglages propres hors « Réglages avancés »). */
+/** Texte de la fenêtre Réglages, sous les réglages d'affichage (#245). */
 export const SETTINGS_HELP =
-  "Les réglages arrivent bientôt. En attendant, les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";
+  "Les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";
 
 /**
  * Où s'affichent les demandes d'autorisation : sur la page, dans la fenêtre ouverte, ou nulle part
