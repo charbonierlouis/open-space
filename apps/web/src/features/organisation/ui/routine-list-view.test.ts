@@ -301,11 +301,11 @@ describe("routineCards : routine bloquée (workflow en pause)", () => {
     taskId: "task-1",
   };
 
-  it("affiche l'état « Bloquée » à la place du dernier résultat « en cours »", () => {
+  it("affiche l'étape en pause à la place du dernier résultat « en cours »", () => {
     const [card] = cards([
       routineListingFixture({ blocked, lastResult: { kind: "running", dueAt: monday } }),
     ]);
-    expect(card?.lastShort).toEqual({ text: "⏸ Bloquée", tone: "warning" });
+    expect(card?.lastShort).toEqual({ text: "⏸ En pause : Revue de code", tone: "warning" });
     expect(card?.lastResultText).toBe("Bloquée : étape « Revue de code » en échec");
     expect(card?.blocked).toMatchObject({
       taskId: "task-1",
@@ -326,5 +326,49 @@ describe("routineCards : routine bloquée (workflow en pause)", () => {
     expect(active?.upcoming).toBe("lundi 14 décembre à 8:00");
     const [paused] = cards([routineListingFixture({ blocked, nextRuns: [], status: "paused" })]);
     expect(paused?.upcoming).toBeNull();
+  });
+});
+
+describe("routineCards : avancement d'une routine workflow (#234)", () => {
+  const assignee = { kind: "workflow", workflowId: "dev-reviewed" } as const;
+  const last = (
+    kind: "running" | "to_validate",
+    status: "running" | "done" | "stopped",
+  ): Parameters<typeof routineListingFixture>[0] => ({
+    assignee,
+    lastResult: {
+      kind,
+      dueAt: monday,
+      workflowProgress: { stepIndex: 2, stepCount: 4, stepTitle: "Dév", status },
+    },
+  });
+
+  it("le dernier résultat dit l'étape et l'état", () => {
+    const text = (listing: Parameters<typeof routineListingFixture>[0]) =>
+      cards([routineListingFixture(listing)])[0]?.lastShort?.text;
+    expect(text(last("running", "running"))).toBe("Étape 2/4 : Dév (en cours)");
+    expect(text(last("to_validate", "done"))).toBe("Terminé · à valider");
+    expect(text(last("to_validate", "stopped"))).toBe("Arrêté à l'étape 2/4 · à valider");
+  });
+
+  it("un serveur plus ancien (champ absent) garde l'affichage actuel", () => {
+    const [card] = cards([
+      routineListingFixture({ assignee, lastResult: { kind: "running", dueAt: monday } }),
+    ]);
+    expect(card?.lastShort).toEqual({ text: "En cours", tone: "waiting" });
+  });
+
+  it("workflow supprimé : un message clair, seulement quand la liste des workflows est connue", () => {
+    const gone = routineListingFixture({ assignee: { kind: "workflow", workflowId: "parti" } });
+    const message = (workflowsKnown: boolean) =>
+      routineCards([gone], { ...names, workflowsKnown }, NOW)[0]?.missingWorkflow;
+    expect(message(true)).toBe(
+      "Le workflow de cette routine n'existe plus : elle ne se lancera pas. Choisissez-en un autre avec « Modifier ».",
+    );
+    expect(message(false)).toBeNull();
+    const kept = routineListingFixture({ assignee });
+    expect(
+      routineCards([kept], { ...names, workflowsKnown: true }, NOW)[0]?.missingWorkflow,
+    ).toBeNull();
   });
 });
