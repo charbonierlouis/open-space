@@ -8,7 +8,7 @@ const FILL = {
 
 function Row({ row }: { row: UsageRow }) {
   return (
-    <li className="rounded-2xl border border-line bg-surface2 p-4">
+    <li>
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm font-bold">{row.title}</span>
         <span className="text-sm font-bold">{row.valueText}</span>
@@ -21,7 +21,7 @@ function Row({ row }: { row: UsageRow }) {
           aria-valuemax={100}
           aria-valuenow={row.barPercent}
           aria-valuetext={`${row.barPercent} %`}
-          className="mt-2 h-2 overflow-hidden rounded-full bg-line"
+          className="mt-2 h-3 overflow-hidden rounded-full border border-line-strong bg-night"
         >
           <div
             className={`h-full rounded-full ${FILL[row.level]}`}

@@ -8,10 +8,10 @@ import {
   type ClaudeLoginFailureView,
 } from "./claude-login-view";
 import { useEffect, useId } from "react";
+import { BUTTON } from "@/shared/ui/button";
+import { Callout } from "@/shared/ui/callout";
 
-const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
-const primary = `min-h-11 self-start rounded-xl bg-accent px-5 text-sm font-bold text-on-accent hover:bg-accent-hover ${focusRing}`;
+const COMMAND = "rounded-xl bg-night px-3 py-2 font-mono text-[13px] break-all text-ink select-all";
 
 /** Notification « Claude est connecté » : visible 6 s, puis retour au repos. */
 const TOAST_MS = 6_000;
@@ -40,7 +40,7 @@ export function ClaudeLoginHeaderView({
         type="button"
         onClick={onClick}
         aria-describedby={failure ? failureId : undefined}
-        className={`flex h-12 items-center rounded-2xl bg-accent px-4 text-sm font-bold text-on-accent shadow-[0_2px_12px_rgba(79,70,229,0.35)] hover:bg-accent-hover ${focusRing} max-sm:px-3`}
+        className={`${BUTTON.primary} h-12 hover:bg-accent-hover max-sm:px-3`}
       >
         {button.label}
       </button>
@@ -48,15 +48,19 @@ export function ClaudeLoginHeaderView({
         <div
           id={failureId}
           role="alert"
-          className={`absolute top-full right-0 z-30 mt-2 flex w-72 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-2xl p-4 shadow-[0_6px_20px_rgba(28,27,34,0.2)] ${failure.tone === "error" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning"}`}
+          className={`absolute top-full right-0 z-30 mt-2 flex w-72 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-xl border bg-surface2 p-4 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.5)] ${failure.tone === "error" ? "border-danger" : "border-warning"}`}
         >
-          <p className="text-sm font-extrabold">{failure.title}</p>
-          <p className="text-[13px] leading-relaxed">{failure.body}</p>
-          {failure.command && (
-            <code className="rounded-[10px] bg-surface2 px-3 py-2 font-mono text-[13px] text-muted select-all">
-              {failure.command}
-            </code>
-          )}
+          <p className="text-sm font-bold">
+            <span
+              aria-hidden="true"
+              className={failure.tone === "error" ? "text-danger" : "text-warning"}
+            >
+              ⚠{" "}
+            </span>
+            {failure.title}
+          </p>
+          <p className="text-[13px] leading-relaxed text-muted">{failure.body}</p>
+          {failure.command && <code className={COMMAND}>{failure.command}</code>}
         </div>
       )}
     </div>
@@ -72,14 +76,13 @@ export function ClaudeLoginPanel() {
     case "offer":
       return (
         <>
-          <section className="flex flex-col gap-3.5 rounded-2xl bg-warning/10 p-4">
-            <h3 className="text-[15px] font-extrabold text-warning">{view.title}</h3>
-            <p className="text-sm leading-relaxed text-warning">{view.body}</p>
-            <button type="button" onClick={startLogin} className={primary}>
-              {view.action}
-            </button>
-          </section>
-          <p className="text-[13px] leading-relaxed text-ink">{view.reassurance}</p>
+          <Callout tone="warning" title={view.title}>
+            <p className="text-sm leading-relaxed text-muted">{view.body}</p>
+          </Callout>
+          <button type="button" onClick={startLogin} className={BUTTON.primary}>
+            {view.action}
+          </button>
+          <p className="text-[13px] leading-relaxed text-muted">{view.reassurance}</p>
         </>
       );
     case "starting":
@@ -91,48 +94,39 @@ export function ClaudeLoginPanel() {
     case "waiting":
       return (
         <>
-          <section
-            role="status"
-            className="flex flex-col gap-3 rounded-2xl bg-accent/10 p-4 text-ink"
-          >
-            <h3 className="text-[15px] font-extrabold">{view.title}</h3>
-            <p className="text-sm leading-relaxed text-ink">{view.body}</p>
-            <p className="flex items-center gap-2.5 text-sm font-semibold text-ink">
+          <Callout tone="info" title={view.title} role="status">
+            <p className="text-sm leading-relaxed text-muted">{view.body}</p>
+            <p className="flex items-center gap-2.5 text-sm font-bold">
               <span
                 aria-hidden="true"
                 className="size-2 rounded-full bg-accent motion-safe:animate-pulse"
               />
               {view.hint}
             </p>
-          </section>
-          <p className="text-[13px] leading-relaxed text-ink">{view.footnote}</p>
+          </Callout>
+          <p className="text-[13px] leading-relaxed text-muted">{view.footnote}</p>
         </>
       );
     case "failed":
       return (
-        <section
+        <Callout
+          tone={view.tone === "error" ? "danger" : "warning"}
+          title={view.title}
           role="alert"
-          className={`flex flex-col gap-3 rounded-2xl p-4 ${view.tone === "error" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning"}`}
         >
-          <h3 className="text-[15px] font-extrabold">{view.title}</h3>
-          <p className="text-sm leading-relaxed">{view.body}</p>
-          {view.command && (
-            <code className="rounded-[10px] bg-surface2 px-3 py-2.5 font-mono text-[13px] text-muted select-all">
-              {view.command}
-            </code>
-          )}
-          <button type="button" onClick={startLogin} className={primary}>
+          <p className="text-sm leading-relaxed text-muted">{view.body}</p>
+          {view.command && <code className={COMMAND}>{view.command}</code>}
+          <button type="button" onClick={startLogin} className={`self-start ${BUTTON.primary}`}>
             {view.retry}
           </button>
-        </section>
+        </Callout>
       );
     case "manual":
       return (
-        <section className="flex flex-col gap-2.5 rounded-2xl bg-warning/10 p-4 text-warning">
-          <h3 className="text-[15px] font-extrabold">{view.title}</h3>
-          <p className="text-sm leading-relaxed">{view.body}</p>
-          <p className="text-[13px] leading-relaxed text-ink">{view.note}</p>
-        </section>
+        <Callout tone="warning" title={view.title}>
+          <p className="text-sm leading-relaxed text-muted">{view.body}</p>
+          <p className="text-[13px] leading-relaxed text-muted">{view.note}</p>
+        </Callout>
       );
   }
 }
@@ -150,24 +144,10 @@ export function ClaudeConnectedToast() {
     <div className="pointer-events-none fixed top-[9.5rem] right-6 z-40 max-sm:inset-x-3 max-sm:right-3">
       <div role="status" className={toast ? undefined : "sr-only"}>
         {toast && (
-          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-success/10 px-[18px] py-3.5 shadow-[0_6px_20px_rgba(28,27,34,0.15)]">
-            <svg
-              aria-hidden="true"
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="var(--color-success)"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M20 6L9 17l-5-5" />
-            </svg>
-            <div className="flex flex-col gap-0.5">
-              <strong className="text-sm text-success">{toast.title}</strong>
-              <span className="text-[13px] text-success">{toast.detail}</span>
-            </div>
+          <div className="pointer-events-auto shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+            <Callout tone="success" title={toast.title}>
+              <p className="text-[13px] text-muted">{toast.detail}</p>
+            </Callout>
           </div>
         )}
       </div>

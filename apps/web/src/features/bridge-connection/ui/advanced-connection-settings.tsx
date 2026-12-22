@@ -2,13 +2,11 @@
 
 import { APP_PROTOCOL_RANGE } from "../domain/protocol-compatibility";
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { BUTTON } from "@/shared/ui/button";
+import { FIELD } from "@/shared/ui/surface";
 import { currentOrigin } from "../infrastructure/browser-environment";
 import { useSharedBridgeConnection } from "./bridge-connection-provider";
 import { ADVANCED_TEXT, diagnosticLines, portError } from "./advanced-connection-view";
-
-const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-focus-halo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
-const button = `min-h-11 rounded-2xl px-5 text-sm font-bold ${focusRing} disabled:cursor-not-allowed disabled:opacity-50`;
 
 /** Section « Réglages avancés » : port de l'assistant et oubli du code (mots techniques tolérés ici). */
 export function AdvancedConnectionSettings() {
@@ -59,13 +57,9 @@ export function AdvancedConnectionSettings() {
             onChange={(event) => setPort(event.target.value)}
             aria-invalid={error !== null}
             aria-describedby={`${uid}-port-help${error ? ` ${uid}-port-err` : ""}`}
-            className={`min-h-11 w-40 rounded-xl border border-line-strong bg-night px-3 py-2 font-mono text-sm ${focusRing}`}
+            className={`${FIELD} min-w-0 flex-1 font-mono`}
           />
-          <button
-            type="submit"
-            disabled={error !== null || port === ""}
-            className={`${button} border border-line-strong enabled:hover:bg-surface2`}
-          >
+          <button type="submit" disabled={error !== null || port === ""} className={BUTTON.primary}>
             {ADVANCED_TEXT.applyPort}
           </button>
         </div>
@@ -94,7 +88,7 @@ export function AdvancedConnectionSettings() {
         <button
           type="button"
           onClick={forget}
-          className={`${button} text-danger enabled:hover:bg-danger/10`}
+          className={`${BUTTON.discrete} !text-danger enabled:hover:!bg-danger/10`}
         >
           {ADVANCED_TEXT.forget}
         </button>
