@@ -112,3 +112,13 @@ describe("bornes alignées sur le domaine Organisation", () => {
     expect(MAX_WORKSTATIONS).toBe(MAX_OFFICE_SEATS);
   });
 });
+
+describe("orientation des postes (maquette, #390)", () => {
+  it("les agents font face à +X, donc au trois quarts face à la caméra", () => {
+    for (const station of computeOfficeLayout({ seats: 6 }).workstations) {
+      // L'avant d'un personnage est -Z local.
+      expect(-Math.sin(station.rotationY)).toBeCloseTo(1);
+      expect(-Math.cos(station.rotationY)).toBeCloseTo(0);
+    }
+  });
+});

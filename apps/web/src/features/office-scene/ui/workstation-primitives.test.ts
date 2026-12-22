@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ROOM_AMBIANCES, type RoomAmbiance } from "../domain/ambiance-furniture";
 import { computeOfficeLayout } from "../domain/office-layout";
 import { buildWorkstationPrimitives } from "./workstation-primitives";
 
@@ -52,10 +53,26 @@ describe("buildWorkstationPrimitives", () => {
     expect(turned!.rotationY).toBeCloseTo(Math.PI);
   });
 
-  it("varie la couleur des chaises d'un poste à l'autre", () => {
-    const chairs = parts.filter((b) => b.part === "chair-seat");
-    expect(chairs).toHaveLength(6);
-    expect(new Set(chairs.map((c) => c.color)).size).toBeGreaterThan(1);
+  it("chaises assorties dans une pièce, et propres à chaque ambiance (maquette)", () => {
+    const seatColor = (ambiance: RoomAmbiance) => {
+      const chairs = buildWorkstationPrimitives(layout.workstations, ambiance).filter(
+        (p) => p.part === "chair-seat",
+      );
+      expect(chairs).toHaveLength(6);
+      expect(new Set(chairs.map((c) => c.color)).size).toBe(1);
+      return chairs[0]!.color;
+    };
+    expect(new Set(ROOM_AMBIANCES.map(seatColor)).size).toBe(4);
+  });
+
+  it("détaille le poste de la maquette : feuille, café, écran décalé sur la gauche", () => {
+    const names = new Set(parts.map((p) => p.part));
+    for (const name of ["paper", "paper-line", "mug-coffee", "keyboard-keys"]) {
+      expect(names, name).toContain(name);
+    }
+    const station = { id: "w", position: { x: 0, z: 0 }, rotationY: 0 };
+    const screen = buildWorkstationPrimitives([station]).find((p) => p.part === "monitor-screen")!;
+    expect(screen.position[0]).toBeLessThan(-0.3);
   });
 
   it("ne contient plus de marqueur d'agent : les personnages ont leurs propres pièces", () => {

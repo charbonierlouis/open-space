@@ -157,6 +157,30 @@ describe("murs, cloisons, portes", () => {
   });
 });
 
+describe("décor de la maquette (#390)", () => {
+  const partsOf = (inputs: OfficeRoomInput[]) =>
+    buildScenePrimitives(computeFloorPlan(inputs), null);
+  const names = (ambiance: OfficeRoomInput["ambiance"]) =>
+    new Set(partsOf([room("a", 0, 0, ambiance)]).map((p) => p.part));
+
+  it("chaque ambiance a son tapis sous les postes et son décor mural", () => {
+    for (const ambiance of ROOM_AMBIANCES) expect(names(ambiance)).toContain("desk-rug");
+    for (const name of ["clock-face", "picture-frame", "window-mullion"]) {
+      expect(names("light_wood"), name).toContain(name);
+    }
+    expect(names("gaming")).toContain("picture-frame");
+    expect(names("garden")).toContain("ivy");
+    for (const name of ["clock-face", "picture-frame"]) expect(names("carpet")).toContain(name);
+    expect(names("carpet")).toContain("whiteboard-note");
+  });
+
+  it("le décor mural disparaît avec le mur (pièce derrière une voisine)", () => {
+    const frames = (inputs: OfficeRoomInput[]) => ofPart(partsOf(inputs), "picture-frame").length;
+    const alone = frames([room("a", 0, 0)]);
+    expect(frames([room("a", 0, 0), room("b", 0, 1)])).toBeLessThan(2 * alone);
+  });
+});
+
 describe("mobilier et emplacements libres", () => {
   it("chaque meuble du catalogue produit des pièces, dans la cellule de sa pièce", () => {
     for (const ambiance of ROOM_AMBIANCES) {
@@ -238,7 +262,7 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     expect(new Set(groups.map((g) => `${g.shape}:${g.emissive}`)).size).toBe(groups.length);
     expect(groups.length).toBe(GROUP_COUNT);
     expect(groups.some((g) => g.shape === "hemisphere" && g.emissive)).toBe(false);
-    expect(parts.length).toBeLessThan(6000);
+    expect(parts.length).toBeLessThan(8000);
   });
 
   it("n'instancie aucun personnage : chaque agent est un avatar animé à part (#8)", () => {
