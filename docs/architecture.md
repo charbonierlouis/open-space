@@ -4887,6 +4887,29 @@ agent_not_in_office`, `404 not_found`, `429`. `officeId` se déduit de l'agent o
   valable. » (jamais de message vide ni de refus payant). Une réponse sans texte ni proposition reste
   refusée (422).
 
+#### Proposition de recrutement par le CEO (#251, #302, #304)
+
+Même mécanique que la tâche et la routine : le CEO propose, rien n'est créé sans clic, le serveur
+revalide tout au clic.
+
+- **Contexte envoyé au CEO** : `recruitableProfiles` (catalogue intégré moins les profils déjà
+  embauchés ; jamais un profil personnalisé) et, par bureau, `seats` / `headcount`. Le bureau du CEO
+  n'a ni l'un ni l'autre : on n'y embauche pas, le bridge refuse donc de le proposer. Avant la v31,
+  `BridgeCeoChatLink` retire ces champs et le CEO n'a pas l'outil.
+- **Enregistrement** : `proposal: { "kind": "recruitment", "profileId", "officeId", "reason" }`,
+  validé par `createRecruitmentProposal` (profil du catalogue, bureau qui embauche, profil libre,
+  place libre, raison bornée). Invalide : règle `proposalDropped`, texte de repli « Ma proposition de
+  recrutement n'est plus valable. ».
+- **Message relu** : `{ "recruitment": { "profileId", "jobTitle", "officeId", "reason" }, "decision" }`.
+  `jobTitle` est copié du catalogue par le serveur. Acceptée, la décision porte `agentId` et
+  `agentName` : le nom final, rendu unique, reste affiché même si l'agent est renommé ou congédié.
+- **Acceptation** : `AcceptMessageProposal` appelle `HireAgent.executeIn` dans la transaction qui
+  verrouille le message ; réponse `{ message, agent }`. Idempotent (double clic, deux onglets). 409 si
+  le bureau est plein ou le profil déjà embauché (la carte reste en attente), 422 pour une correction.
+- **Historique** : la trace structurée `CeoChatProposalTrace` exige un agent. Le recrutement est donc
+  rappelé dans le texte du message (`recruitmentRecall`), sans changer le protocole.
+- **Carte** : la raison est coupée à quatre lignes à l'écran, entière pour un lecteur d'écran.
+
 #### Proposition de routine par le CEO (#223) : format JSON de l'API web
 
 Contrat figé par #224 (avant le serveur, le navigateur et le bridge). Une proposition est une

@@ -41,7 +41,7 @@ async function propose(w: World, proposal = RECRUITMENT, content = "Je propose."
 }
 const agentsOf = (w: World) => w.world.uow.snapshot().agents;
 const hiredEntries = (w: World) =>
-  w.world.uow.snapshot().activity.filter((entry) => entry.type === "agent.hired");
+  w.world.uow.snapshot().activity.filter((entry) => entry.kind === "agent.hired");
 const reread = async (w: World, id: string) =>
   (await w.world.uow.run((tx) => tx.conversationMessages.get(id)))?.proposal;
 

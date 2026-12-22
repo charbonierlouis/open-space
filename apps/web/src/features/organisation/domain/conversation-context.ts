@@ -1,5 +1,5 @@
 import type { Conversation, ConversationMessage } from "./conversation";
-import { proposalSummary } from "./task-proposal";
+import { proposalSummary, recruitmentRecall, type MessageProposal } from "./task-proposal";
 
 // Fenêtre de contexte envoyée au CEO à chaque message (#126) : les N derniers messages en clair plus
 // un résumé des plus anciens, pour borner la consommation de crédits.
@@ -72,12 +72,14 @@ function excerpt(text: string): string {
   return flat.length > SUMMARY_EXCERPT_LENGTH ? `${flat.slice(0, SUMMARY_EXCERPT_LENGTH)}…` : flat;
 }
 
+function recall(proposal: MessageProposal): string {
+  if ("recruitment" in proposal) return recruitmentRecall(proposal);
+  const { kind, title } = proposalSummary(proposal);
+  return `[${kind === "routine" ? "routine" : "tâche"} proposée « ${excerpt(title)} » : ${DECISION_LABEL[proposal.decision.status]}]`;
+}
+
 function line(message: ConversationMessage): string {
-  const summary = message.proposal && proposalSummary(message.proposal);
-  const proposal =
-    message.proposal && summary
-      ? ` [${summary.kind === "routine" ? "routine" : "tâche"} proposée « ${excerpt(summary.title)} » : ${DECISION_LABEL[message.proposal.decision.status]}]`
-      : "";
+  const proposal = message.proposal ? ` ${recall(message.proposal)}` : "";
   return `${AUTHOR_LABEL[message.author]} : ${excerpt(message.content)}${proposal}`;
 }
 

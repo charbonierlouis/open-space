@@ -1,3 +1,4 @@
+import type { CeoProposal } from "@open-space/shared/domain";
 import type {
   ConversationApi,
   ConversationApiFailure,
@@ -9,7 +10,19 @@ import type {
 import type { ConversationMessage } from "@/features/organisation/domain/conversation";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import type { TaskView } from "@/features/organisation/domain/task";
+import type { MessageProposal } from "@/features/organisation/domain/task-proposal";
 import { taskFixture } from "./organisation-fixtures";
+
+/** Proposition telle que le serveur l'enregistre (une routine y est rangée comme une tâche). */
+function toStored(proposal: CeoProposal): MessageProposal {
+  const decision = { status: "pending" } as const;
+  if (proposal.kind === "recruitment") {
+    const { profileId, officeId, reason } = proposal;
+    return { recruitment: { profileId, jobTitle: "Métier", officeId, reason }, decision };
+  }
+  const { title, description = null, officeId, agentId, reason } = proposal;
+  return { task: { title, description, officeId, agentId, reason }, decision };
+}
 
 type Method =
   "history" | "context" | "send" | "recordReply" | "startNew" | "markRead" | "accept" | "decline";
@@ -129,18 +142,7 @@ export class FakeConversationApi implements ConversationApi {
     const message = this.append(
       "ceo",
       draft.content,
-      draft.proposal && draft.proposal.kind !== "recruitment" && !this.dropProposals
-        ? {
-            task: {
-              title: draft.proposal.title,
-              description: draft.proposal.description ?? null,
-              officeId: draft.proposal.officeId,
-              agentId: draft.proposal.agentId,
-              reason: draft.proposal.reason,
-            },
-            decision: { status: "pending" },
-          }
-        : null,
+      draft.proposal && !this.dropProposals ? toStored(draft.proposal) : null,
     );
     this.messages[this.messages.length - 1] = { ...message, requestId: draft.requestId };
     return ok({ message: this.messages.at(-1)!, proposalDropped });
@@ -174,6 +176,15 @@ export class FakeConversationApi implements ConversationApi {
     if (failure) return err(failure);
     const index = this.messages.findIndex((m) => m.id === messageId);
     const found = this.messages[index];
+    if (found?.proposal && "recruitment" in found.proposal) {
+      const decision = { status: "accepted", agentId: "rose", agentName: "Rose" } as const;
+      const hired: ConversationMessage = {
+        ...found,
+        proposal: { ...found.proposal, decision: { ...decision, at: this.clock } },
+      };
+      this.messages[index] = hired;
+      return ok({ message: hired, task: null });
+    }
     if (!found?.proposal || !("task" in found.proposal)) {
       return err({ kind: "rejected", code: "not_found", message: "Message introuvable." });
     }
@@ -204,10 +215,7 @@ export class FakeConversationApi implements ConversationApi {
     }
     const updated: ConversationMessage = {
       ...found,
-      proposal:
-        "routine" in found.proposal
-          ? { routine: found.proposal.routine, decision: { status: "declined", at: this.clock } }
-          : { task: found.proposal.task, decision: { status: "declined", at: this.clock } },
+      proposal: { ...found.proposal, decision: { status: "declined", at: this.clock } },
     };
     this.messages[index] = updated;
     return ok(updated);

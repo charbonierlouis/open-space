@@ -64,7 +64,11 @@ export interface ConversationApi {
   >;
   startNew(): Promise<Result<{ conversationId: Id }, ConversationApiFailure>>;
   markRead(upToSeq?: number): Promise<Result<{ unreadCount: number }, ConversationApiFailure>>;
-  /** Crée la tâche (idempotent). Refus : agent congédié (422), proposition déjà refusée (409). */
+  /**
+   * Crée la tâche ou la routine, ou recrute l'agent (idempotent). `task` vaut `null` pour une routine
+   * ou un recrutement : leur sort est dans le message. Refus : agent congédié (422), proposition déjà
+   * refusée ou bureau plein (409).
+   */
   accept(
     messageId: Id,
     corrections?: ProposalCorrections,

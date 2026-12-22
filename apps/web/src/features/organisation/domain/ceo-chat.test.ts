@@ -146,7 +146,7 @@ describe("buildChatContext : les données de l'entreprise lues par le CEO", () =
     const context = buildChatContext(input());
     expect(context.offices).toEqual([
       { officeId: "ceo-office", name: "Bureau du CEO", project: "" },
-      { officeId: "studio", name: "Studio", project: "site-vitrine" },
+      { officeId: "studio", name: "Studio", project: "site-vitrine", seats: 3, headcount: 0 },
     ]);
     expect(context.team.map((member) => member.agentId)).toEqual(["camille"]);
     expect(context).toMatchObject({ now: 1_000, timeZone: "Europe/Paris" });

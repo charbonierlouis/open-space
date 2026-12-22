@@ -10,7 +10,11 @@ import type {
 import type { ConversationMessage } from "../domain/conversation";
 import { err, ok, type Result } from "../domain/result";
 import type { RoutineSchedule } from "../domain/routine-schedule";
-import type { ProposalDecision, RoutineProposalDecision } from "../domain/task-proposal";
+import type {
+  ProposalDecision,
+  RecruitmentProposalDecision,
+  RoutineProposalDecision,
+} from "../domain/task-proposal";
 import type { TaskView } from "../domain/task";
 import type { FetchLike } from "./http-company-api";
 import { toTask } from "./http-organisation-api";
@@ -77,9 +81,39 @@ function toRoutineProposal(
   };
 }
 
+function toRecruitmentDecision(raw: unknown): RecruitmentProposalDecision | null {
+  if (!isObject(raw)) return null;
+  if (raw.status !== "accepted") return toDecision(raw) as RecruitmentProposalDecision | null;
+  const { agentId, agentName, at } = raw;
+  return isString(agentId) && isString(agentName) && isCount(at)
+    ? { status: "accepted", agentId, agentName, at }
+    : null;
+}
+
+function toRecruitmentProposal(
+  recruitment: Record<string, unknown>,
+  rawDecision: unknown,
+): ConversationMessage["proposal"] | undefined {
+  const { profileId, jobTitle, officeId, reason } = recruitment;
+  const decision = toRecruitmentDecision(rawDecision);
+  if (
+    !isString(profileId) ||
+    !isString(jobTitle) ||
+    !isString(officeId) ||
+    !isString(reason) ||
+    decision === null
+  ) {
+    return undefined;
+  }
+  return { recruitment: { profileId, jobTitle, officeId, reason }, decision };
+}
+
 function toProposal(raw: unknown): ConversationMessage["proposal"] | undefined {
   if (raw === null) return null;
   if (isObject(raw) && isObject(raw.routine)) return toRoutineProposal(raw);
+  if (isObject(raw) && isObject(raw.recruitment)) {
+    return toRecruitmentProposal(raw.recruitment, raw.decision);
+  }
   if (!isObject(raw) || !isObject(raw.task)) return undefined;
   const { title, description, officeId, agentId, reason } = raw.task;
   const decision = toDecision(raw.decision);
@@ -238,6 +272,8 @@ export class HttpConversationApi implements ConversationApi {
     if (!body.ok) return body;
     if (!isObject(body.value)) return err(UNAVAILABLE);
     const message = toMessage(body.value.message);
+    // Routine ou recrutement : la réponse n'a pas de `task`, le sort est dans le message.
+    if (message?.proposal && !("task" in message.proposal)) return ok({ message, task: null });
     const task = body.value.task === null ? null : toTask(body.value.task);
     return message && (task !== null || body.value.task === null)
       ? ok({ message, task })
@@ -282,7 +318,6 @@ export class HttpConversationApi implements ConversationApi {
 
 /** Le serveur reçoit la description absente comme `null` (jamais `undefined`, que JSON efface). */
 const proposalBody = (proposal: CeoProposal): Json => {
-  // Recrutement (#301) : le lien ne le lit pas encore (carte et enregistrement à l'étape 2).
   if (proposal.kind === "recruitment") return { ...proposal };
   return proposal.kind === "routine"
     ? {

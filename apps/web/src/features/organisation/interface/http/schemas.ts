@@ -2,6 +2,7 @@ import {
   AGENT_ACTION_REQUEST_ID_PATTERN,
   CEO_REQUEST_ID_PATTERN,
   DELIVERABLE_KINDS,
+  MAX_CEO_PROFILE_ID_LENGTH,
   MAX_CEO_ROUTINE_WEEKDAYS,
   type Id,
   type ToolApprovalPolicy,
@@ -504,13 +505,20 @@ const ceoRoutineProposal = z.strictObject({
   timeZone: z.string(),
   reason: z.string(),
 });
+/** Proposition de recrutement (#302) : profil, place libre et raison sont des règles du domaine. */
+const ceoRecruitmentProposal = z.strictObject({
+  kind: z.literal("recruitment"),
+  profileId: z.string().min(1).max(MAX_CEO_PROFILE_ID_LENGTH),
+  officeId: id,
+  reason: z.string(),
+});
 /** Réponse du CEO : texte et proposition éventuelle (bornes, bureau, agent : règles du domaine). */
 export const ceoReplySchema = z.strictObject({
   conversationId: id,
   /** Demande à laquelle le CEO répond : l'enregistrement est idempotent par `requestId`. */
   requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
   content: z.string(),
-  proposal: z.union([ceoTaskProposal, ceoRoutineProposal]).optional(),
+  proposal: z.union([ceoTaskProposal, ceoRoutineProposal, ceoRecruitmentProposal]).optional(),
 });
 /** « Nouvelle conversation » : aucun paramètre (un corps `{}` est requis comme pour toute écriture). */
 export const conversationNewSchema = z.strictObject({});

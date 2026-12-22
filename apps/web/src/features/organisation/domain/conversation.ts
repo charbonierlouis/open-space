@@ -6,8 +6,11 @@ import {
 import type { Creation, Timestamps } from "./entity";
 import { conflict, invalid, notFound, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
-import type { RoutineProposal } from "./routine-proposal";
-import { isRoutineProposal, type MessageProposal, type TaskProposal } from "./task-proposal";
+import {
+  pendingMessageProposal,
+  type MessageProposal,
+  type ProposalContent,
+} from "./task-proposal";
 
 // Discussion avec le CEO (#126). Une entreprise a au plus UNE conversation ouverte ; « Nouvelle
 // conversation » la termine (elle est conservée) et en ouvre une vide. Les messages sont numérotés
@@ -43,7 +46,7 @@ export interface ConversationMessage {
   readonly seq: number;
   readonly author: MessageAuthor;
   readonly content: string;
-  /** Proposition (tâche ou routine) du CEO ; seul un message du CEO en porte une. */
+  /** Proposition (tâche, routine ou recrutement) du CEO ; seul un message du CEO en porte une. */
   readonly proposal: MessageProposal | null;
   /**
    * Identifiant de la demande au CEO dont ce message est la réponse (réponses du CEO seulement) : il
@@ -56,7 +59,7 @@ export interface ConversationMessage {
 export interface MessageInput {
   readonly author: MessageAuthor;
   readonly content: string;
-  readonly proposal?: TaskProposal | RoutineProposal | null;
+  readonly proposal?: ProposalContent | null;
   /** Demande à laquelle répond le message du CEO (voir `ConversationMessage.requestId`). */
   readonly requestId?: string;
 }
@@ -64,6 +67,7 @@ export interface MessageInput {
 /** Texte enregistré quand la réponse du CEO ne portait que sa proposition et que celle-ci n'est plus valable. */
 export const LAPSED_PROPOSAL_TEXT = "Ma proposition de tâche n'est plus valable.";
 export const LAPSED_ROUTINE_PROPOSAL_TEXT = "Ma proposition de routine n'est plus valable.";
+export const LAPSED_RECRUITMENT_PROPOSAL_TEXT = "Ma proposition de recrutement n'est plus valable.";
 
 export const isConversationOpen = (conversation: Pick<Conversation, "endedAt">): boolean =>
   conversation.endedAt === null;
@@ -119,11 +123,7 @@ export function appendMessage(
       seq,
       author: input.author,
       content,
-      proposal: !input.proposal
-        ? null
-        : isRoutineProposal(input.proposal)
-          ? { routine: input.proposal, decision: { status: "pending" } }
-          : { task: input.proposal, decision: { status: "pending" } },
+      proposal: input.proposal ? pendingMessageProposal(input.proposal) : null,
       ...(input.requestId !== undefined && { requestId: input.requestId }),
       createdAt: now,
     },
@@ -150,7 +150,7 @@ function pendingProposal(message: ConversationMessage): Result<MessageProposal, 
   return ok(message.proposal);
 }
 
-/** La proposition devient acceptée ; `createdId` est la tâche ou la routine créée à partir d'elle. */
+/** La proposition de tâche ou de routine devient acceptée ; `createdId` est ce qui en a été créé. */
 export function acceptMessageProposal(
   message: ConversationMessage,
   createdId: Id,
@@ -158,6 +158,9 @@ export function acceptMessageProposal(
 ): Result<ConversationMessage, OrganisationError> {
   const pending = pendingProposal(message);
   if (!pending.ok) return pending;
+  if ("recruitment" in pending.value) {
+    return invalid("proposal", "Un recrutement s'accepte avec l'agent recruté.");
+  }
   const proposal: MessageProposal =
     "routine" in pending.value
       ? {
@@ -168,7 +171,28 @@ export function acceptMessageProposal(
   return ok({ ...message, proposal });
 }
 
-/** La proposition devient refusée : ni tâche ni routine n'existera. */
+/** La proposition de recrutement devient acceptée ; elle garde le nom final de l'agent. */
+export function acceptRecruitmentProposal(
+  message: ConversationMessage,
+  agent: { readonly id: Id; readonly name: string },
+  now: number,
+): Result<ConversationMessage, OrganisationError> {
+  const pending = pendingProposal(message);
+  if (!pending.ok) return pending;
+  if (!("recruitment" in pending.value)) {
+    return invalid("proposal", "Cette proposition n'est pas un recrutement.");
+  }
+  const { recruitment } = pending.value;
+  return ok({
+    ...message,
+    proposal: {
+      recruitment,
+      decision: { status: "accepted", agentId: agent.id, agentName: agent.name, at: now },
+    },
+  });
+}
+
+/** La proposition devient refusée : ni tâche, ni routine, ni agent n'existera. */
 export function declineMessageProposal(
   message: ConversationMessage,
   now: number,
@@ -176,9 +200,5 @@ export function declineMessageProposal(
   const pending = pendingProposal(message);
   if (!pending.ok) return pending;
   const decision = { status: "declined", at: now } as const;
-  const proposal: MessageProposal =
-    "routine" in pending.value
-      ? { routine: pending.value.routine, decision }
-      : { task: pending.value.task, decision };
-  return ok({ ...message, proposal });
+  return ok({ ...message, proposal: { ...pending.value, decision } });
 }

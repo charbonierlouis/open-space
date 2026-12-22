@@ -1148,7 +1148,8 @@ export const markConversationRead = (request: Request, deps: OrganisationHttpDep
  * `POST /api/conversation/messages/:id/accept` `{ title?, description?, officeId?, agentId? }` :
  * « Créer la tâche » (les champs corrigent la proposition : « Modifier »). Crée la tâche par le cas
  * d'usage de création, 200 avec le message (proposition acceptée) et la tâche. Pour une proposition
- * de routine : 200 `{ message, routine }`, et les corrections sont refusées (422). Idempotent : une
+ * de routine : 200 `{ message, routine }` ; de recrutement : 200 `{ message, agent }`, 409 si le bureau
+ * est plein ou le profil déjà embauché. Les corrections y sont refusées (422). Idempotent : une
  * proposition déjà acceptée renvoie la même tâche (ou routine), sans en créer une seconde. 409
  * `proposal_decided` : déjà refusée ; 422 : correction invalide ou agent introuvable (la proposition
  * reste en attente).
@@ -1168,25 +1169,27 @@ export const acceptTaskProposal = (
       if (!body.ok) return body.response;
       return respond(
         await cases.acceptMessageProposal.execute({ messageId: id.value, overrides: body.value }),
-        (accepted) =>
-          jsonResponse(
+        (accepted) => {
+          const message = conversationMessageDto(accepted.message);
+          if ("agent" in accepted) {
+            return jsonResponse(200, {
+              message,
+              agent: accepted.agent && agentDto(accepted.agent),
+            });
+          }
+          return jsonResponse(
             200,
             "routine" in accepted
-              ? {
-                  message: conversationMessageDto(accepted.message),
-                  routine: accepted.routine && routineDto(accepted.routine),
-                }
-              : {
-                  message: conversationMessageDto(accepted.message),
-                  task: accepted.task && taskDto(accepted.task),
-                },
-          ),
+              ? { message, routine: accepted.routine && routineDto(accepted.routine) }
+              : { message, task: accepted.task && taskDto(accepted.task) },
+          );
+        },
       );
     },
     "creation",
   );
 
-/** `POST /api/conversation/messages/:id/decline` `{}` : « Non merci » (tâche ou routine : rien n'est créé). Idempotent ; 409 si déjà acceptée. */
+/** `POST /api/conversation/messages/:id/decline` `{}` : « Non merci » ou « Refuser » (rien n'est créé). Idempotent ; 409 si déjà acceptée. */
 export const declineTaskProposal = (
   request: Request,
   deps: OrganisationHttpDeps,
