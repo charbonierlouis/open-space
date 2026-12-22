@@ -385,7 +385,13 @@ export const routineDto = ({
 
 export const routineHistoryEntryDto = (entry: RoutineHistoryEntry) =>
   entry.kind === "task"
-    ? { kind: entry.kind, dueAt: entry.dueAt, task: taskDto(entry.task) }
+    ? {
+        kind: entry.kind,
+        dueAt: entry.dueAt,
+        task: taskDto(entry.task),
+        // Absent hors workflow : `undefined` disparaît du JSON.
+        workflowProgress: entry.workflowProgress,
+      }
     : {
         kind: entry.kind,
         dueAt: entry.dueAt,

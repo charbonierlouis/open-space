@@ -12,6 +12,7 @@ import {
   type Task,
   type TaskRoutineLink,
 } from "./task";
+import type { WorkflowProgress } from "./workflow-run";
 
 // Routine (#122) : une tâche programmée ou répétée. Chaque exécution crée une tâche ordinaire, qui
 // suit le parcours habituel (réservation, exécution, permissions, validation). L'agrégat ne porte
@@ -438,6 +439,8 @@ export type RoutineLastResultKind =
 export interface RoutineLastResult {
   readonly kind: RoutineLastResultKind;
   readonly dueAt: number;
+  /** Avancement du workflow (#234) ; absent pour un agent, le CEO ou une échéance sautée. */
+  readonly workflowProgress?: WorkflowProgress;
 }
 
 /** Le plus récent (par échéance) entre la dernière tâche de la routine et la dernière échéance sautée. */

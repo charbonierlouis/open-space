@@ -3,8 +3,9 @@ import type { RoutineListing } from "../application/routine-api";
 import type { RoutineLastResultKind } from "../domain/routine";
 import type { TaskRoutineLink } from "../domain/task";
 import { dayLabel, displaySummary, runLabel, shortRunLabel } from "./routine-format";
-import { blockedView, BLOCKED_BADGE, type BlockedView } from "./routine-blocked-view";
+import { blockedView, type BlockedView } from "./routine-blocked-view";
 import { costOf } from "./routine-form-view";
+import { progressResult } from "./routine-progress-view";
 
 // Modèle de vue de la liste des routines (#122) : tout ce que la carte d'une routine affiche, en
 // français, calculé à partir de ce que l'API renvoie (le résumé, les échéances et le coût viennent du domaine).
@@ -36,7 +37,12 @@ export interface RoutineNames {
   readonly agents: Readonly<Record<Id, string>>;
   readonly offices: Readonly<Record<Id, string>>;
   readonly workflows: Readonly<Record<string, string>>;
+  /** La liste des workflows est chargée : un nom absent veut dire « supprimé », pas « pas encore lu ». */
+  readonly workflowsKnown?: boolean;
 }
+
+export const MISSING_WORKFLOW =
+  "Le workflow de cette routine n'existe plus : elle ne se lancera pas. Choisissez-en un autre avec « Modifier ».";
 
 export type ResultTone = "good" | "waiting" | "warning" | "bad";
 
@@ -62,7 +68,9 @@ export interface RoutineCardView {
   readonly assigneeChip: { readonly initial: string; readonly name: string };
   /** « Lun. 30 nov., 8:00 », « En pause », « Terminée ». */
   readonly nextShort: string;
-  /** Pastille courte : « À valider », « ✓ Validé », « Ignorée · ordinateur éteint » ; `null` : « — ». */
+  /** Le workflow de la routine a été supprimé : ce qu'il faut faire ; `null` sinon. */
+  readonly missingWorkflow: string | null;
+  /** Pastille courte : « Étape 2/4 : Dév (en cours) », « À valider », « ✓ Validé », « Ignorée · ordinateur éteint » ; `null` : « — ». */
   readonly lastShort: { readonly text: string; readonly tone: ResultTone } | null;
   readonly cost: { readonly text: string; readonly alert: string | null };
   /** Fuseau, fin et politique en cas d'ordinateur éteint. */
@@ -166,6 +174,11 @@ function detailsOf(routine: RoutineListing, now: number): string[] {
   return details;
 }
 
+function missingWorkflow({ assignee }: RoutineListing, names: RoutineNames): string | null {
+  if (assignee.kind !== "workflow" || !names.workflowsKnown) return null;
+  return names.workflows[assignee.workflowId] === undefined ? MISSING_WORKFLOW : null;
+}
+
 /** Actives d'abord (la plus proche en tête), puis terminées, puis en pause. */
 function rank(routine: RoutineListing): number {
   if (routine.status === "paused") return 2;
@@ -185,6 +198,7 @@ export function routineCards(
     .map((routine) => {
       const result = routine.lastResult;
       const known = result ? RESULTS[result.kind] : null;
+      const progress = progressResult(result?.workflowProgress, result?.kind);
       const when = result ? ` (${runLabel(result.dueAt, routine.timeZone, now)})` : "";
       const blocked = blockedView(routine.blocked, routine.title);
       return {
@@ -200,13 +214,17 @@ export function routineCards(
           routine.status === "active" && routine.nextRuns[0] !== undefined
             ? runLabel(routine.nextRuns[0], routine.timeZone, now)
             : null,
-        lastResult: blocked ? { tone: "warning" } : known ? { tone: known.tone } : null,
+        lastResult: blocked
+          ? { tone: "warning" }
+          : known
+            ? { tone: progress?.tone ?? known.tone }
+            : null,
         lastResultText: blocked
           ? `Bloquée : étape « ${blocked.stepName} » en échec`
           : known
             ? known.skipped
               ? `${known.text}${when}`
-              : `Dernière exécution : ${known.text}${when}`
+              : `Dernière exécution : ${progress?.text ?? known.text}${when}`
             : "Aucune exécution pour l'instant.",
         cost: costOf(routine.runsPerWeek, routine.schedule),
         details: detailsOf(routine, now),
@@ -219,10 +237,9 @@ export function routineCards(
               ? "Terminée"
               : shortRunLabel(routine.nextRuns[0], routine.timeZone),
         lastShort: blocked
-          ? { text: BLOCKED_BADGE, tone: "warning" }
-          : known
-            ? { text: known.short, tone: known.tone }
-            : null,
+          ? { text: `⏸ En pause : ${blocked.stepName}`, tone: "warning" }
+          : (progress ?? (known ? { text: known.short, tone: known.tone } : null)),
+        missingWorkflow: missingWorkflow(routine, names),
         labels: {
           switch: `Routine « ${routine.title} » active`,
           edit: `Modifier « ${routine.title} »`,

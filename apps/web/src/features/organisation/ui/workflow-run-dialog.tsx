@@ -18,6 +18,7 @@ import { runActions, runCardLine, runHistory } from "./workflow-run-view";
  */
 export function WorkflowRunDialog({
   title,
+  heading = `Workflow de « ${title} »`,
   run,
   startedBy = null,
   agents,
@@ -26,9 +27,12 @@ export function WorkflowRunDialog({
   error,
   onRetry,
   onStop,
+  back = null,
   onClose,
 }: {
   title: string;
+  /** Titre de la fenêtre, quand ce n'est pas « Workflow de « … » » (historique d'une routine). */
+  heading?: string;
   run: WorkflowRunView;
   /** « Workflow lancé par Ada » (#213) ; `null` : lancé par l'utilisateur. */
   startedBy?: string | null;
@@ -40,6 +44,8 @@ export function WorkflowRunDialog({
   /** Résolu quand la relance est finie : le focus revient alors sur l'état (le bouton était désactivé). */
   onRetry: () => Promise<void>;
   onStop: () => void;
+  /** Bouton de retour vers la fenêtre d'où vient le détail ; `null` : aucun. */
+  back?: { readonly label: string; readonly onBack: () => void } | null;
   onClose: () => void;
 }) {
   const uid = useId();
@@ -53,7 +59,7 @@ export function WorkflowRunDialog({
 
   return (
     <SubDialog
-      title={`Workflow de « ${title} »`}
+      title={heading}
       onClose={onClose}
       closeBlocked={pending}
       initialFocus="[data-autofocus]"
@@ -76,7 +82,7 @@ export function WorkflowRunDialog({
                 ? "Le workflow est terminé : le résultat est à valider."
                 : "Le workflow est arrêté."))}
         </p>
-        {!line && (
+        {!line && run.current && (
           <p className="text-sm text-muted">
             Le résultat est prêt : ouvrez « Voir le résultat » sur la carte de la tâche.
           </p>
@@ -132,6 +138,16 @@ export function WorkflowRunDialog({
               </button>
             )}
           </div>
+        )}
+        {back && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={back.onBack}
+            className={`${BUTTON.discrete} self-start`}
+          >
+            {back.label}
+          </button>
         )}
       </div>
     </SubDialog>

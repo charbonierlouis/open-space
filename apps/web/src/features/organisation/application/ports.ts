@@ -211,6 +211,8 @@ export interface WorkflowRunRepository {
   getActiveByTask(taskId: Id): Promise<WorkflowRun | null>;
   /** La plus récente (terminée ou non). */
   latestByTask(taskId: Id): Promise<WorkflowRun | null>;
+  /** La plus récente de chacune de ces tâches, en une seule lecture (ordre indifférent ; sans exécution : absente). */
+  listLatestByTasks(taskIds: readonly Id[]): Promise<WorkflowRun[]>;
   /** Toutes les exécutions actives de l'entreprise. */
   listActive(): Promise<WorkflowRun[]>;
   /**

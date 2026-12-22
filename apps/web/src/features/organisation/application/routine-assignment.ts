@@ -4,12 +4,14 @@ import { findDefaultWorkflow } from "../domain/default-workflows";
 import { conflict, invalid, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { RoutineAssignee } from "../domain/routine";
+import { stepsToRepair, workflowAgentChecker } from "../domain/workflow";
 import type { OrganisationTransaction } from "./ports";
 
 /**
  * Vérifie à qui une routine est confiée et en déduit son bureau : celui de l'agent, celui du CEO ;
  * pour un workflow, le bureau choisi (obligatoire : la tâche y naît avant que le workflow ne la
- * confie aux agents de ses étapes). `officeId` explicite : doit être celui de l'agent.
+ * confie aux agents de ses étapes). Un workflow « à réparer » (étape sans agent, ou agent renvoyé) est
+ * refusé : il ne se lancerait à aucune échéance. `officeId` explicite : doit être celui de l'agent.
  */
 export async function resolveRoutineOffice(
   tx: OrganisationTransaction,
@@ -46,6 +48,13 @@ export async function resolveRoutineOffice(
       const workflow =
         findDefaultWorkflow(assignee.workflowId) ?? (await tx.workflows.get(assignee.workflowId));
       if (!workflow) return unknownReference("assignee", "Workflow introuvable.");
+      const [broken] = stepsToRepair(workflow, workflowAgentChecker(await tx.agents.list()));
+      if (broken !== undefined) {
+        return invalid(
+          "assignee",
+          `Ce workflow est à réparer : choisissez un agent pour l'étape ${broken + 1} « ${workflow.steps[broken]?.title} ».`,
+        );
+      }
       return ok(officeId);
     }
   }

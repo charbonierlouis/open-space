@@ -106,6 +106,31 @@ export const isCurrentRun = (
   run.status === "paused" ||
   (task.status === "review" && task.updatedAt <= run.updatedAt);
 
+export type WorkflowProgressStatus = "running" | "paused" | "done" | "stopped";
+
+/** Où en est une exécution, en bref (#234) : « étape 2 sur 4, Dév, en cours ». */
+export interface WorkflowProgress {
+  /** Place de l'étape courante dans le workflow, à partir de 1 ; la dernière atteinte une fois finie. */
+  readonly stepIndex: number;
+  readonly stepCount: number;
+  readonly stepTitle: string;
+  readonly status: WorkflowProgressStatus;
+}
+
+const PROGRESS_STATUS: Record<WorkflowRunStatus, WorkflowProgressStatus> = {
+  running: "running",
+  paused: "paused",
+  completed: "done",
+  stopped: "stopped",
+};
+
+export const workflowProgress = (run: WorkflowRun): WorkflowProgress => ({
+  stepIndex: run.steps.findIndex((step) => step.id === run.currentStepId) + 1,
+  stepCount: run.steps.length,
+  stepTitle: currentStep(run).title,
+  status: PROGRESS_STATUS[run.status],
+});
+
 /** Étape à lancer, pas encore réservée par la répartition. */
 export const isAwaitingDispatch = (run: WorkflowRun): boolean =>
   run.status === "running" && run.currentAttemptId === null;

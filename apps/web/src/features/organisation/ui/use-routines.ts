@@ -6,12 +6,17 @@ import type { CompanyApiFailure } from "../application/company-api";
 import type { RoutineListing, RoutineRun } from "../application/routine-api";
 import { err, ok, type Result } from "../domain/result";
 import type { TaskView } from "../domain/task";
-import { composeWorkflows } from "./compose-workflows";
+import type { WorkflowRunView } from "../application/workflow-run-api";
+import type { Agent } from "../domain/agent";
+import type { Workflow } from "../domain/workflow";
+import { composeAgentsReader, composeWorkflows } from "./compose-workflows";
 import { composeRoutines } from "./compose-routines";
 import { composeWorkflowRuns } from "./compose-workflow-runs";
 import { useOrganisation } from "./organisation-provider";
 import type { RoutineFormContext, RoutineFormValues } from "./routine-form-view";
 import { removeRoutine, upsertRoutine, type RoutineNames } from "./routine-list-view";
+import { workflowOptions } from "./routine-workflow-options";
+import type { WorkflowCatalogue } from "./routine-workflow-field";
 import { routineFailureMessage, saveRoutine, type RoutineSaveError } from "./routine-save";
 
 export type RoutinesState =
@@ -43,7 +48,11 @@ export function useRoutines() {
   const [runApi] = useState(composeWorkflowRuns);
   const { offices, agentsByOffice } = useOrganisation();
   const [state, setState] = useState<RoutinesState>({ status: "loading" });
-  const [workflows, setWorkflows] = useState<readonly { id: string; name: string }[]>([]);
+  const [agentsReader] = useState(composeAgentsReader);
+  const [loaded, setLoaded] = useState<
+    | { status: "loading" | "error" }
+    | { status: "ready"; workflows: readonly Workflow[]; agents: readonly Agent[] }
+  >({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [timeZone] = useState(browserTimeZone);
 
@@ -57,15 +66,30 @@ export function useRoutines() {
           : { status: "error", failure: result.error },
       );
     });
-    void workflowApi.list().then((result) => {
-      if (active && result.ok) {
-        setWorkflows(result.value.map((workflow) => ({ id: workflow.id, name: workflow.name })));
-      }
+    // Workflows et agents ensemble : sans les agents, on ne sait pas si un workflow est à réparer.
+    void Promise.all([workflowApi.list(), agentsReader.listAgents()]).then(([flows, people]) => {
+      if (!active) return;
+      setLoaded((current) =>
+        flows.ok && people.ok
+          ? { status: "ready", workflows: flows.value, agents: people.value }
+          : current.status === "ready"
+            ? current
+            : { status: "error" },
+      );
     });
     return () => {
       active = false;
     };
-  }, [api, workflowApi, attempt]);
+  }, [api, workflowApi, agentsReader, attempt]);
+
+  const catalogue = useMemo<WorkflowCatalogue>(
+    () =>
+      loaded.status === "ready"
+        ? { status: "ready", options: workflowOptions(loaded.workflows, loaded.agents) }
+        : { status: loaded.status },
+    [loaded],
+  );
+  const options = catalogue.status === "ready" ? catalogue.options : null;
 
   const agents = useMemo(
     () =>
@@ -88,9 +112,10 @@ export function useRoutines() {
     () => ({
       agents: Object.fromEntries(agents.map((agent) => [agent.id, agent.name])),
       offices: Object.fromEntries(offices.map((office) => [office.id, office.name])),
-      workflows: Object.fromEntries(workflows.map((workflow) => [workflow.id, workflow.name])),
+      workflows: Object.fromEntries((options ?? []).map((option) => [option.id, option.name])),
+      workflowsKnown: options !== null,
     }),
-    [agents, offices, workflows],
+    [agents, offices, options],
   );
 
   const change = useCallback((update: (list: readonly RoutineListing[]) => RoutineListing[]) => {
@@ -104,9 +129,10 @@ export function useRoutines() {
       now: Date.now(),
       agents,
       ceoOfficeId,
+      workflows: options,
       existing,
     }),
-    [agents, ceoOfficeId],
+    [agents, ceoOfficeId, options],
   );
 
   /** Crée (`existing` absent) ou modifie ; `null` : rien n'avait changé. */
@@ -173,6 +199,17 @@ export function useRoutines() {
     [api],
   );
 
+  /** L'exécution de workflow d'une ligne de l'historique ; `null` si la tâche n'en a pas. */
+  const runOf = useCallback(
+    (taskId: Id): Promise<Result<WorkflowRunView | null, CompanyApiFailure>> => runApi.get(taskId),
+    [runApi],
+  );
+
+  const retryCatalogue = useCallback(() => {
+    setLoaded({ status: "loading" });
+    setAttempt((count) => count + 1);
+  }, []);
+
   const retry = useCallback(() => {
     setState({ status: "loading" });
     setAttempt((count) => count + 1);
@@ -182,7 +219,10 @@ export function useRoutines() {
     state,
     names,
     agents,
-    workflows,
+    /** Tous les agents de l'entreprise, sans bureau compris : ils nomment les étapes d'une exécution. */
+    allAgents: loaded.status === "ready" ? loaded.agents : agents,
+    catalogue,
+    retryCatalogue,
     timeZone,
     contextFor,
     save,
@@ -191,6 +231,7 @@ export function useRoutines() {
     runNow,
     actOnBlocked,
     history,
+    runOf,
     retry,
   };
 }

@@ -11,6 +11,7 @@ import type {
 } from "../domain/routine";
 import type { RoutineSchedule } from "../domain/routine-schedule";
 import type { TaskView } from "../domain/task";
+import type { WorkflowProgress } from "../domain/workflow-run";
 import type { CompanyApiFailure } from "./company-api";
 
 /**
@@ -50,7 +51,13 @@ export type RoutineChanges = Partial<RoutineRequest> & { readonly status?: Routi
 
 /** Une ligne de l'historique : une exécution (tâche liée) ou une échéance ignorée. */
 export type RoutineRun =
-  | { readonly kind: "task"; readonly dueAt: number; readonly task: TaskView }
+  | {
+      readonly kind: "task";
+      readonly dueAt: number;
+      readonly task: TaskView;
+      /** Avancement du workflow (#234) ; absent hors workflow, ou serveur plus ancien. */
+      readonly workflowProgress?: WorkflowProgress;
+    }
   | {
       readonly kind: "skipped";
       readonly dueAt: number;
