@@ -1,7 +1,13 @@
-import { DEFAULT_ROOM_AMBIANCE, type RoomAmbiance } from "./ambiance-furniture";
+import {
+  DEFAULT_ROOM_AMBIANCE,
+  workstationFootprint,
+  type RoomAmbiance,
+} from "./ambiance-furniture";
+import { BREAK_ROOM_NAME } from "./break-room";
 import { layoutCells, type CellSlot, type Footprint, WALL_HEIGHT } from "./building-grid";
 import { computeBuildingWalls } from "./building-walls";
-import { CEO_DESK } from "./ceo-office";
+import { CEO_DESK, roomFurnitureOf } from "./ceo-office";
+import { findCoffeeCorner, type CoffeeCorner } from "./coffee-corner";
 import { DEFAULT_SEATS } from "./default-office";
 import { clampWorkstationCount, computeOfficeLayout, type Workstation } from "./office-layout";
 import type { RoomDimensions, RoomKind } from "./room";
@@ -44,7 +50,7 @@ export interface PlacedWorkstation extends Workstation {
 
 /** Pièce posée sur l'étage ; les postes sont en coordonnées de l'étage (plan XZ). */
 export interface PlacedRoom {
-  /** `null` pour le bureau par défaut (repli sans données) : non sélectionnable. */
+  /** `null` pour le bureau par défaut (repli sans données) et la salle de pause : non sélectionnable. */
   officeId: string | null;
   kind: RoomKind;
   name: string;
@@ -64,6 +70,8 @@ export interface PlacedRoom {
   /** Postes occupés (au plus `seats`). */
   occupied: number;
   workstations: PlacedWorkstation[];
+  /** Coin café (#344), relatif au centre ; `null` : bureau du CEO, ou aucune place libre. */
+  coffeeCorner: CoffeeCorner | null;
 }
 
 /** Cellule libre proposée autour du bâtiment (« Nouvelle pièce ici »). */
@@ -93,19 +101,36 @@ const DEFAULT_INPUT: RoomSource = {
   occupants: [],
 };
 
+const breakRoomSource = (slot: CellSlot): RoomSource => ({
+  id: null,
+  kind: "break",
+  name: BREAK_ROOM_NAME,
+  seats: 0,
+  slot,
+  ambiance: DEFAULT_ROOM_AMBIANCE,
+  occupants: [],
+});
+
 /**
  * Disposition de l'étage : chaque pièce à son emplacement (`layoutCells`, voir `building-grid`),
  * remplissant sa cellule ; les voisines sont donc collées. Le bureau du CEO (#89) est 1,5 fois plus
  * grand : sa colonne et sa rangée sont élargies, sans chevauchement. Les cellules libres (`freeSlots`) sont
  * placées sur la même grille. Le tout est translaté pour que l'emprise (pièces + cellules libres)
  * soit centrée sur l'origine (le soleil, la caméra et ses plans de clipping en dépendent). Sans
- * bureau : le bureau par défaut, sans cellule libre (ce n'est pas une vraie pièce).
+ * bureau : le bureau par défaut, sans cellule libre (ce n'est pas une vraie pièce) ni salle de pause.
+ * `breakRoom` (#250) : la salle de pause, une cellule standard sans poste ni occupant.
  */
 export function computeFloorPlan(
   inputs: readonly OfficeRoomInput[],
   freeSlots: readonly CellSlot[] = [],
+  breakRoom: { readonly slot: CellSlot } | null = null,
 ): FloorPlan {
-  const rooms: readonly RoomSource[] = inputs.length > 0 ? inputs : [DEFAULT_INPUT];
+  const rooms: readonly RoomSource[] =
+    inputs.length === 0
+      ? [DEFAULT_INPUT]
+      : breakRoom === null
+        ? inputs
+        : [...inputs, breakRoomSource(breakRoom.slot)];
   const free = inputs.length > 0 ? freeSlots : [];
 
   const rects = layoutCells([
@@ -142,7 +167,9 @@ export function computeFloorPlan(
       const stations: (Workstation & { design?: "ceo" })[] =
         kind === "ceo"
           ? [{ id: "ceo-desk", position: { ...CEO_DESK }, rotationY: 0, design: "ceo" }]
-          : layout.workstations;
+          : kind === "break"
+            ? []
+            : layout.workstations;
       const workstations = stations.map((workstation, slotIndex) => ({
         ...workstation,
         id: `${input.id ?? "default"}:${workstation.id}`,
@@ -152,21 +179,30 @@ export function computeFloorPlan(
         },
         occupant: input.occupants[slotIndex] ?? null,
       }));
+      const backWalls = {
+        north: hasBackWall(input.slot, "north"),
+        west: hasBackWall(input.slot, "west"),
+      };
       return {
         officeId: input.id,
         kind,
         name: input.name,
         slot: input.slot,
         ambiance: input.ambiance,
-        backWalls: {
-          north: hasBackWall(input.slot, "north"),
-          west: hasBackWall(input.slot, "west"),
-        },
+        backWalls,
         center,
         room,
-        seats: kind === "ceo" ? 1 : clampWorkstationCount(input.seats),
+        seats: kind === "ceo" ? 1 : kind === "break" ? 0 : clampWorkstationCount(input.seats),
         occupied: workstations.filter((w) => w.occupant !== null).length,
         workstations,
+        coffeeCorner:
+          kind === "ceo"
+            ? null
+            : findCoffeeCorner({
+                dimensions: room,
+                furniture: roomFurnitureOf({ kind, ambiance: input.ambiance, room, backWalls }),
+                stations: stations.map(workstationFootprint),
+              }),
       };
     }),
     freeCells: free.map((slot, index) => ({

@@ -7,6 +7,7 @@ import {
   type RoomAmbiance,
 } from "./ambiance-furniture";
 import { CEO_ROOM_SCALE, CELL_DEPTH, type Footprint } from "./building-grid";
+import { BREAK_ROOM_FURNITURE, BREAK_ROOM_STYLE } from "./break-room";
 import type { RoomDimensions, RoomKind } from "./room";
 
 export { CEO_ROOM_SCALE };
@@ -142,14 +143,15 @@ const CEO_FURNITURE_STANDING: readonly FurnitureItem[] = [
   STANDING_SCREEN,
 ];
 
-/** Habillage d'une pièce : fixe pour le bureau du CEO, selon l'ambiance choisie sinon. */
+/** Habillage d'une pièce : fixe pour le bureau du CEO et la salle de pause, selon l'ambiance choisie sinon. */
 export function roomStyleOf(room: { kind: RoomKind; ambiance: RoomAmbiance }): AmbianceStyle {
+  if (room.kind === "break") return BREAK_ROOM_STYLE;
   return room.kind === "ceo" ? CEO_STYLE : AMBIANCE_STYLES[room.ambiance];
 }
 
 /**
  * Mobilier d'une pièce : fixe pour le bureau du CEO (écran sur pied s'il n'a pas de mur ouest,
- * `backWalls.west` faux), celui de l'ambiance sinon, adossé aux murs si la pièce est élargie (`room`).
+ * `backWalls.west` faux) et la salle de pause (#250), celui de l'ambiance sinon, adossé aux murs si la pièce est élargie (`room`).
  */
 export function roomFurnitureOf(room: {
   kind: RoomKind;
@@ -160,6 +162,6 @@ export function roomFurnitureOf(room: {
   if (room.kind === "ceo") {
     return room.backWalls?.west === false ? CEO_FURNITURE_STANDING : CEO_FURNITURE;
   }
-  const catalogue = FURNITURE_CATALOG[room.ambiance];
+  const catalogue = room.kind === "break" ? BREAK_ROOM_FURNITURE : FURNITURE_CATALOG[room.ambiance];
   return room.room ? anchorFurnitureToWalls(catalogue, room.room) : catalogue;
 }

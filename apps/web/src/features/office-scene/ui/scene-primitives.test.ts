@@ -31,6 +31,7 @@ const FURNITURE_KINDS = new Set(
   Object.values(FURNITURE_CATALOG).flatMap((items) => items.map((i) => i.kind)),
 );
 const isFurniturePart = (part: string) =>
+  part.startsWith("coffee-counter-") ||
   [...FURNITURE_KINDS].some((kind) => part === kind || part.startsWith(`${kind}-`));
 /**
  * Formes (pavé, sphère, cylindre) × matériaux (éclairé, émissif) réellement utilisés. La demi-sphère
@@ -246,5 +247,30 @@ describe("buildScenePrimitives : changement d'ambiance et instanciation", () => 
     expect(ofPart(parts, "head")).toHaveLength(0);
     expect(ofPart(parts, "hair")).toHaveLength(0);
     expect(parts.some((p) => p.owner === "a-1")).toBe(false);
+  });
+});
+
+describe("coin café et salle de pause (#344, #250)", () => {
+  it("chaque bureau a son comptoir, habillé selon l'ambiance, posé dans la pièce", () => {
+    const colors = ROOM_AMBIANCES.map((ambiance) => {
+      const [placed] = computeFloorPlan([room("a", 0, 0, ambiance, 6)]).rooms;
+      const parts = buildFurniturePrimitives(placed!);
+      const body = ofPart(parts, "coffee-counter-body");
+      expect(body, ambiance).toHaveLength(1);
+      expect(ofPart(parts, "coffee-counter-machine"), ambiance).toHaveLength(1);
+      expect(Math.abs(body[0]!.position[0])).toBeLessThan(CELL_WIDTH / 2);
+      expect(Math.abs(body[0]!.position[2])).toBeLessThan(CELL_DEPTH / 2);
+      return body[0]!.color;
+    });
+    expect(new Set(colors).size).toBe(ROOM_AMBIANCES.length);
+  });
+
+  it("la salle de pause a ses canapés, sa table basse et aucun poste ; elle est reliée par une porte", () => {
+    const plan = computeFloorPlan([room("a", 0, 0)], [], { slot: { x: 1, y: 0 } });
+    const parts = buildScenePrimitives(plan, null);
+    expect(ofPart(parts, "sofa-base")).toHaveLength(2);
+    expect(ofPart(parts, "coffee-table-top")).toHaveLength(1);
+    expect(ofPart(parts, "desk-top")).toHaveLength(4);
+    expect(ofPart(parts, "door-lintel")).toHaveLength(1);
   });
 });

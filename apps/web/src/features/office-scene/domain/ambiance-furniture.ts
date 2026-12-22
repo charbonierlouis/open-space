@@ -66,6 +66,8 @@ export type FurnitureKind =
   | "bench"
   | "whiteboard"
   | "bookshelf"
+  // Coin café d'un bureau et de la salle de pause (#244).
+  | "coffee-counter"
   // Mobilier du bureau du CEO (#89).
   | "armchair"
   | "coffee-table"
@@ -166,7 +168,8 @@ export const FURNITURE_CATALOG: Record<RoomAmbiance, readonly FurnitureItem[]> =
     plant(6.3, 5.2),
     plant(-4.8, -5.2),
     plant(-3.4, -5.2),
-    plant(3.4, -5.2),
+    // Le mur du fond, côté est, est laissé au coin café (#344).
+    plant(6.3, -4.1),
     plant(4.8, -5.2),
     plant(-6.3, -3),
     plant(6.3, -3),
