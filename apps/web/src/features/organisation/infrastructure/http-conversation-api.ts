@@ -281,8 +281,10 @@ export class HttpConversationApi implements ConversationApi {
 }
 
 /** Le serveur reçoit la description absente comme `null` (jamais `undefined`, que JSON efface). */
-const proposalBody = (proposal: CeoProposal): Json =>
-  proposal.kind === "routine"
+const proposalBody = (proposal: CeoProposal): Json => {
+  // Recrutement (#301) : le lien ne le lit pas encore (carte et enregistrement à l'étape 2).
+  if (proposal.kind === "recruitment") return { ...proposal };
+  return proposal.kind === "routine"
     ? {
         kind: "routine",
         title: proposal.title,
@@ -300,3 +302,4 @@ const proposalBody = (proposal: CeoProposal): Json =>
         agentId: proposal.agentId,
         reason: proposal.reason,
       };
+};

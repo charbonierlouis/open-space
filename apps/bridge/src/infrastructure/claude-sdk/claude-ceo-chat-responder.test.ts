@@ -5,7 +5,7 @@ import {
   CeoChatUsageLimitError,
   type CeoChatHooks,
 } from "../../application/ports/ceo-chat-responder";
-import { chatRequest } from "../../testing/ceo-chat-fixtures";
+import { chatRequest, recruitmentContext } from "../../testing/ceo-chat-fixtures";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import type * as CeoChatServerModule from "./ceo-chat-server";
 import { ClaudeCeoChatResponder } from "./claude-ceo-chat-responder";
@@ -88,6 +88,7 @@ function recorder() {
     onText: (text) => texts.push(text),
     proposeTask: (raw) => (proposals.push(raw), { accepted: true }),
     proposeRoutine: () => ({ accepted: true }),
+    proposeRecruitment: () => ({ accepted: true }),
   };
   return { hooks, texts, proposals };
 }
@@ -112,6 +113,18 @@ describe("ClaudeCeoChatResponder", () => {
     expect(cwdExisted).toBe(true);
     expect(existsSync(options!.cwd!)).toBe(false);
     expect(q.closes()).toBe(1);
+  });
+
+  it.each([
+    ["site v31 avec des profils", 31, recruitmentContext(), true],
+    ["site v30", 30, recruitmentContext(), false],
+    ["aucun profil recrutable", 31, recruitmentContext({ recruitableProfiles: [] }), false],
+    ["contexte sans profils", 31, recruitmentContext({ recruitableProfiles: undefined }), false],
+  ])("propose_recruitment (#301) : %s", async (_label, protocolVersion, context, offered) => {
+    const q = fakeQuery([success()]);
+    await respond(q, recorder().hooks, undefined, chatRequest({ protocolVersion, context }));
+    const prompt = String(q.calls[0]!.options?.systemPrompt);
+    expect(prompt.includes("propose_recruitment")).toBe(offered);
   });
 
   it("transmet le binaire Claude choisi (#81)", async () => {
@@ -226,6 +239,7 @@ describe("ClaudeCeoChatResponder", () => {
       onText: () => undefined,
       proposeTask: () => ({ accepted: false, message: "non" }),
       proposeRoutine: () => ({ accepted: false, message: "non" }),
+      proposeRecruitment: () => ({ accepted: false, message: "non" }),
     };
     const q = fakeQuery([proposeCall(), success({ subtype: "error_max_turns", is_error: true })]);
     await expect(respond(q, hooks)).rejects.toThrow(/error_max_turns/);

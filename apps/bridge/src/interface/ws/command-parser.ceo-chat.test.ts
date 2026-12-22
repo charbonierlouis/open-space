@@ -10,7 +10,7 @@ import {
 } from "@open-space/shared/domain";
 import { MAX_CEO_TEAM_SIZE } from "@open-space/shared/contracts";
 import { describe, expect, it } from "vitest";
-import { chatContext, chatRequest } from "../../testing/ceo-chat-fixtures";
+import { chatContext, chatRequest, recruitmentContext } from "../../testing/ceo-chat-fixtures";
 import { parseAppCommand } from "./command-parser";
 
 const parse = (raw: unknown) => parseAppCommand(JSON.stringify(raw));
@@ -292,5 +292,44 @@ describe("ceo.chat_cancel (#126)", () => {
         error: expect.stringContaining("requestId"),
       });
     }
+  });
+});
+
+describe("ceo.message : contexte de recrutement (v31)", () => {
+  const context = recruitmentContext();
+  const office = { officeId: "o1", name: "Studio", project: "" };
+  const profile = { profileId: "reviewer", role: "Relecteur" };
+
+  it("transmet les places, les effectifs et les profils recrutables", () => {
+    expect(parse({ ...MESSAGE, context })).toEqual({
+      ok: true,
+      command: { kind: "chatWithCeo", request: chatRequest({ context }) },
+    });
+  });
+
+  it.each([
+    ["places sans effectif", { offices: [{ ...office, seats: 2 }], team: [] }],
+    ["effectif sans places", { offices: [{ ...office, headcount: 2 }], team: [] }],
+    ["places négatives", { offices: [{ ...office, seats: -1, headcount: 0 }], team: [] }],
+    ["effectif décimal", { offices: [{ ...office, seats: 2, headcount: 0.5 }], team: [] }],
+    ["profils non listés", { recruitableProfiles: {} }],
+    ["profil sans identifiant", { recruitableProfiles: [{ ...profile, profileId: "" }] }],
+    ["identifiant trop long", { recruitableProfiles: [{ ...profile, profileId: text(201) }] }],
+    ["rôle vide", { recruitableProfiles: [{ ...profile, role: "" }] }],
+    ["profil en double", { recruitableProfiles: [profile, profile] }],
+    [
+      "trop de profils",
+      {
+        recruitableProfiles: Array.from({ length: 101 }, (_, i) => ({
+          ...profile,
+          profileId: `p${i}`,
+        })),
+      },
+    ],
+  ])("refuse : %s", (_label, patch) => {
+    expect(parse(withContext(patch))).toMatchObject({
+      ok: true,
+      command: { kind: "chatWithCeoInvalid", requestId: "m1" },
+    });
   });
 });

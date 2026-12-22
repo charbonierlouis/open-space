@@ -21,6 +21,8 @@ import {
   MAX_CEO_CHAT_HISTORY_MESSAGES,
   MAX_CEO_CHAT_MESSAGE_LENGTH,
   MAX_CEO_CHAT_OFFICES,
+  MAX_CEO_CHAT_RECRUITABLE_PROFILES,
+  MAX_CEO_PROFILE_ID_LENGTH,
   MAX_CEO_CHAT_ROUTINES,
   MAX_CEO_CHAT_SUMMARY_LENGTH,
   MAX_CEO_CHAT_TASKS,
@@ -65,6 +67,7 @@ import type { BrowserPolicy } from "../../domain/browser/browser-policy";
 import {
   CEO_CHAT_TASK_STATUSES,
   type CeoChatContext,
+  type CeoRecruitableProfile,
   type CeoChatOffice,
   type CeoChatRequest,
   type CeoChatRoutine,
@@ -677,7 +680,21 @@ function parseChatOffice(value: unknown): CeoChatOffice | null {
   if (!isNonEmptyString(officeId)) return null;
   if (!isBoundedText(name, MAX_CEO_BRIEF_FIELD_LENGTH, true)) return null;
   if (!isBoundedText(project, MAX_CEO_BRIEF_FIELD_LENGTH, false)) return null;
-  return { officeId, name, project };
+  const { seats, headcount } = value;
+  if (seats === undefined && headcount === undefined) return { officeId, name, project };
+  if (!isCount(seats) || !isCount(headcount)) return null;
+  return { officeId, name, project, seats, headcount };
+}
+
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function parseRecruitableProfile(value: unknown): CeoRecruitableProfile | null {
+  if (!isRecord(value)) return null;
+  const { profileId, role } = value;
+  if (!isBoundedText(profileId, MAX_CEO_PROFILE_ID_LENGTH, true)) return null;
+  if (!isBoundedText(role, MAX_CEO_BRIEF_FIELD_LENGTH, true)) return null;
+  return { profileId, role };
 }
 
 function parseChatTask(value: unknown): CeoChatTask | null {
@@ -761,6 +778,18 @@ function parseChatContext(value: unknown): Parsed<CeoChatContext> {
   const routines = parseList(value.routines, MAX_CEO_CHAT_ROUTINES, "routines", parseChatRoutine);
   if (!routines.ok) return routines;
   if (!allDistinct(routines.value.map((r) => r.routineId))) return bad("routine en double");
+  let recruitableProfiles: CeoRecruitableProfile[] | undefined;
+  if (value.recruitableProfiles !== undefined) {
+    const profiles = parseList(
+      value.recruitableProfiles,
+      MAX_CEO_CHAT_RECRUITABLE_PROFILES,
+      "profils recrutables",
+      parseRecruitableProfile,
+    );
+    if (!profiles.ok) return profiles;
+    if (!allDistinct(profiles.value.map((p) => p.profileId))) return bad("profil en double");
+    recruitableProfiles = profiles.value;
+  }
   return {
     ok: true,
     value: {
@@ -772,6 +801,7 @@ function parseChatContext(value: unknown): Parsed<CeoChatContext> {
       tasksTruncated,
       routines: routines.value,
       routinesTruncated,
+      ...(recruitableProfiles === undefined ? {} : { recruitableProfiles }),
     },
   };
 }

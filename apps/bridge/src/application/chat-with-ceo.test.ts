@@ -6,7 +6,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { CeoChatEvent } from "../domain/ceo/chat/events";
 import { MAX_CEO_CHATS_PER_BRIDGE } from "../domain/ceo/chat/ceo-chat-limits";
-import { chatRequest } from "../testing/ceo-chat-fixtures";
+import { chatRequest, recruitmentContext } from "../testing/ceo-chat-fixtures";
 import { FakeCeoChatResponder } from "../testing/fake-ceo-chat-responder";
 import { FakeLogger } from "../testing/fake-logger";
 import { ManualScheduler } from "../testing/manual-scheduler";
@@ -237,6 +237,42 @@ describe("ChatWithCeo", () => {
     expect(second.responder.calls[0]!.hooks.proposeTask(proposal).accepted).toBe(false);
     expect(second.responder.calls[0]!.hooks.proposeRoutine(routine).accepted).toBe(false);
     expect(second.emitted.filter((e) => e.kind === "CeoChatProposed")).toHaveLength(1);
+  });
+
+  const recruitment = { profileId: "reviewer", officeId: "o1", reason: "Personne ne relit." };
+  const startRecruitment = () => {
+    const env = setup();
+    void env.chat.execute("c1", chatRequest({ context: recruitmentContext() }), env.emit);
+    return { ...env, hooks: env.responder.calls[0]!.hooks };
+  };
+
+  it("propose_recruitment valide : émet ceo.proposal", () => {
+    const { hooks, emitted } = startRecruitment();
+    expect(hooks.proposeRecruitment(recruitment)).toEqual({ accepted: true });
+    expect(emitted).toEqual([
+      {
+        kind: "CeoChatProposed",
+        requestId: "m1",
+        proposal: { kind: "recruitment", ...recruitment },
+      },
+    ]);
+  });
+
+  it("propose_recruitment invalide : refusée au modèle, sans événement", () => {
+    const { hooks, emitted } = startRecruitment();
+    expect(hooks.proposeRecruitment({ ...recruitment, officeId: "o2" }).accepted).toBe(false);
+    expect(emitted).toEqual([]);
+  });
+
+  it("une seule proposition par réponse, recrutement compris", () => {
+    const first = startRecruitment();
+    expect(first.hooks.proposeRecruitment(recruitment).accepted).toBe(true);
+    expect(first.hooks.proposeTask(proposal).accepted).toBe(false);
+    expect(first.hooks.proposeRoutine(routine).accepted).toBe(false);
+    const second = startRecruitment();
+    expect(second.hooks.proposeTask(proposal).accepted).toBe(true);
+    expect(second.hooks.proposeRecruitment(recruitment).accepted).toBe(false);
+    expect(second.emitted).toHaveLength(1);
   });
 
   it("valide la proposition contre le contexte de la demande (bureau de l'agent)", () => {

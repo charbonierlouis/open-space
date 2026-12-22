@@ -64,6 +64,21 @@ export function chatContext(over: Partial<CeoChatContext> = {}): CeoChatContext 
   };
 }
 
+/** Contexte v31 : une place libre en o1, o2 plein, deux profils recrutables. */
+export function recruitmentContext(over: Partial<CeoChatContext> = {}): CeoChatContext {
+  return chatContext({
+    offices: [
+      { officeId: "o1", name: "Studio", project: "web", seats: 4, headcount: 1 },
+      { officeId: "o2", name: "Labo", project: "", seats: 1, headcount: 1 },
+    ],
+    recruitableProfiles: [
+      { profileId: "reviewer", role: "Relecteur" },
+      { profileId: "database-expert", role: "Expert base de données" },
+    ],
+    ...over,
+  });
+}
+
 export function chatRequest(over: Partial<CeoChatRequest> = {}): CeoChatRequest {
   return {
     requestId: "m1",

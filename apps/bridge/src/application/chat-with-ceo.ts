@@ -5,6 +5,7 @@ import {
   type Id,
 } from "@open-space/shared/domain";
 import { validateCeoProposal } from "../domain/ceo/chat/ceo-proposal";
+import { validateCeoRecruitmentProposal } from "../domain/ceo/chat/ceo-recruitment-proposal";
 import { validateCeoRoutineProposal } from "../domain/ceo/chat/ceo-routine-proposal";
 import type { CeoChatRequest } from "../domain/ceo/chat/ceo-chat-request";
 import { MAX_CEO_CHATS_PER_BRIDGE } from "../domain/ceo/chat/ceo-chat-limits";
@@ -54,7 +55,7 @@ interface Chat {
 
 /**
  * Cas d'usage « discuter avec le CEO » (#126) : fait répondre le CEO à un message, au fil de
- * l'eau, avec une proposition éventuelle (tâche ou routine). Une réponse à la fois par connexion et au plus
+ * l'eau, avec une proposition éventuelle (tâche, routine ou recrutement). Une réponse à la fois par connexion et au plus
  * `MAX_CEO_CHATS_PER_BRIDGE` sur le bridge, indépendamment de la décision du CEO (`DecideCeo`), hors
  * pool de sessions et hors snapshot. Chaque demande démarrée se termine par exactement un
  * `CeoChatDone` ou `CeoChatFailed`, sauf à la fermeture de la connexion (arrêt silencieux).
@@ -145,6 +146,7 @@ export class ChatWithCeo {
       onText: (text) => this.onText(chat, text),
       proposeTask: (raw) => this.onProposal(chat, raw, validateCeoProposal),
       proposeRoutine: (raw) => this.onProposal(chat, raw, validateCeoRoutineProposal),
+      proposeRecruitment: (raw) => this.onProposal(chat, raw, validateCeoRecruitmentProposal),
     };
     let pending: Promise<CeoChatOutcome>;
     try {
@@ -187,7 +189,10 @@ export class ChatWithCeo {
   ): CeoProposalVerdict {
     if (chat.concluded) return { accepted: false, message: "la réponse est terminée" };
     if (chat.proposal) {
-      return { accepted: false, message: "une seule proposition (tâche ou routine) par réponse" };
+      return {
+        accepted: false,
+        message: "une seule proposition (tâche, routine ou recrutement) par réponse",
+      };
     }
     const verdict = validate(raw, chat.request.context);
     if (!verdict.ok) return { accepted: false, message: verdict.message };

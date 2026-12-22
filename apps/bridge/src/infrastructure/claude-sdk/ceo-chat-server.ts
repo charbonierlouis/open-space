@@ -31,6 +31,8 @@ const optionalString = (value: unknown): string | undefined =>
 /** `routineProposals` : `propose_routine` n'est déclaré que si le site annonce le protocole 30 (#226). */
 export interface CeoChatToolsOptions {
   routineProposals?: boolean;
+  /** `propose_recruitment` : site en protocole 31 et profils recrutables transmis (#301). */
+  recruitmentProposals?: boolean;
 }
 
 const timePart = (label: string) =>
@@ -113,7 +115,29 @@ export function createCeoChatTools(
       },
     ),
   ];
-  return options.routineProposals === true ? [...base, proposeRoutineTool(hooks)] : base;
+  return [
+    ...base,
+    ...(options.routineProposals === true ? [proposeRoutineTool(hooks)] : []),
+    ...(options.recruitmentProposals === true ? [proposeRecruitmentTool(hooks)] : []),
+  ];
+}
+
+function proposeRecruitmentTool(hooks: CeoChatHooks) {
+  return tool(
+    "propose_recruitment",
+    "Propose à l'utilisateur de recruter un profil dans un bureau. Ne crée rien. Une seule proposition par réponse, toutes sortes confondues ; refusée si le profil n'est pas recrutable ou si le bureau est inconnu ou plein.",
+    {
+      profileId: z.string().describe("profileId exact d'un des recruitableProfiles"),
+      officeId: z.string().describe("Bureau avec une place libre"),
+      reason: z.string().describe("Pourquoi ce renfort, en une ou deux phrases"),
+    },
+    async (args) => {
+      const verdict = hooks.proposeRecruitment(args);
+      return verdict.accepted
+        ? json({ ok: true, message: "Proposition transmise à l'utilisateur." })
+        : refusal(`Proposition refusée : ${verdict.message}`);
+    },
+  );
 }
 
 function proposeRoutineTool(hooks: CeoChatHooks) {
