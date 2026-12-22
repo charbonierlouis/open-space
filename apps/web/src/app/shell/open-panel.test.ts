@@ -8,6 +8,7 @@ import {
   closeBlockedReason,
   guardPanelAction,
   panelReducer,
+  permissionsPlacement,
   type OpenPanel,
 } from "./open-panel";
 
@@ -245,5 +246,21 @@ describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
   it("fenêtre fermée ou autre fenêtre : jamais d'avertissement", () => {
     expect(guardPanelAction(null, { type: "open", panel: "shop" }, true)).toBe("apply");
     expect(guardPanelAction("shop", { type: "close" }, true)).toBe("apply");
+  });
+});
+
+describe("demandes d'autorisation selon la fenêtre ouverte (#383)", () => {
+  it("sans fenêtre, elles s'affichent sur la page", () => {
+    expect(permissionsPlacement(null)).toBe("page");
+  });
+
+  it("« Mon équipe » les accueille : on y regarde les agents travailler", () => {
+    expect(permissionsPlacement("team")).toBe("window");
+  });
+
+  it("les autres fenêtres les masquent jusqu'à leur fermeture", () => {
+    for (const panel of PANEL_IDS.filter((id) => id !== "team")) {
+      expect(permissionsPlacement(panel)).toBe("hidden");
+    }
   });
 });
