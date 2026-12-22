@@ -24,7 +24,6 @@ import { AgentHitZone } from "./room";
 import { SelectionRing } from "./agent-avatar";
 import { RoomLabel } from "./room-label";
 
-/** Hauteur de la bulle au-dessus des hanches du CEO assis. */
 /** Hauteur du diamant posé au-dessus du bureau de l'agent choisi. */
 const MARKER_ELEVATION = 2.3;
 

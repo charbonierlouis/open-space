@@ -78,7 +78,10 @@ export function OfficeFloor({
   const { browsers, activities, permissions, ceo: ceoDecisions, usage } = useLiveWork();
   const offline = isBridgeOffline(useSharedBridgeConnection().state);
   const usagePaused = usage.state.pause !== null;
-  const agentFlags = useMemo(() => toAgentFlags(tasks, usagePaused), [tasks, usagePaused]);
+  const agentFlags = useMemo(
+    () => toAgentFlags(tasks, offices, usagePaused),
+    [tasks, offices, usagePaused],
+  );
   // Le CEO du bureau d'honneur (#89) : il lit pendant qu'il décide, puis fait un geste vers l'agent choisi.
   const ceoStage = useCeoStage(ceoDecisions.requests);
   // L'horloge avance d'une minute à l'autre : le compteur repart de zéro à minuit.

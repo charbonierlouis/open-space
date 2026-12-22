@@ -341,20 +341,22 @@ export function resolveOverlaps(
     .map((item, index) => ({ item, index }))
     .sort((a, b) => PASTILLE_RANK[a.item.bubble.state] - PASTILLE_RANK[b.item.bubble.state]);
   for (const { item, index } of byPriority) {
-    if (item.mode !== "full") continue;
     const { position, elevation } = item.bubble;
     const x = (position.x * cos - position.z * sin) * view.zoom;
     const depth = position.x * sin + position.z * cos;
     const bottom =
       (elevation * Math.sin(CAMERA_POLAR) - depth * Math.cos(CAMERA_POLAR)) * view.zoom;
-    const half = estimatePastilleWidthPx(item.bubble) / 2;
-    const box: Box = { left: x - half, right: x + half, bottom };
-    const keys = gridKeys(box);
-    if (keys.some((key) => grid.get(key)?.some((other) => overlaps(box, other)))) {
+    const boxOf = (width: number): Box => ({ left: x - width / 2, right: x + width / 2, bottom });
+    let box = boxOf(item.mode === "full" ? estimatePastilleWidthPx(item.bubble) : PICTO_SIZE_PX);
+    if (
+      item.mode === "full" &&
+      gridKeys(box).some((key) => grid.get(key)?.some((other) => overlaps(box, other)))
+    ) {
       resolved[index] = { bubble: item.bubble, mode: "icon" };
-      continue;
+      box = boxOf(PICTO_SIZE_PX);
     }
-    for (const key of keys) grid.set(key, [...(grid.get(key) ?? []), box]);
+    // Un Picto garde sa place : une pastille moins prioritaire ne doit pas se dessiner par-dessus.
+    for (const key of gridKeys(box)) grid.set(key, [...(grid.get(key) ?? []), box]);
   }
   return resolved;
 }

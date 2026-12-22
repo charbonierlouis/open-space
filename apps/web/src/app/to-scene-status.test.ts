@@ -34,7 +34,7 @@ describe("toAgentFlags : les états tirés des tâches", () => {
   });
 
   it("pas en pause : la tâche attend un « Relancer » (échec bloquant)", () => {
-    const failure = { kind: "failed", reason: "session_lost", message: "Session perdue" } as const;
+    const failure = { kind: "failed", reason: "max_turns", message: "Trop de tours" } as const;
     expect(flagsOf([task("a", "todo", failure)], true)).toEqual({});
   });
 

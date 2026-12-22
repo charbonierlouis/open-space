@@ -304,7 +304,7 @@ describe("resolveOverlaps : la plus prioritaire reste en Complet, l'autre passe 
   });
 
   it("un Picto réduit garde sa place : une pastille moins prioritaire ne le recouvre pas", () => {
-    const items = [at("a", "error", 0), at("b", "approval", 2.5), at("c", "idle", 4.5)];
+    const items = [at("a", "error", 0), at("b", "permission", 2.5), at("c", "idle", 4.5)];
     expect(resolveOverlaps(items, { zoom: 40, azimuth: 0 }).map((i) => i.mode)).toEqual([
       "full",
       "icon",
@@ -313,10 +313,7 @@ describe("resolveOverlaps : la plus prioritaire reste en Complet, l'autre passe 
   });
 
   it("un Picto d'une autre pièce n'est pas recouvert par un Complet moins prioritaire", () => {
-    const items = [
-      { ...at("a", "approval", 0), mode: "icon" as const },
-      at("b", "idle", 0.5),
-    ];
+    const items = [{ ...at("a", "permission", 0), mode: "icon" as const }, at("b", "idle", 0.5)];
     expect(resolveOverlaps(items, view).map((i) => i.mode)).toEqual(["icon", "icon"]);
   });
 

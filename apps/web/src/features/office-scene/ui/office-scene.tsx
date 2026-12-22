@@ -394,9 +394,15 @@ const AZIMUTH_STEP = Math.PI / 36;
 const VIEW_DIRECTION = new Vector3();
 
 /** Cap de la caméra, mis à jour en état React seulement par pas de `AZIMUTH_STEP`. */
-function useAzimuthThreshold(): number {
+function useAzimuthThreshold(enabled: boolean): number {
+  const invalidate = useThree((state) => state.invalidate);
   const [step, setStep] = useState(() => Math.round(ISOMETRIC_AZIMUTH / AZIMUTH_STEP));
+  // À la reprise du suivi, une image est demandée pour rattraper le cap.
+  useEffect(() => {
+    if (enabled) invalidate();
+  }, [enabled, invalidate]);
   useFrame(({ camera }) => {
+    if (!enabled) return;
     const direction = camera.getWorldDirection(VIEW_DIRECTION);
     const next = Math.round(Math.atan2(-direction.x, -direction.z) / AZIMUTH_STEP);
     if (next !== step) setStep(next);
@@ -462,10 +468,8 @@ function Floor({
     () => agentBubbles(plan, activities, { offline, flags: agentFlags, ceoStage: ceoMode }),
     [plan, activities, offline, agentFlags, ceoMode],
   );
-  // La rotation de la caméra change les recouvrements : suivie par seuils, comme le zoom.
-  const azimuth = useAzimuthThreshold();
   // Texte, picto, ou regroupés par pièce quand tout est trop petit : décidé aux seuils de zoom seulement.
-  const { singles, badges } = useMemo(() => {
+  const { modes, grouped } = useMemo(() => {
     const singles: SinglePastille[] = [];
     const grouped: AgentBubble[] = [];
     for (const bubble of bubbles) {
@@ -476,11 +480,13 @@ function Floor({
       if (mode === "grouped") grouped.push(bubble);
       else if (mode !== "hidden") singles.push({ bubble, mode });
     }
-    return {
-      singles: resolveOverlaps(singles, { zoom, azimuth }),
-      badges: groupBubblesByRoom(grouped),
-    };
-  }, [bubbles, focusedOfficeId, zoom, azimuth]);
+    return { modes: singles, grouped };
+  }, [bubbles, focusedOfficeId, zoom]);
+  // La rotation de la caméra change les recouvrements : suivie par seuils, comme le zoom, et
+  // seulement quand une pastille « Complet » peut être réduite.
+  const azimuth = useAzimuthThreshold(modes.some((item) => item.mode === "full"));
+  const singles = useMemo(() => resolveOverlaps(modes, { zoom, azimuth }), [modes, zoom, azimuth]);
+  const badges = useMemo(() => groupBubblesByRoom(grouped), [grouped]);
 
   return (
     <>
