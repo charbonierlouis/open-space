@@ -57,6 +57,7 @@ import {
 } from "@/features/organisation/ui/task-board-focus";
 import { TasksWindow } from "../tasks-window";
 import { ActionBar } from "./action-bar";
+import { BottomStack } from "./bottom-stack";
 import { countAgents } from "./header-summary";
 import { activeTab, type NavTabId } from "./nav-tabs";
 import { SystemControls } from "./system-controls";
@@ -452,28 +453,29 @@ export function AppShell() {
           </div>
         </div>
       )}
-      {/* Bandeaux puis caméra, au-dessus de la barre : l'un sous l'autre, côte à côte sur grand écran. */}
-      <div className="pointer-events-none fixed right-3 bottom-[10rem] left-3 z-30 flex flex-col items-end gap-3 lg:right-6 lg:bottom-[6.75rem] lg:left-auto lg:flex-row lg:items-end">
-        <div className="flex w-full flex-col gap-3 sm:w-[22.5rem]">
-          <SiteVersionBanner
-            refusedByAssistant={
-              bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"
-            }
-          />
-          <UsageBanners
-            hidden={openPanel !== null}
-            onOpenDetail={() => {
-              if (request({ type: "open", panel: "day" })) {
-                setTrigger(null);
-                setCreateAt(null);
+      <BottomStack
+        notices={
+          <>
+            <SiteVersionBanner
+              refusedByAssistant={
+                bridge.rejection === "protocol_mismatch" && bridge.outdated === "app"
               }
-            }}
-          />
-          <div role="status" className={joined ? undefined : "sr-only"}>
-            {joined && <NoticeCard tone="success" message={joined.message} />}
-          </div>
-        </div>
-        <div className="pointer-events-auto">
+            />
+            <UsageBanners
+              hidden={openPanel !== null}
+              onOpenDetail={() => {
+                if (request({ type: "open", panel: "day" })) {
+                  setTrigger(null);
+                  setCreateAt(null);
+                }
+              }}
+            />
+            <div role="status" className={joined ? undefined : "sr-only"}>
+              {joined && <NoticeCard tone="success" message={joined.message} />}
+            </div>
+          </>
+        }
+        camera={
           <CameraControls
             commands={commands}
             onFit={() => {
@@ -481,8 +483,8 @@ export function AppShell() {
               commands.fit();
             }}
           />
-        </div>
-      </div>
+        }
+      />
       <ActionBar
         active={active}
         onOpen={openTab}

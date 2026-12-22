@@ -32,6 +32,10 @@ export interface ChatDirectory extends ProposalDirectory {
 /** Identifiant de la fenêtre dans la page : cible de `aria-controls` du bouton « Messages ». */
 export const CEO_CHAT_WINDOW_ID = "ceo-chat-window";
 
+/** Place de la discussion sur la page : le bloc « bandeaux et caméra » se pousse à sa gauche. */
+export const CEO_CHAT_POSITION =
+  "fixed right-6 bottom-[10rem] z-40 w-[24rem] max-w-[calc(100vw-1.5rem)]";
+
 const BANNER_TONE = {
   ok: "bg-success/10 text-success",
   waiting: "bg-warning/10 text-warning",
@@ -112,7 +116,7 @@ export function CeoChatWindow({
       role="dialog"
       aria-label="Discussion avec le CEO"
       onKeyDown={onKeyDown}
-      className={`fixed right-6 bottom-[10rem] z-40 flex w-[24rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-[18px] bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none lg:bottom-[6.75rem] ${
+      className={`${CEO_CHAT_POSITION} flex flex-col overflow-hidden rounded-[18px] bg-surface text-ink shadow-[0_12px_40px_rgba(28,27,34,0.3)] ring-1 ring-line max-sm:inset-0 max-sm:h-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-none lg:bottom-[6.75rem] ${
         minimized ? "" : "h-[min(36rem,calc(100dvh-18rem))] lg:h-[min(36rem,calc(100dvh-12.5rem))]"
       }`}
     >
