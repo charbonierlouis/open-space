@@ -226,7 +226,7 @@ const CHAT_ELEVATION = STANDING_HIP_Y + SCREEN_SHARE_HEAD_CLEARANCE;
 
 /** Bulle d'icônes de deux agents qui discutent (#249) : décorative, sans texte ni clic. */
 export function ChatBubbleView({ x, z }: { x: number; z: number }) {
-  return <RoomLabel text="💬" style="chat" position={[x, CHAT_ELEVATION, z]} />;
+  return <RoomLabel text="•••" style="chat" position={[x, CHAT_ELEVATION, z]} />;
 }
 
 /**
