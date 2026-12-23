@@ -131,6 +131,7 @@ interface World {
     agents: { id: string; name: string; officeId: string; profileId: string | null }[];
     duplicated: { request: Record<string, unknown> }[];
     duplicateFailure: unknown;
+    duplicatedDespiteFailure: boolean;
     readFailure: unknown;
   };
   session: { refresh(): Promise<void> };
@@ -291,7 +292,18 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           expect(await page.getByRole("radio", { name: "Violet", exact: true }).isChecked()).toBe(
             false,
           );
-          await page.getByText(/La copie fera sans vous demander : .*skill deploy/).waitFor();
+          await page.getByRole("heading", { name: "Droits copiés depuis Rose" }).waitFor();
+          await page.getByText(/sans vous demander\./).waitFor();
+          await page
+            .getByText("80 caractères au plus. Proposé automatiquement, modifiable.")
+            .waitFor();
+          await page.getByText(/· La copie s'installera au premier poste libre/).waitFor();
+          await page
+            .getByRole("group", {
+              name: `Bureau d${/^[aeiouhéè]/i.test(proposed) ? "'" : "e "}${proposed}`,
+            })
+            .waitFor();
+          await page.getByText("Projet : open-space · 3 postes libres").first().waitFor();
           expect(await create(page).textContent()).toContain(proposed);
           await shot(page, "etape");
           expect((await violations(page)).violations).toEqual([]);
@@ -326,7 +338,7 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           );
           expect(await create(page).isDisabled()).toBe(true);
           await name.fill("");
-          await page.getByText("Saisissez un nom pour la copie.").waitFor();
+          await page.getByText("Saisissez un nom.").waitFor();
           expect(await create(page).isDisabled()).toBe(true);
           await name.fill(proposed);
           await page.evaluate((taken) => {
@@ -352,12 +364,12 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           expect(await page.getByRole("radio", { name: /Placard/ }).isDisabled()).toBe(true);
           await page.getByText("Annexe", { exact: true }).click();
           await page
-            .getByText("« Annexe » n'offre pas : Documentation. La copie ne l'aura pas.")
+            .getByText(/^Documentation n'est pas proposé dans « Annexe » : .+ ne l'aura pas\.$/)
             .waitFor();
           await shot(page, "outils");
           expect((await violations(page)).violations).toEqual([]);
           await page.getByText("Studio", { exact: true }).click();
-          expect(await page.getByText(/n'offre pas/).count()).toBe(0);
+          expect(await page.getByText(/n'est pas proposé/).count()).toBe(0);
         } finally {
           await page.close();
         }
@@ -395,9 +407,10 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           await name.fill("Xavier");
           await world(page, (w) => w.api.agents.splice(0, 1));
           await create(page).click();
-          const alert = page.getByRole("alert").filter({ hasText: "Cet agent n'existe plus." });
-          await alert.waitFor();
-          expect(await focusedText(page)).toBe("Cet agent n'existe plus.");
+          const gone = "Cet agent n'existe plus. Rien n'a été créé : revenez à la boutique.";
+          await page.getByRole("alert").filter({ hasText: gone }).waitFor();
+          expect(await focusedText(page)).toBe(gone);
+          expect(await create(page).isDisabled()).toBe(true);
           expect(await name.inputValue()).toBe("Xavier");
           await page.getByRole("heading", { name: "Dupliquer Rose" }).waitFor();
           expect(await world(page, (w) => w.api.agents.length)).toBe(1);
@@ -429,8 +442,32 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
             w.api.readFailure = { kind: "unavailable" };
           });
           await create(page).click();
-          await page.getByRole("alert").filter({ hasText: "n'a pas pu être créée" }).waitFor();
+          await page
+            .getByRole("alert")
+            .filter({ hasText: "La copie n'a pas pu être créée." })
+            .waitFor();
           expect(await name.inputValue()).toBe("Wendy");
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("échec sans réponse alors que la copie existe : on ne dit pas qu'elle n'a pas été créée", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await world(page, (w) => {
+            w.api.duplicateFailure = { kind: "unavailable" };
+            w.api.duplicatedDespiteFailure = true;
+          });
+          await create(page).click();
+          await page
+            .getByRole("alert")
+            .filter({ hasText: "Xavier est pourtant déjà dans votre équipe" })
+            .waitFor();
+          expect(await page.getByText(/n'a pas pu être créée/).count()).toBe(0);
+          expect(await create(page).isDisabled()).toBe(true);
         } finally {
           await page.close();
         }
