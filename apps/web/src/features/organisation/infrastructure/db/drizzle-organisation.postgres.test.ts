@@ -40,6 +40,7 @@ import { OpenOffice } from "../../application/open-office";
 import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
 import { SeedOrganisation } from "../../application/seed-organisation";
+import { UpdateCompany } from "../../application/update-company";
 import { UpdateOffice } from "../../application/update-office";
 import type { AgentHire } from "../../domain/agent";
 import { openOffice } from "../../domain/office";
@@ -918,6 +919,65 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           );
           expect(rows[0].n).toBe(limit);
         }
+      }
+    });
+
+    it("la limite est lue une fois le verrou obtenu : une baisse validée pendant l'attente s'applique (#409)", async () => {
+      const { deps, hire, open } = await setup();
+      const officeId = await open(3, 0);
+      for (let n = 0; n < 3; n += 1) {
+        const agent = await hire.execute({ ...draft, officeId });
+        if (!agent.ok) throw new Error(agent.error.message);
+        const task = await new CreateTask(...deps).execute({
+          officeId,
+          title: `Tâche ${n}`,
+          description: "",
+          agentId: agent.value.id,
+        });
+        if (!task.ok) throw new Error(task.error.message);
+      }
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          `select pg_advisory_xact_lock(hashtext('open-space:task-dispatch:${TEST_COMPANY_ID}'))`,
+        );
+        const claiming = new ClaimTasksForDispatch(...deps).execute(64);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await pool.query("UPDATE companies SET max_concurrent_agents = 1 WHERE id = $1", [
+          TEST_COMPANY_ID,
+        ]);
+        await holder.query("COMMIT");
+        const claimed = await claiming;
+        expect(claimed.ok && claimed.value).toHaveLength(1);
+      } finally {
+        holder.release();
+      }
+    });
+
+    it("UpdateCompany attend une modification en cours et ne l'écrase pas (#409)", async () => {
+      await resetTables(pool);
+      const update = new UpdateCompany(
+        new DrizzleCompanyUnitOfWork(drizzle(pool)),
+        new SystemClock(),
+      );
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("UPDATE companies SET max_concurrent_agents = 1 WHERE id = $1", [
+          TEST_COMPANY_ID,
+        ]);
+        const renaming = update.execute({ userId: `owner-${TEST_COMPANY_ID}` }, TEST_COMPANY_ID, {
+          name: "Acme",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await holder.query("COMMIT");
+        expect(await renaming).toMatchObject({
+          ok: true,
+          value: { name: "Acme", maxConcurrentAgents: 1 },
+        });
+      } finally {
+        holder.release();
       }
     });
 

@@ -127,3 +127,15 @@ describe("UpdateCompany : nombre maximal d'agents (#409)", () => {
     expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 7 });
   });
 });
+
+describe("UpdateCompany : modifications simultanées (#409)", () => {
+  it("un renommage concurrent n'annule jamais une baisse de la limite", async () => {
+    const { companies, companyId, rename: update } = await setup();
+    const user = { userId: "user-a" };
+    await Promise.all([
+      update.execute(user, companyId, { maxConcurrentAgents: 1 }),
+      update.execute(user, companyId, { name: "Acme" }),
+    ]);
+    expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 1, name: "Acme" });
+  });
+});

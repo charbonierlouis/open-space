@@ -65,6 +65,11 @@ describe("ClaimTasksForDispatch : limite d'agents de l'entreprise (#409)", () =>
   it.each([
     ["se termine", completedFixture],
     ["échoue", failedFixture],
+    [
+      "est interrompue",
+      (taskId: string, agentId: string) =>
+        ({ ...failedFixture(taskId, agentId), reason: "interrupted" }) as const,
+    ],
   ])("quand une tâche en cours %s, la suivante part au passage suivant", async (_label, end) => {
     const { world, claim, claimedIds } = await setup(1);
     const [first] = await claim();
@@ -94,8 +99,12 @@ describe("ClaimTasksForDispatch : limite d'agents de l'entreprise (#409)", () =>
 
   it("limite 1 : la tâche d'une routine échue est créée mais attend son tour", async () => {
     const { world, claim } = await setup(1, [running(1)]);
+    const dueAt = Date.parse("1970-01-05T07:00:00Z"); // lundi 8 h à Paris
+    world.clock.advance(dueAt - world.clock.now());
     await world.put({
-      routines: [routineFixture({ assignee: { kind: "agent", agentId: "agent-2" } })],
+      routines: [
+        routineFixture({ assignee: { kind: "agent", agentId: "agent-2" }, nextDueAt: dueAt }),
+      ],
     });
     expect(await claim()).toEqual([]);
     const created = world.uow.snapshot().tasks.find((t) => t.routine !== null);
