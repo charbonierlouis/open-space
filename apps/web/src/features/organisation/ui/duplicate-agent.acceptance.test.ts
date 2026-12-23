@@ -74,6 +74,7 @@ describe("parcours « Dupliquer » (#444)", () => {
       sourceOffice: session.getState().offices[0]!,
       targetOffice: office!,
       override: null,
+      copyName: name,
     });
     expect(offer.blockedReason).toBeNull();
     expect(isAgentNameTaken(name, reservedAgentNames(agents, []))).toBe(false);
