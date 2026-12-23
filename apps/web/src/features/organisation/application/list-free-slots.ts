@@ -1,3 +1,4 @@
+import { occupiedSlots } from "../domain/break-room";
 import type { OrganisationError } from "../domain/errors";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import { ok, type Result } from "../domain/result";
@@ -9,7 +10,7 @@ export class ListFreeSlots {
 
   execute(): Promise<Result<FloorSlot[], OrganisationError>> {
     return this.uow.run(async (tx) =>
-      ok(freeSlots((await tx.offices.list()).map((office) => office.slot))),
+      ok(freeSlots(occupiedSlots(await tx.offices.list(), await tx.breakRooms.get()))),
     );
   }
 }

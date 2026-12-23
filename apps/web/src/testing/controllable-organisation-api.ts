@@ -18,6 +18,7 @@ import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
+import type { BreakRoom } from "@/features/organisation/domain/break-room";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
 import type { RecruitmentProfile } from "@/features/organisation/domain/recruitment-catalogue";
 import type { Office } from "@/features/organisation/domain/office";
@@ -243,6 +244,19 @@ export class ControllableOrganisationApi implements OrganisationApi {
   /** Les emplacements libres sont déduits de l'état : la session n'appelle pas ce port. */
   listFreeSlots(): Promise<Reply<readonly FloorSlot[]>> {
     throw new Error("listFreeSlots n'est pas utilisé par ce faux.");
+  }
+
+  /** Sans salle de pause, tout de suite : elle ne retarde pas les courses rejouées ici. */
+  async getBreakRoom(): Promise<Reply<BreakRoom | null>> {
+    return ok(null);
+  }
+
+  addBreakRoom(): Promise<Reply<BreakRoom>> {
+    throw new Error("addBreakRoom n'est pas utilisé par ce faux.");
+  }
+
+  removeBreakRoom(): Promise<Reply<void>> {
+    throw new Error("removeBreakRoom n'est pas utilisé par ce faux.");
   }
 
   listCatalogue(): Promise<Reply<readonly RecruitmentProfile[]>> {

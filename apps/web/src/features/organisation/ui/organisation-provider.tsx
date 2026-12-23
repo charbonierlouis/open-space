@@ -17,7 +17,10 @@ import {
   type OrganisationSession,
   type OrganisationState,
 } from "../application/organisation-session";
+import type { BreakRoomFailure } from "../application/break-room-from-browser";
 import type { Agent } from "../domain/agent";
+import type { BreakRoom } from "../domain/break-room";
+import type { FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { ModelChoice } from "../domain/model-choice";
 import type { Result } from "../domain/result";
@@ -48,6 +51,7 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   `openOffice(draft)` (le bureau créé rejoint `offices` sans rechargement), `reload()`.
  * - `updateOffice(id, changes)` (renommer, changer d'ambiance) et `closeOffice(id)` (bureau vide) :
  *   l'état est mis à jour sans rechargement.
+ * - `breakRoom` : la salle de pause (#250) ou `null` ; `addBreakRoom(slot)` et `removeBreakRoom()`.
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
@@ -71,6 +75,8 @@ export interface UseOrganisation extends OrganisationState {
   openOffice: (draft: OfficeDraft) => Promise<Result<Office, OpenOfficeFailure>>;
   updateOffice: (id: Id, changes: OfficeChanges) => Promise<Result<Office, ChangeOfficeFailure>>;
   closeOffice: (id: Id) => Promise<Result<void, ChangeOfficeFailure>>;
+  addBreakRoom: (slot: FloorSlot) => Promise<Result<BreakRoom, BreakRoomFailure>>;
+  removeBreakRoom: () => Promise<Result<void, BreakRoomFailure>>;
   hireAgent: (
     profileId: string,
     officeId: Id,
@@ -143,6 +149,8 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const closeOffice = useCallback((id: Id) => session.closeOffice(id), [session]);
+  const addBreakRoom = useCallback((slot: FloorSlot) => session.addBreakRoom(slot), [session]);
+  const removeBreakRoom = useCallback(() => session.removeBreakRoom(), [session]);
   const hireAgent = useCallback(
     (profileId: string, officeId: Id, model?: ModelChoice) =>
       session.hireAgent(profileId, officeId, model),
@@ -200,6 +208,8 @@ export function useOrganisation(): UseOrganisation {
       openOffice,
       updateOffice,
       closeOffice,
+      addBreakRoom,
+      removeBreakRoom,
       hireAgent,
       changeAgentModel,
       restrictAgent,
@@ -222,6 +232,8 @@ export function useOrganisation(): UseOrganisation {
       openOffice,
       updateOffice,
       closeOffice,
+      addBreakRoom,
+      removeBreakRoom,
       hireAgent,
       changeAgentModel,
       restrictAgent,

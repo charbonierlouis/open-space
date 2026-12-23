@@ -15,6 +15,7 @@ export type ConflictCode =
   | "slot_taken"
   | "slot_not_adjacent"
   | "floor_full"
+  | "break_room_exists"
   | "company_already_owned"
   | "ceo_office_locked"
   | "ceo_office_no_hiring"

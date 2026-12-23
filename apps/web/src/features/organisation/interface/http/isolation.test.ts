@@ -137,6 +137,15 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
       "GET /api/offices/free-slots",
       (d) => handlers.listFreeSlots(request("/api/offices/free-slots", "GET"), d),
     ],
+    ["GET /api/break-room", (d) => handlers.getBreakRoom(request("/api/break-room", "GET"), d)],
+    [
+      "POST /api/break-room",
+      (d) => handlers.addBreakRoom(request("/api/break-room", "POST", { slot: { x: 1, y: 0 } }), d),
+    ],
+    [
+      "DELETE /api/break-room",
+      (d) => handlers.removeBreakRoom(request("/api/break-room", "DELETE"), d),
+    ],
     [
       "POST /api/offices",
       (d) =>
@@ -572,6 +581,19 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
     );
     expect(own.status).toBe(201);
     expect((await json(own)).office.slot).toEqual({ x: 0, y: 0 });
+  });
+
+  it("salle de pause : celle de A est invisible pour B, qui ne peut pas la supprimer", async () => {
+    const { world, deps } = await setup();
+    const path = "/api/break-room";
+    const read = async () => (await json(await handlers.getBreakRoom(call(path), deps))).breakRoom;
+    world.currentUser.signIn("user-a");
+    await handlers.addBreakRoom(call(path, "POST", { slot: { x: 1, y: 0 } }), deps);
+    world.currentUser.signIn("user-b");
+    expect(await read()).toBeNull();
+    expect((await handlers.removeBreakRoom(call(path, "DELETE"), deps)).status).toBe(204);
+    world.currentUser.signIn("user-a");
+    expect((await read()).slot).toEqual({ x: 1, y: 0 });
   });
 
   it("agents : liste vide, 404 en lecture, modification, suppression ; recruter dans le bureau de A : 422", async () => {

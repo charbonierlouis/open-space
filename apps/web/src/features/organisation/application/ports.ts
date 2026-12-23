@@ -1,6 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { BreakRoom } from "../domain/break-room";
 import type { Company } from "../domain/company";
 import type { DeliverableKind } from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../domain/deliverable";
@@ -64,6 +65,7 @@ export interface OrganisationUnitOfWork {
 
 export interface OrganisationTransaction {
   offices: OfficeRepository;
+  breakRooms: BreakRoomRepository;
   agents: AgentRepository;
   customProfiles: CustomProfileRepository;
   workflows: WorkflowRepository;
@@ -134,6 +136,15 @@ export interface OfficeRepository {
    */
   save(office: Office): Promise<void>;
   delete(id: Id): Promise<void>;
+}
+
+/** La salle de pause de l'entreprise (#250) : au plus une. Écritures sous `OfficeRepository.lockCreation`. */
+export interface BreakRoomRepository {
+  get(): Promise<BreakRoom | null>;
+  /** Insertion seule : lève une erreur si l'entreprise en a déjà une (filet de l'invariant du domaine). */
+  save(room: BreakRoom): Promise<void>;
+  /** Sans effet s'il n'y en a pas. */
+  delete(): Promise<void>;
 }
 
 export interface AgentRepository {

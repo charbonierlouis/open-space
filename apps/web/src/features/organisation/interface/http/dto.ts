@@ -9,6 +9,7 @@ import type { TaskAssignment } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { CompanyTemplate } from "../../domain/company-template";
 import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
+import type { BreakRoom } from "../../domain/break-room";
 import type { FloorSlot } from "../../domain/floor-slot";
 import type { Office } from "../../domain/office";
 import type { RoutineHistoryEntry } from "../../application/get-routine-history";
@@ -30,6 +31,12 @@ import {
 // un champ ajouté plus tard à une entité n'est jamais exposé par accident.
 
 export const slotDto = (slot: FloorSlot) => ({ x: slot.x, y: slot.y });
+
+/** Salle de pause (#250). */
+export const breakRoomDto = (room: BreakRoom) => ({
+  slot: slotDto(room.slot),
+  createdAt: room.createdAt,
+});
 
 /** Accès aux outils (#116) : identifiants seulement, copiés. */
 const toolAccessDto = (access: ToolAccess) =>

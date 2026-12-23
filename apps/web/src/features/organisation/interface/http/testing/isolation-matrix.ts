@@ -14,6 +14,9 @@ export interface IsolationMatrixEntry {
 export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "GET /api/offices", handler: "listOffices" },
   { route: "GET /api/offices/free-slots", handler: "listFreeSlots" },
+  { route: "GET /api/break-room", handler: "getBreakRoom" },
+  { route: "POST /api/break-room", handler: "addBreakRoom" },
+  { route: "DELETE /api/break-room", handler: "removeBreakRoom" },
   { route: "POST /api/offices", handler: "createOffice" },
   { route: "GET /api/offices/:id", handler: "getOffice" },
   { route: "PATCH /api/offices/:id", handler: "updateOffice" },

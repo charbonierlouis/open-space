@@ -38,6 +38,7 @@ import type { TaskAssignment } from "../domain/dispatch";
 import type { OrganisationContext } from "../domain/agent-task-creation";
 import type { WorkflowContext } from "../domain/agent-workflow-actions";
 import { isAmbiance } from "../domain/ambiance";
+import type { BreakRoom } from "../domain/break-room";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { CapabilityLevels } from "../domain/tool-policy";
@@ -84,6 +85,14 @@ function toSlot(raw: unknown): FloorSlot | null {
   if (!isObject(raw) || !isNumber(raw.x) || !isNumber(raw.y)) return null;
   const slot = floorSlot(raw.x, raw.y);
   return slot.ok ? slot.value : null;
+}
+
+/** Salle de pause (#250) : emplacement valide et date de création. */
+function toBreakRoom(raw: unknown): BreakRoom | null {
+  const slot = isObject(raw) ? toSlot(raw.slot) : null;
+  return isObject(raw) && slot && isNumber(raw.createdAt)
+    ? { slot, createdAt: raw.createdAt }
+    : null;
 }
 
 /** Accès aux outils (#116) : absent (serveur plus ancien) = `inherit` ; une autre forme = `null`. */
@@ -662,6 +671,31 @@ export class HttpOrganisationApi implements OrganisationApi {
       `/api/offices/${encodeURIComponent(officeId)}`,
       undefined,
       "la fermeture a été refusée",
+    );
+    return body.ok ? ok(undefined) : body;
+  }
+
+  async getBreakRoom(): Promise<Result<BreakRoom | null, OrganisationApiFailure>> {
+    const body = await this.read("/api/break-room");
+    if (!isObject(body)) return err(UNAVAILABLE);
+    if (body.breakRoom === null) return ok(null);
+    const room = toBreakRoom(body.breakRoom);
+    return room ? ok(room) : err(UNAVAILABLE);
+  }
+
+  async addBreakRoom(slot: FloorSlot): Promise<Result<BreakRoom, OrganisationApiFailure>> {
+    const body = await this.send("POST", "/api/break-room", { slot }, "l'ajout a été refusé");
+    if (!body.ok) return body;
+    const room = isObject(body.value) ? toBreakRoom(body.value.breakRoom) : null;
+    return room ? ok(room) : err(UNAVAILABLE);
+  }
+
+  async removeBreakRoom(): Promise<Result<void, OrganisationApiFailure>> {
+    const body = await this.send(
+      "DELETE",
+      "/api/break-room",
+      undefined,
+      "la suppression a été refusée",
     );
     return body.ok ? ok(undefined) : body;
   }

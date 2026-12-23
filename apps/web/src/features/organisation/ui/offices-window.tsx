@@ -3,6 +3,7 @@
 import { BUTTON } from "@/shared/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProjectCatalogue } from "../application/project-catalogue";
+import { BreakRoomSection } from "./break-room-section";
 import { OfficeCard } from "./office-card";
 import { routinesRemovedByOfficeClosure } from "../domain/routine-removal";
 import { removalNotice } from "./routine-removal-view";
@@ -114,6 +115,10 @@ export function OfficesWindow({
             </li>
           ))}
         </ul>
+      )}
+
+      {status === "ready" && (
+        <BreakRoomSection onBusyChange={(busy) => cardBusy("break-room", busy)} />
       )}
 
       {/* « Ouvrir un bureau » (maquette) : en bas à droite, pleine largeur sur mobile. */}

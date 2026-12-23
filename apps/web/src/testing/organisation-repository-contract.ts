@@ -88,6 +88,25 @@ const usage = {
  */
 export function describeOrganisationRepositoryContract(name: string, create: Factory): void {
   describe(`contrat des dépôts Organisation : ${name}`, () => {
+    describe("salle de pause (#250)", () => {
+      it("enregistre, relit et supprime ; une seule par entreprise", async () => {
+        const uow = await create();
+        const room = { slot: { x: -3, y: 7 }, createdAt: 4 };
+        await uow.run(async ({ breakRooms }) => {
+          expect(await breakRooms.get()).toBeNull();
+          await breakRooms.save(room);
+          expect(await breakRooms.get()).toEqual(room);
+        });
+        await expect(
+          uow.run(({ breakRooms }) => breakRooms.save({ ...room, slot: { x: 1, y: 0 } })),
+        ).rejects.toThrow();
+        expect(await uow.run(({ breakRooms }) => breakRooms.get())).toEqual(room);
+        await uow.run(({ breakRooms }) => breakRooms.delete());
+        await uow.run(({ breakRooms }) => breakRooms.delete());
+        expect(await uow.run(({ breakRooms }) => breakRooms.get())).toBeNull();
+      });
+    });
+
     describe("bureaux", () => {
       it("enregistre, relit, met à jour et supprime", async () => {
         const uow = await create();
