@@ -1,0 +1,8 @@
+{
+  "name": "production : ni force-push ni suppression",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/production"], "exclude": [] } },
+  "bypass_actors": [],
+  "rules": [{ "type": "non_fast_forward" }, { "type": "deletion" }]
+}

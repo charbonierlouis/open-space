@@ -269,6 +269,34 @@ pnpm --filter @open-space/web db:seed      # 1 bureau, 3 agents ; sans effet s'i
 pnpm dev
 ```
 
+### Mettre le site en production
+
+Vercel déploie la branche `production`, jamais `main` : fusionner une PR ne change pas le site en ligne
+(décision, bascule, protection et retour arrière : [`docs/deploiement.md`](docs/deploiement.md)).
+Procédure provisoire, à la main, jusqu'à la commande de #237 :
+
+1. Choisir un commit de `main` dont la CI est verte, et relire ce qui part :
+
+   ```bash
+   git fetch origin
+   git log --oneline origin/production..<sha>
+   git diff --stat origin/production <sha> -- apps/web/drizzle   # migrations à appliquer
+   ```
+
+2. S'il y a des migrations, les appliquer **avant** le code (`db:migrate`, depuis ce commit), sauf
+   consigne contraire ci-dessous. Si la migration échoue, s'arrêter là.
+3. Avancer la branche, sans jamais forcer (un refus signale que `<sha>` ne descend pas de la version en
+   ligne) :
+
+   ```bash
+   git push origin <sha>:refs/heads/production
+   ```
+
+4. Vérifier le déploiement « Production » dans Vercel, puis le site. Publier l'app de bureau
+   (`desktop-v*`) seulement ensuite.
+
+### Ordre des migrations
+
 **Ordre de déploiement des migrations 0006 et 0007.** Les migrations s'appliquent à la main
 (`db:migrate`), jamais au démarrage. Appliquez 0006 **et** 0007, puis déployez aussitôt le code :
 

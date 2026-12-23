@@ -417,8 +417,8 @@ packages/shared/src/
 
 ### Compatibilité du protocole (#155)
 
-Site (Vercel, redéployé à chaque merge), bridge en ligne de commande et app de bureau (mise à jour
-plus tard par electron-updater) évoluent séparément : une égalité stricte des versions couperait
+Site (Vercel, déployé depuis la branche `production`, voir `docs/deploiement.md`), bridge en ligne de
+commande et app de bureau (mise à jour plus tard par electron-updater) évoluent séparément : une égalité stricte des versions couperait
 tout le monde à chaque changement. Décision (protocole v13, `MIN_PROTOCOL_VERSION = 12`) :
 
 - **Plage** : chaque build parle [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (constantes de
@@ -487,8 +487,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
 3. **Retrait d'un message en N** : à partir de N, l'émetteur ne l'envoie plus quand la version
    négociée est ≥ N, mais le récepteur continue de le traiter tant que `MIN_PROTOCOL_VERSION < N`. Le
    code de traitement n'est supprimé que lorsqu'une version ultérieure monte le minimum à N, après
-   la diffusion de l'app de bureau correspondante (le site est redéployé tout de suite, les apps de
-   bureau suivent plus tard).
+   la diffusion de l'app de bureau correspondante (le site est mis en production d'abord, les apps de
+   bureau suivent plus tard : `desktop-release.yml` refuse une app dont `PROTOCOL_VERSION` dépasse celle
+   de `origin/production`, #238).
 4. Monter `MIN_PROTOCOL_VERSION` côté site abandonne les bridges anciens (écran « mise à jour de
    l'assistant ») ; côté bridge, les onglets anciens (bandeau « recharger »). Chaque montée est notée
    dans l'historique de `PROTOCOL_VERSION`.
@@ -866,7 +867,8 @@ désormais dans le domaine) : la coque l'importe sans embarquer la racine de com
   `OPEN_SPACE_CLAUDE_EXECUTABLE`, nouvelle variable de `loadConfig` (chemin absolu d'un fichier
   existant, vérifié au chargement) passée en
   `pathToClaudeCodeExecutable` aux trois adapters du SDK (sessions, CEO, catalogue).
-- **Workflow** `.github/workflows/desktop-release.yml` sur tag `desktop-vX.Y.Z` : version du tag
+- **Workflow** `.github/workflows/desktop-release.yml` sur tag `desktop-vX.Y.Z` : garde-fou protocole
+  (`scripts/check-desktop-protocol.sh`, #238), version du tag
   (`extraMetadata.version`), un job par système (macOS : les deux architectures dans un job, pour un
   seul `latest-mac.yml`), puis un job `contents: write` qui crée la Release publiée « latest ».
 - **Mises à jour automatiques** (`UpdateApp`) : vérification 1 min après le démarrage puis toutes les

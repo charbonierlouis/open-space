@@ -32,7 +32,11 @@ turbo (l'arbre de travail est restauré à la fin).
 Si la modification touche `turbo.json`, une variable d'environnement lue par le bridge ou le web,
 ou les scripts `dev`, lancer aussi `pnpm check:env` : il vérifie que Turborepo (mode strict)
 transmet bien les variables attendues aux tâches (`OPEN_SPACE_*`, authentification du SDK,
-`NEXT_PUBLIC_*`, `DATABASE_URL`, `TEST_DATABASE_URL`). La CI lance les deux contrôles.
+`NEXT_PUBLIC_*`, `DATABASE_URL`, `TEST_DATABASE_URL`).
+
+Si la modification touche `scripts/check-desktop-protocol.sh` ou la déclaration de `PROTOCOL_VERSION`,
+lancer aussi `pnpm check:desktop-protocol` (garde-fou de la publication de bureau). La CI lance les
+trois contrôles.
 
 ## En cas d'échec
 
