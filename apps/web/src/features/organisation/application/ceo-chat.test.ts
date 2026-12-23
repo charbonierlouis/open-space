@@ -925,6 +925,14 @@ describe("CeoChat (discussion avec le CEO côté navigateur)", () => {
       expect(created).toEqual([]);
     });
 
+    it("Non merci : la carte est occupée par un refus, pas par une création", async () => {
+      const message = await withProposal();
+      const declined = chat.decline(message.id);
+      expect(state().proposals[message.id]).toEqual({ busy: true, declining: true, error: null });
+      await declined;
+      expect(state().proposals[message.id]).toEqual({ busy: false, error: null });
+    });
+
     it("la carte est occupée pendant l'appel et un second clic n'en lance pas un autre", async () => {
       const message = await withProposal();
       const first = chat.accept(message.id);
