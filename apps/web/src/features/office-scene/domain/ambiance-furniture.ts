@@ -51,7 +51,7 @@ export interface AmbianceStyle {
 
 export const AMBIANCE_STYLES = {
   light_wood: {
-    floor: { pattern: "planks", colors: ["#d9b47d", "#c99c62"] },
+    floor: { pattern: "planks", colors: ["#d9b47d", "#d0a66c"] },
     wallColor: "#bed2df",
     baseboardColor: "#f6f4ee",
     windows: true,
@@ -188,16 +188,7 @@ const CYAN = "#22e1ff";
  * hors des portes, vérifié par les tests). Positions relatives au centre de la pièce (14 × 11,6).
  */
 export const FURNITURE_CATALOG: Record<RoomAmbiance, readonly FurnitureItem[]> = {
-  light_wood: [
-    plant(-6.3, -5.2),
-    plant(6.3, -5.2),
-    plant(-6.3, 5.2),
-    plant(6.3, 5.2),
-    plant(-6.3, -3.2),
-    plant(6.3, 3.2),
-    lamp(-5, -5.2),
-    lamp(5, -5.2),
-  ],
+  light_wood: [plant(-6.3, 5.2), plant(6.3, -5.2), lamp(-6.3, -5.2)],
   gaming: [
     arcade(-4.5, -5.1),
     arcade(-3.3, -5.1),

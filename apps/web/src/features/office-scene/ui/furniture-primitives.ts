@@ -56,13 +56,13 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       part: "arcade-body",
       offset: [0, 0.55, 0],
       size: [width * 0.9, 1.1, depth * 0.9],
-      color: "#26307a",
+      color: "#4e3563",
     },
     {
       part: "arcade-body",
       offset: [0, 1.5, -0.1],
       size: [width * 0.9, 0.8, depth * 0.62],
-      color: "#26307a",
+      color: "#4e3563",
     },
     {
       part: "arcade-screen",
@@ -76,7 +76,7 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       emissive: true,
       offset: [0, 1.98, -0.04],
       size: [width * 0.9, 0.2, depth * 0.6],
-      color: color ?? "#ff3df2",
+      color: color ?? "#8fc3c9",
     },
     {
       part: "arcade-panel",
