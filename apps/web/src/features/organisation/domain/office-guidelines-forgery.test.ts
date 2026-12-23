@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture, taskFixture } from "@/testing/organisation-fixtures";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import {
   OFFICE_GUIDELINES_END,
   OFFICE_GUIDELINES_START,
