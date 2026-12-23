@@ -14,6 +14,7 @@ import {
   duplicateNameState,
   duplicateStepTitle,
   duplicationColor,
+  duplicationLabels,
   duplicationOffers,
   duplicationRights,
   duplicationTools,
@@ -233,6 +234,19 @@ describe("rappel des droits réels de la source (#444)", () => {
 });
 
 describe("libellés et échecs (#444)", () => {
+  it("bureau, modèle et outils suivent le nom saisi, avec élision", () => {
+    expect(duplicationLabels(" Alice ")).toEqual({
+      office: "Bureau d'Alice",
+      model: "Modèle Claude d'Alice",
+      tools: "Outils d'Alice",
+    });
+    expect(duplicationLabels("Éléonore").office).toBe("Bureau d'Éléonore");
+    expect(duplicationLabels("Hugo").tools).toBe("Outils d'Hugo");
+    expect(duplicationLabels("Yasmine").tools).toBe("Outils de Yasmine");
+    expect(duplicationLabels("Nina").office).toBe("Bureau de Nina");
+    expect(duplicationLabels("  ").tools).toBe("Outils de la copie");
+  });
+
   it("titre et bouton, version courte comprise", () => {
     expect(duplicateStepTitle("Rose")).toBe("Dupliquer Rose");
     expect(duplicateButtonLabel("Alice", "Studio", false)).toBe("Créer Alice dans « Studio »");
