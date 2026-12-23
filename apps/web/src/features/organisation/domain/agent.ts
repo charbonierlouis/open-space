@@ -15,7 +15,12 @@ import { conflict, invalid, type OrganisationError } from "./errors";
 import { checkModelChoice } from "./model-choice";
 import type { Office } from "./office";
 import { err, ok, type Result } from "./result";
-import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
+import {
+  INHERIT_TOOL_ACCESS,
+  ensureAccessWithin,
+  narrowToolAccess,
+  type ToolAccess,
+} from "./tool-access";
 import {
   allowedLevelsFor,
   capabilityLevelsOf,
@@ -265,6 +270,68 @@ export function hireAgent(
     ...toolPolicyFor(capabilities.value),
     officeId: office?.id ?? null,
     toolAccess: INHERIT_TOOL_ACCESS,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+/** Ce qu'on choisit en dupliquant un agent (#444) ; tout le reste vient de la source. */
+export interface AgentDuplication {
+  readonly name: string;
+  readonly color: string;
+  /** Absent : le modèle de la source. */
+  readonly model?: string;
+  /** Absent : l'accès de la source, réduit à ce que le bureau offre. */
+  readonly toolAccess?: ToolAccess;
+}
+
+/**
+ * Copie d'un agent dans `office` (#444) : rôle, consignes brutes (`{{nom}}` compris), droits, niveaux
+ * par skill et façon de travailler, sans référence partagée. La copie est une fiche libre
+ * (`profileId` nul : la règle « un profil = un agent » ne la concerne pas). `officeToolIds` : les
+ * outils que le bureau offre ; la copie n'en reçoit jamais d'autre. Refusés : le CEO, un agent sans
+ * profil de boutique, un agent non restreint et le bureau du CEO. L'effectif relève de `staffing`,
+ * l'unicité du nom de `ensureNameAvailable`.
+ */
+export function duplicateAgent(
+  { id, now }: Creation,
+  source: Agent,
+  choices: AgentDuplication,
+  office: Pick<Office, "id" | "kind">,
+  officeToolIds: readonly string[],
+): Result<Agent, OrganisationError> {
+  const copyable = ensureAgentNotCeo(source);
+  if (!copyable.ok) return copyable;
+  if (source.profileId === null) {
+    return conflict(
+      "agent_not_duplicable",
+      "Seul un agent embauché depuis la boutique peut être dupliqué.",
+    );
+  }
+  if (isUnrestrictedAgent(source)) {
+    return conflict("agent_not_restricted", `Restreignez d'abord ${source.name} dans sa fiche.`);
+  }
+  const open = ensureOfficeAcceptsHires(office);
+  if (!open.ok) return open;
+  const config = validateConfig({
+    name: choices.name,
+    appearance: { color: choices.color },
+    ...(choices.model === undefined ? {} : { model: choices.model }),
+  });
+  if (!config.ok) return config;
+  const access =
+    choices.toolAccess === undefined
+      ? ok(narrowToolAccess(source.toolAccess, officeToolIds))
+      : ensureAccessWithin(choices.toolAccess, officeToolIds);
+  if (!access.ok) return access;
+  return ok({
+    ...structuredClone(source),
+    ...(config.value as Partial<Config>),
+    id,
+    kind: "hired",
+    profileId: null,
+    officeId: office.id,
+    toolAccess: structuredClone(access.value),
     createdAt: now,
     updatedAt: now,
   });
