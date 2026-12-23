@@ -57,18 +57,6 @@ export function reduceCeoStage(stage: CeoStage, event: CeoStageEvent): CeoStage 
   }
 }
 
-/** Texte de la bulle au-dessus du CEO ; `null` au repos. */
-export function ceoBubbleText(stage: CeoStage): string | null {
-  switch (stage.mode) {
-    case "thinking":
-      return "Le CEO réfléchit…";
-    case "delegating":
-      return "Tâche confiée !";
-    case "idle":
-      return null;
-  }
-}
-
 /**
  * Cap (`rotationY`) pour faire face à `to` depuis `from` : l'avant d'un personnage est -Z local, que
  * `rotationY` envoie vers (-sin, -cos) dans la scène.

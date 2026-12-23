@@ -9,7 +9,6 @@ import {
   LABEL_SCREEN_HEIGHT_PX,
   roomLabelHeight,
 } from "../domain/room-label";
-import type { BubbleTone } from "../domain/agent-bubble";
 import { createRefCache } from "./ref-cache";
 import { setSpriteShown } from "./sprite-interaction";
 
@@ -31,57 +30,32 @@ interface LabelTexture {
  * Apparence de la pastille : normale, de la pièce ciblée, ou bouton d'action d'un emplacement libre
  * (texte complet, ou pastille ronde « + » compacte).
  */
-export type LabelStyle = "normal" | "focused" | "action" | "action-compact" | BubbleStyle;
+export type LabelStyle = "normal" | "focused" | "action" | "action-compact";
 
-/**
- * Bulle d'activité d'un agent (#8) : `bubble-<ton>` avec son texte, `bubble-icon-<ton>` réduite à son
- * picto (pastille ronde). Le ton (neutre, attention, erreur, succès) en fixe la couleur.
- */
-export type BubbleStyle = `bubble-${BubbleTone}` | `bubble-icon-${BubbleTone}`;
-
-const BUBBLE_TONES: Record<BubbleTone, { fill: string; text: string }> = {
-  neutral: { fill: "rgba(255,255,255,0.96)", text: "#27272a" },
-  attention: { fill: "#f59e0b", text: "#1f1300" },
-  error: { fill: "#dc2626", text: "#ffffff" },
-  success: { fill: "#16a34a", text: "#ffffff" },
-};
-const TONES = Object.keys(BUBBLE_TONES) as BubbleTone[];
-
-/** Le style est une pastille ronde réduite à un glyphe (le « + » d'un emplacement libre, un picto d'agent). */
-const isCompact = (style: LabelStyle): boolean =>
-  style === "action-compact" || style.startsWith("bubble-icon-");
+/** Le style est une pastille ronde réduite à un glyphe (le « + » d'un emplacement libre). */
+const isCompact = (style: LabelStyle): boolean => style === "action-compact";
 
 /** Taille relative et ordre de dessin : les boutons des emplacements libres passent sous les noms. */
 const COMPACT_SCALE = ACTION_COMPACT_DIAMETER_PX / LABEL_SCREEN_HEIGHT_PX;
-const SCALES = {
+const SCALES: Record<LabelStyle, number> = {
   normal: 1,
   focused: 1,
   action: ACTION_LABEL_SCALE,
   "action-compact": COMPACT_SCALE,
-  ...Object.fromEntries(TONES.map((tone) => [`bubble-${tone}`, ACTION_LABEL_SCALE])),
-  ...Object.fromEntries(TONES.map((tone) => [`bubble-icon-${tone}`, COMPACT_SCALE])),
-} as Record<LabelStyle, number>;
-const RENDER_ORDER = {
+};
+const RENDER_ORDER: Record<LabelStyle, number> = {
   normal: 10,
   focused: 11,
   action: 9,
   "action-compact": 9,
-  ...Object.fromEntries(
-    TONES.flatMap((tone) => [
-      [`bubble-${tone}`, 9],
-      [`bubble-icon-${tone}`, 9],
-    ]),
-  ),
-} as Record<LabelStyle, number>;
+};
 
-const STYLES = {
+const STYLES: Record<LabelStyle, { fill: string; text: string }> = {
   normal: { fill: "rgba(255,255,255,0.94)", text: "#27272a" },
   focused: { fill: "#18181b", text: "#ffffff" },
   action: { fill: "#4F46E5", text: "#ffffff" },
   "action-compact": { fill: "#4F46E5", text: "#ffffff" },
-  ...Object.fromEntries(TONES.map((tone) => [`bubble-${tone}`, BUBBLE_TONES[tone]])),
-  ...Object.fromEntries(TONES.map((tone) => [`bubble-icon-${tone}`, BUBBLE_TONES[tone]])),
-} as Record<LabelStyle, { fill: string; text: string }>;
+};
 
 /** Dessine la pastille dans un canvas 2D (aucune police ni image à charger) ; `null` sans contexte 2D. */
 function drawLabel(text: string, style: LabelStyle): LabelTexture | null {
