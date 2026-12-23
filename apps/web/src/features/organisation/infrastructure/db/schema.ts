@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { AMBIANCES } from "../../domain/ambiance";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
+import type { OfficeGuideline } from "../../domain/office-guideline";
 import { MODEL_CHOICES } from "../../domain/model-choice";
 import { TOOL_KINDS, TOOL_TRANSPORTS } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
@@ -117,6 +118,9 @@ export const offices = pgTable(
     ambiance: text("ambiance").notNull(),
     // Accès aux outils de l'entreprise (#116) : identifiants seulement, jamais de copie d'outil.
     toolAccess: toolAccess(),
+    // Consignes du bureau (#445), dans l'ordre de création. Par défaut vide : les lignes existantes,
+    // et celles qu'écrit encore l'ancien code pendant un déploiement, n'en ont aucune.
+    guidelines: jsonb("guidelines").$type<OfficeGuideline[]>().notNull().default([]),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },

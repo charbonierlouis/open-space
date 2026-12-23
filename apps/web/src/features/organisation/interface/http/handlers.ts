@@ -66,6 +66,7 @@ import {
   proposalDeclineSchema,
   dispatchSchema,
   officeCreateSchema,
+  officeGuidelineSchema,
   officeUpdateSchema,
   parseId,
   parseToolId,
@@ -447,6 +448,76 @@ export const deleteOffice = (
     const id = pathId(params.officeId);
     if (!id.ok) return id.response;
     return respond(await cases.closeOffice.execute(id.value), noContentWithRoutines);
+  });
+
+// --- Consignes de bureau (#445) ----------------------------------------------------------------
+
+/** Identifiants du bureau et de la consigne d'un chemin ; illisibles : 404. */
+function guidelineIds(params: {
+  officeId: string;
+  guidelineId: string;
+}): Outcome<{ officeId: Id; guidelineId: Id }> {
+  const office = pathId(params.officeId);
+  if (!office.ok) return office;
+  const guideline = pathId(params.guidelineId);
+  if (!guideline.ok) return guideline;
+  return { ok: true, value: { officeId: office.value, guidelineId: guideline.value } };
+}
+
+const officeResponse = (office: Parameters<typeof officeDto>[0]) =>
+  jsonResponse(200, { office: officeDto(office) });
+
+/** `POST /api/offices/:id/guidelines` : ajoute une consigne ; 201 avec le bureau à jour. */
+export const addOfficeGuideline = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.officeId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, officeGuidelineSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.addOfficeGuideline.execute(id.value, body.value.text), (office) =>
+        created(`/api/offices/${office.id}`, { office: officeDto(office) }),
+      );
+    },
+    "creation",
+  );
+
+export const reviseOfficeGuideline = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string; guidelineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const ids = guidelineIds(params);
+    if (!ids.ok) return ids.response;
+    const body = await validateBody(request, officeGuidelineSchema);
+    if (!body.ok) return body.response;
+    const { officeId, guidelineId } = ids.value;
+    return respond(
+      await cases.reviseOfficeGuideline.execute(officeId, guidelineId, body.value.text),
+      officeResponse,
+    );
+  });
+
+export const removeOfficeGuideline = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string; guidelineId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const ids = guidelineIds(params);
+    if (!ids.ok) return ids.response;
+    const { officeId, guidelineId } = ids.value;
+    return respond(
+      await cases.removeOfficeGuideline.execute(officeId, guidelineId),
+      officeResponse,
+    );
   });
 
 // --- Registre des connecteurs (#195) -------------------------------------------------------------

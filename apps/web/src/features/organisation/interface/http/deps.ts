@@ -63,6 +63,9 @@ import { AlwaysAllowTool } from "../../application/always-allow-tool";
 import { SetAgentPermissions } from "../../application/set-agent-permissions";
 import { SetAgentToolAccess } from "../../application/set-agent-tool-access";
 import { SetOfficeToolAccess } from "../../application/set-office-tool-access";
+import { AddOfficeGuideline } from "../../application/add-office-guideline";
+import { RemoveOfficeGuideline } from "../../application/remove-office-guideline";
+import { ReviseOfficeGuideline } from "../../application/revise-office-guideline";
 import { ReviseTask } from "../../application/revise-task";
 import { UpdateCompany } from "../../application/update-company";
 import { UpdateAgent } from "../../application/update-agent";
@@ -129,6 +132,9 @@ export interface OrganisationUseCases {
   readonly addCompanyTool: AddCompanyTool;
   readonly removeCompanyTool: RemoveCompanyTool;
   readonly setOfficeToolAccess: SetOfficeToolAccess;
+  readonly addOfficeGuideline: AddOfficeGuideline;
+  readonly reviseOfficeGuideline: ReviseOfficeGuideline;
+  readonly removeOfficeGuideline: RemoveOfficeGuideline;
   readonly setAgentToolAccess: SetAgentToolAccess;
   readonly getEffectiveTools: GetEffectiveTools;
   readonly openOffice: OpenOffice;
@@ -245,6 +251,9 @@ function createUseCases(
     addCompanyTool: new AddCompanyTool(uow),
     removeCompanyTool: new RemoveCompanyTool(uow, clock),
     setOfficeToolAccess: new SetOfficeToolAccess(uow, clock),
+    addOfficeGuideline: new AddOfficeGuideline(uow, ids, clock),
+    reviseOfficeGuideline: new ReviseOfficeGuideline(uow, clock),
+    removeOfficeGuideline: new RemoveOfficeGuideline(uow, clock),
     setAgentToolAccess: new SetAgentToolAccess(uow, clock),
     getEffectiveTools: new GetEffectiveTools(uow),
     openOffice: new OpenOffice(uow, ids, clock),
