@@ -1,4 +1,4 @@
-import type { AgentLiveState } from "../domain/agent-bubble";
+import type { AgentLiveState, SceneStatus } from "../domain/agent-bubble";
 import {
   EMPTY_AMBIANCE,
   chattingPairs,
@@ -73,10 +73,13 @@ export class AmbianceLife {
   configure({
     plan,
     activities,
+    status,
     active,
   }: {
     plan: FloorPlan;
     activities: Readonly<Record<string, AgentLiveState | undefined>>;
+    /** Le reste de ce que disent les pastilles : tâches, ordinateur déconnecté. */
+    status?: SceneStatus;
     active: boolean;
   }): void {
     const key = worldKey(plan);
@@ -87,7 +90,7 @@ export class AmbianceLife {
     }
     if (moved || !active) this.current = suspendAmbiance(this.current, this.now());
     this.active = active;
-    this.free = freeAgentsOf(plan, activities);
+    this.free = freeAgentsOf(plan, activities, status);
     this.advance();
   }
 

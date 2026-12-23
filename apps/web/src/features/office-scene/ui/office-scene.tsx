@@ -468,7 +468,13 @@ function Floor({
     [rooms, freeSlots, breakRoomSlot],
   );
   const [anchors] = useState(createAgentAnchors);
-  const { life, chats } = useAmbianceLife({ plan, activities, enabled: ambianceAnimations });
+  const { life, chats } = useAmbianceLife({
+    plan,
+    activities,
+    offline,
+    flags: agentFlags,
+    enabled: ambianceAnimations,
+  });
   const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
   const primitives = useMemo(

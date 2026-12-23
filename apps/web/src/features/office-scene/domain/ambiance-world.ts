@@ -1,5 +1,5 @@
 import { furnitureFootprint, workstationFootprint } from "./ambiance-furniture";
-import type { AgentLiveState } from "./agent-bubble";
+import { agentBubbles, type AgentLiveState, type SceneStatus } from "./agent-bubble";
 import type { AmbianceWorld } from "./ambiance-schedule";
 import { BREAK_ROOM_PLACES } from "./break-room";
 import type { BreakPlace } from "./break-trip";
@@ -274,22 +274,18 @@ export const worldKey = (plan: FloorPlan): string =>
   );
 
 /**
- * Agents libres (règle 1 de #244) : aucune activité en direct (ni travail, ni accord attendu, ni
- * « terminé » ou « échec » affiché) et aucun écran partagé, dont l'indicateur reste au poste.
+ * Agents libres (règle 1 de #244) : ceux dont la pastille dit « Disponible ». Tout autre état (activité
+ * en direct, écran partagé, tâche en cours, en pause ou à relire, ordinateur déconnecté) les garde à
+ * leur poste : la pastille et l'ambiance ne peuvent pas se contredire.
  */
 export function freeAgentsOf(
   plan: FloorPlan,
   live: Readonly<Record<string, AgentLiveState | undefined>>,
+  status: SceneStatus = {},
 ): Set<string> {
-  const sharing = new Set(
-    plan.rooms.flatMap((room) =>
-      room.workstations.flatMap(({ occupant }) => (occupant?.sharingScreen ? [occupant.id] : [])),
-    ),
-  );
   return new Set(
-    plan.rooms
-      .flatMap((room) => placeCharacters(room.workstations))
-      .map((character) => character.agentId)
-      .filter((id) => !sharing.has(id) && (live[id]?.activity ?? "idle") === "idle"),
+    agentBubbles(plan, live, status)
+      .filter((bubble) => bubble.state === "idle")
+      .map((bubble) => bubble.agentId),
   );
 }

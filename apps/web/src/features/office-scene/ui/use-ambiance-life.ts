@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { AgentLiveState } from "../domain/agent-bubble";
+import type { AgentFlags, AgentLiveState } from "../domain/agent-bubble";
 import type { FloorPlan } from "../domain/floor-plan";
 import { AmbianceLife, NO_CHATS, type AmbianceRuntime, type ChatSpot } from "./ambiance-life";
 
@@ -26,10 +26,14 @@ const subscribeVisibility = (onChange: () => void) => {
 export function useAmbianceLife({
   plan,
   activities,
+  offline,
+  flags,
   enabled,
 }: {
   plan: FloorPlan;
   activities: Readonly<Record<string, AgentLiveState | undefined>>;
+  offline: boolean;
+  flags: Readonly<Record<string, AgentFlags | undefined>>;
   enabled: boolean;
 }): { life: AmbianceLife; chats: readonly ChatSpot[] } {
   const [life] = useState(() => new AmbianceLife(BROWSER));
@@ -40,8 +44,8 @@ export function useAmbianceLife({
   );
   const active = enabled && visible;
   useEffect(() => {
-    life.configure({ plan, activities, active });
-  }, [life, plan, activities, active]);
+    life.configure({ plan, activities, status: { offline, flags }, active });
+  }, [life, plan, activities, offline, flags, active]);
   useEffect(() => () => life.dispose(), [life]);
   const subscribe = useCallback((listener: () => void) => life.subscribe(listener), [life]);
   const chats = useSyncExternalStore(

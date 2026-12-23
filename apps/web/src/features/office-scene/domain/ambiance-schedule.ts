@@ -90,7 +90,7 @@ const BUSY_CLOCK: AgentClock = {
 
 export interface AmbianceInput {
   readonly world: AmbianceWorld;
-  /** Agents libres : sans tâche, sans accord attendu, sans « terminé » ni « échec » affiché. */
+  /** Agents libres : ceux dont la pastille dit « Disponible » (`freeAgentsOf`). */
   readonly free: ReadonlySet<string>;
   readonly now: number;
   /** Aléa injecté, dans [0, 1[. */
