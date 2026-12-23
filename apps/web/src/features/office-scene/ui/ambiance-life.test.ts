@@ -86,6 +86,25 @@ describe("AmbianceLife : relie le planificateur à la scène (#346)", () => {
     expect(life.state.trips.get(id!)!.recalled).toBe(true);
   });
 
+  it.each([
+    ["une tâche en cours", (id: string) => ({ flags: { [id]: { working: true } as const } })],
+    ["l'ordinateur déconnecté", () => ({ offline: true })],
+  ])("%s, sans activité en direct : l'agent en pause est rappelé", (_case, statusFor) => {
+    const { life, advance } = setup();
+    life.configure({ plan, activities: idle, active: true });
+    advance(24_000);
+    const [id] = [...life.state.trips.keys()];
+    life.configure({ plan, activities: idle, status: statusFor(id!), active: true });
+    expect(life.state.trips.get(id!)!.recalled).toBe(true);
+  });
+
+  it("ordinateur déconnecté : personne ne part", () => {
+    const { life, pending } = setup();
+    life.configure({ plan, activities: idle, status: { offline: true }, active: true });
+    expect(pending()).toBe(false);
+    expect(life.state.trips.size).toBe(0);
+  });
+
   it("désactivé (ou onglet masqué) en pleine pause : tout le monde est rassis, le minuteur s'arrête", () => {
     const { life, wakes, advance, pending } = setup();
     life.configure({ plan, activities: idle, active: true });

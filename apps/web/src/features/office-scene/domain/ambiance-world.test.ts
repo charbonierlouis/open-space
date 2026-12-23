@@ -229,6 +229,23 @@ describe("freeAgentsOf : éligibilité (#246, critère 4)", () => {
     ]);
     expect([...freeAgentsOf(sharing, {})]).toEqual(["a1"]);
   });
+
+  it.each([
+    ["Travaille", { working: true }],
+    ["En pause · limite atteinte", { paused: true }],
+    ["Travail à relire", { toReview: true }],
+  ] as const)("« %s » : jamais libre, même sans activité en direct", (_text, flag) => {
+    const free = freeAgentsOf(
+      plan,
+      { a0: { activity: "idle" } },
+      { flags: { a0: flag, a1: flag } },
+    );
+    expect([...free]).toEqual(["a2", "a3", "a4", "a5"]);
+  });
+
+  it("« Ordinateur déconnecté » : personne n'est libre", () => {
+    expect(freeAgentsOf(plan, {}, { offline: true }).size).toBe(0);
+  });
 });
 
 describe("aucun agent n'en traverse un autre (#246, critère 6)", () => {
