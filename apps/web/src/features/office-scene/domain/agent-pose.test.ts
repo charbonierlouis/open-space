@@ -216,3 +216,20 @@ describe("advancePose : transitions en temps réel quand l'activité change", ()
     expect(poseNeedsFrames(machine.kind, 101 + BLEND_SECONDS + 0.1 - machine.since)).toBe(false);
   });
 });
+
+describe("en pause (maquette, #391) : la donnée de la pastille", () => {
+  it("mains derrière la tête, figé, quand l'agent est en pause", () => {
+    expect(poseKindFor("idle", true)).toBe("paused");
+    expect(poseKindFor(undefined, true)).toBe("paused");
+    const pose = computeAgentPose(createAgentPose(), "paused", 0);
+    expect(pose.armLeftPitch).toBeGreaterThan(2);
+    expect(pose.armRightPitch).toBeGreaterThan(2);
+    expect(pose.headPitch).toBeLessThan(0);
+    expect(poseNeedsFrames("paused", BLEND_SECONDS)).toBe(false);
+  });
+
+  it("une erreur ou une demande d'accord passent avant la pause, comme sur la pastille", () => {
+    expect(poseKindFor("error", true)).toBe("error");
+    expect(poseKindFor("waiting_permission", true)).toBe("hand-raised");
+  });
+});
