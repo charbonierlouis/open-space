@@ -37,6 +37,7 @@ export function TaskCard({
   onViewWorkflow,
   onOpenRoutine,
   onOpenMenu,
+  onAnswerQuestion,
 }: {
   card: CardView;
   dragging: boolean;
@@ -53,6 +54,8 @@ export function TaskCard({
   /** Ouvre la routine qui a créé la tâche (#122). */
   onOpenRoutine: (routineId: string) => void;
   onOpenMenu: (button: HTMLElement) => void;
+  /** Ouvre le panneau de l'agent, où la réponse à sa question s'écrit (#260). */
+  onAnswerQuestion: (agentId: string) => void;
 }) {
   const titleId = useId();
   const { actions } = card;
@@ -120,6 +123,31 @@ export function TaskCard({
           )}
           <span className="min-w-0 break-words">{card.line.text}</span>
         </p>
+      )}
+
+      {/* Région vocale toujours montée : une question qui arrive est annoncée (#328). */}
+      <div role="status" className={card.question ? undefined : "sr-only"}>
+        {card.question && (
+          <div className="flex flex-col gap-1 rounded-xl border border-warning bg-warning/10 px-3 py-2 text-sm">
+            <p className="font-bold text-warning">
+              <span aria-hidden="true">✋ </span>
+              {card.question.title}
+            </p>
+            <p className="break-words whitespace-pre-wrap text-ink">{card.question.text}</p>
+          </div>
+        )}
+      </div>
+      {card.question && (
+        <button
+          type="button"
+          data-focus-key={`answer:${card.id}`}
+          aria-label={`Répondre à la question sur « ${card.title} »`}
+          disabled={busy}
+          onClick={() => card.question && onAnswerQuestion(card.question.agentId)}
+          className={`${BUTTON.primary} self-end`}
+        >
+          Répondre
+        </button>
       )}
 
       {card.needsClaudeLogin && (

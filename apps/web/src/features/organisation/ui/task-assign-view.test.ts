@@ -62,6 +62,11 @@ describe("agentChoices : les agents du bureau de la tâche, libres ou occupés",
     });
   });
 
+  it("agent qui attend une réponse (#327) : libre pour une autre tâche", () => {
+    const pendingQuestion = { text: "Quoi ?", askedAt: 1, attemptId: "x" };
+    expect(choices([idea, { ...accueil, pendingQuestion }])[1]).toMatchObject({ busy: false });
+  });
+
   it("agent qui travaille : « Occupé(e) · commencera après « … » »", () => {
     expect(choices()[1]).toMatchObject({
       busy: true,

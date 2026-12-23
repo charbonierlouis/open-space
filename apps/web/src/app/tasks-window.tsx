@@ -24,11 +24,14 @@ import { requestingDispatch } from "./task-actions";
 export function TasksWindow({
   onOpenShop,
   onOpenRoutines,
+  onAnswerQuestion,
   focusRequest = null,
 }: {
   onOpenShop: () => void;
   /** Ouvre la fenêtre « Routines » (sur une routine, si l'identifiant est donné). */
   onOpenRoutines: (routineId: string | null) => void;
+  /** Ouvre le panneau de l'agent qui pose une question. */
+  onAnswerQuestion: (agentId: string) => void;
   /** Demande « Voir la tâche » de la discussion avec le CEO : la carte visée reçoit le focus (à chaque clic). */
   focusRequest?: FocusRequest | null;
 }) {
@@ -118,6 +121,7 @@ export function TasksWindow({
       routines={routines}
       focusRequest={focusRequest}
       onOpenShop={onOpenShop}
+      onAnswerQuestion={onAnswerQuestion}
       onReload={organisation.reload}
     />
   );

@@ -23,6 +23,7 @@ import type {
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskList,
   TaskStatusChange,
@@ -30,6 +31,7 @@ import type {
 import type { AlwaysAllowed } from "../application/always-allow-tool";
 import type { Agent, AlwaysAllowGrant } from "../domain/agent";
 import type { TaskDeliverable } from "../domain/deliverable";
+import type { PendingQuestionItem } from "../application/list-pending-questions";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
@@ -49,6 +51,8 @@ import type {
   TaskRoutineLink,
   TaskCreatedByAgent,
   TaskDraft,
+  PendingQuestion,
+  TaskExchange,
   TaskFailure,
   TaskStatus,
   TaskView,
@@ -469,6 +473,32 @@ function toCreatedByAgent(raw: unknown): TaskCreatedByAgent | undefined {
   return { agentId, sourceTaskId, depth, requestId };
 }
 
+/** Question en attente (#327) ; `undefined` si la forme est invalide. */
+function toPendingQuestion(raw: unknown): PendingQuestion | undefined {
+  if (!isObject(raw)) return undefined;
+  const { text, askedAt, attemptId } = raw;
+  if (!isString(text) || !isNumber(askedAt) || !isString(attemptId)) return undefined;
+  return { text, askedAt, attemptId };
+}
+
+/** Question déjà répondue (#260) ; `null` si la forme est invalide. */
+function toExchange(raw: unknown): TaskExchange | null {
+  if (!isObject(raw)) return null;
+  const { question, answer, askedAt, answeredAt } = raw;
+  if (!isString(question) || !isString(answer)) return null;
+  if (!isNumber(askedAt) || !isNumber(answeredAt)) return null;
+  return { question, answer, askedAt, answeredAt };
+}
+
+/** Entrée de la liste des questions en attente (#262) ; `null` si un champ manque ou est invalide. */
+function toPendingQuestionItem(raw: unknown): PendingQuestionItem | null {
+  if (!isObject(raw)) return null;
+  const { taskId, taskTitle, agentId, agentName, question, askedAt } = raw;
+  if (!isString(taskId) || !isString(taskTitle) || !isString(agentId)) return null;
+  if (!isString(agentName) || !isString(question) || !isNumber(askedAt)) return null;
+  return { taskId, taskTitle, agentId, agentName, question, askedAt };
+}
+
 /** Tâche telle que l'API la renvoie (sans la tentative) ; `null` si un champ manque ou est invalide. */
 export function toTask(raw: unknown): TaskView | null {
   if (!isObject(raw)) return null;
@@ -492,6 +522,14 @@ export function toTask(raw: unknown): TaskView | null {
   // Absent (serveur plus ancien) : tâche qui n'a pas été créée par un agent.
   const createdByAgent = raw.createdByAgent == null ? null : toCreatedByAgent(raw.createdByAgent);
   if (createdByAgent === undefined) return null;
+  // Absents (serveur plus ancien) : aucune question.
+  const pendingQuestion =
+    raw.pendingQuestion == null ? null : toPendingQuestion(raw.pendingQuestion);
+  if (pendingQuestion === undefined) return null;
+  const { exchanges: rawExchanges = [] } = raw;
+  if (!Array.isArray(rawExchanges)) return null;
+  const exchanges = rawExchanges.map(toExchange);
+  if (!exchanges.every((exchange) => exchange !== null)) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
   if (failure === undefined || (raw.usage !== null && usage === null)) return null;
@@ -509,6 +547,8 @@ export function toTask(raw: unknown): TaskView | null {
     feedback,
     reviewedResult,
     reviewedResultTruncated: raw.reviewedResultTruncated,
+    pendingQuestion,
+    exchanges,
     ceoDecision,
     routine,
     createdByAgent,
@@ -573,6 +613,8 @@ function toBridgeEvent(event: TaskLifecycleEvent): Json {
         message: event.message,
         ...(event.usage === null ? {} : { usage: event.usage }),
       };
+    case "question":
+      return { type: "task.question", taskId, agentId, attemptId, question: event.question };
     case "rejected":
       return {
         type: "task.rejected",
@@ -925,6 +967,27 @@ export class HttpOrganisationApi implements OrganisationApi {
       change,
       "le changement de statut a été refusé",
     );
+  }
+
+  answerQuestion(
+    taskId: Id,
+    { attemptId, answer }: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask(
+      "POST",
+      `${taskPath(taskId)}/answer`,
+      { attemptId, answer },
+      "la réponse a été refusée",
+    );
+  }
+
+  async listPendingQuestions(): Promise<
+    Result<readonly PendingQuestionItem[], OrganisationApiFailure>
+  > {
+    const body = await this.read("/api/tasks/pending-questions");
+    if (!isObject(body) || !Array.isArray(body.questions)) return err(UNAVAILABLE);
+    const questions = body.questions.map(toPendingQuestionItem);
+    return questions.every((item) => item !== null) ? ok(questions) : err(UNAVAILABLE);
   }
 
   async deleteTask(taskId: Id): Promise<Result<void, OrganisationApiFailure>> {

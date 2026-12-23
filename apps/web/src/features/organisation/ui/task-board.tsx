@@ -117,6 +117,7 @@ export function TaskBoard({
   routines,
   focusRequest = null,
   onOpenShop,
+  onAnswerQuestion,
   onReload,
 }: {
   status: OrganisationStatus;
@@ -138,6 +139,8 @@ export function TaskBoard({
   focusRequest?: FocusRequest | null;
   /** Ouvre la Boutique (suggestion d'embauche du CEO). */
   onOpenShop: () => void;
+  /** « Répondre » : ouvre le panneau de l'agent qui pose la question (#260). */
+  onAnswerQuestion: (agentId: Id) => void;
   onReload: () => void;
 }) {
   const uid = useId();
@@ -562,6 +565,7 @@ export function TaskBoard({
         show({ type: "workflow-run", taskId: card.id }, `workflow-run:${card.id}`)
       }
       onOpenRoutine={(routineId) => routines.open(routineId)}
+      onAnswerQuestion={onAnswerQuestion}
       onCeo={() =>
         card.ceo.action?.kind === "open"
           ? show({ type: "ceo", taskId: card.id }, `ceo:${card.id}`)

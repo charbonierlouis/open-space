@@ -1,4 +1,5 @@
 import type { StepKind } from "@open-space/shared/domain";
+import type { QuestionAsking } from "../../domain/sessions/agent-question";
 import type { DeliverableDeclaration, VerdictRecording } from "../../domain/sessions/agent-session";
 import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type { PermissionVerdict } from "../../domain/permissions/permission-request";
@@ -133,6 +134,12 @@ export interface SessionCallbacks {
    * d'organisation ; le moteur ne charge alors leur serveur MCP, et jamais sans.
    */
   organisation?: OrganisationCallbacks;
+  /**
+   * Outil `ask_user` (#326) : entrée NON fiable de l'agent. Acceptée, elle TERMINE la session ; un
+   * refus porte un message à renvoyer à l'agent. Absent si l'app ne sait pas traiter une question : le
+   * moteur ne charge alors pas l'outil.
+   */
+  askUser?(input: unknown): QuestionAsking;
 }
 
 /** Skill de l'espace de travail à fournir à la session (#209) : nom et dossier réel déjà confiné. */

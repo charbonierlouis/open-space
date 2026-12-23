@@ -14,10 +14,13 @@ import { DayAnnouncer, DayGauge, DayStats } from "./day-bar";
  */
 export function ShellHeader({
   onOpenDay,
+  questions,
   system,
 }: {
   /** Jauge « Utilisation Claude » (#15) : ouvre « Ma journée ». */
   onOpenDay: MouseEventHandler<HTMLButtonElement>;
+  /** Compteur des questions en attente (#262). */
+  questions?: ReactNode;
   system?: ReactNode;
 }) {
   const { state: company } = useCompany();
@@ -42,6 +45,7 @@ export function ShellHeader({
 
       <DayAnnouncer />
       <div className="pointer-events-none flex shrink-0 items-center gap-2">
+        {questions}
         <ClaudeLoginHeaderButton />
         {system}
       </div>

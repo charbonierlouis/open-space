@@ -77,6 +77,7 @@ import {
   routineUpdateSchema,
   agentActionRequestSchema,
   taskCreateSchema,
+  taskAnswerSchema,
   taskTransitionSchema,
   taskUpdateSchema,
   tasksQuerySchema,
@@ -838,6 +839,33 @@ export const transitionTask = (
       jsonResponse(200, { task: taskDto(task) }),
     );
   });
+
+/**
+ * `POST /api/tasks/:id/answer` `{ attemptId, answer }` : répond à la question de l'agent (#260). 409
+ * `question_not_pending` si elle a déjà sa réponse (autre onglet) ou si l'agent en a posé une autre.
+ */
+export const answerTaskQuestion = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, taskAnswerSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.answerTaskQuestion.execute(id.value, body.value), (task) =>
+      jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+/** `GET /api/tasks/pending-questions` : questions en attente, la plus ancienne d'abord (#262). */
+export const listPendingQuestions = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listPendingQuestions.execute(), (questions) =>
+      jsonResponse(200, { questions }),
+    ),
+  );
 
 // --- Exécution d'un workflow sur une tâche (#73) ---------------------------------------------------
 

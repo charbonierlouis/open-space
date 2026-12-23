@@ -10,6 +10,7 @@ import type { OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import type { Agent } from "./agent";
 import { completeTask, failTask, rejectTask, startTask, type Task } from "./task";
+import { askQuestion } from "./task-question";
 
 /** Fin ou début de session relayé depuis le bridge (traduit du DTO par l'interface). */
 export type TaskLifecycleEvent =
@@ -51,6 +52,14 @@ export type TaskLifecycleEvent =
       readonly attemptId: Id;
       readonly reason: TaskRejectionReason;
       readonly message: string;
+    }
+  /** L'agent pose une question (#327) : la tentative est finie, la tâche attend une réponse. */
+  | {
+      readonly type: "question";
+      readonly taskId: Id;
+      readonly agentId: Id;
+      readonly attemptId: Id;
+      readonly question: string;
     };
 
 export type LifecycleOutcome =
@@ -74,6 +83,8 @@ function transition(
       return failTask(task, event, now);
     case "rejected":
       return rejectTask(task, event, now);
+    case "question":
+      return askQuestion(task, event, now);
   }
 }
 
@@ -97,7 +108,10 @@ export function applyTaskLifecycleEvent(
   if (!next.ok) {
     return next.error.code === "invalid_transition" ? ok({ outcome: "ignored" }) : next;
   }
-  const detail = event.type === "failed" || event.type === "rejected" ? event.reason : undefined;
+  const detail =
+    event.type === "failed" || event.type === "rejected"
+      ? event.reason
+      : next.value.pendingQuestion?.text;
   const entry = taskActivity(`task.${event.type}`, next.value, now, detail);
   return ok({ outcome: "applied", task: next.value, entry });
 }

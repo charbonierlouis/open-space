@@ -57,6 +57,15 @@ export interface TaskFailed {
   usage?: TaskUsage;
 }
 
+/** L'agent a posé une question à l'utilisateur (#326) : la tentative est terminée, la tâche attend. */
+export interface TaskQuestionAsked {
+  kind: "TaskQuestionAsked";
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+  question: string;
+}
+
 export interface AgentActivityChanged {
   kind: "AgentActivityChanged";
   agentId: Id;
@@ -115,7 +124,7 @@ export interface SessionsSnapshot {
   kind: "SessionsSnapshot";
   capacity: number;
   running: RunningSession[];
-  finished: Array<TaskCompleted | TaskFailed>;
+  finished: Array<TaskCompleted | TaskFailed | TaskQuestionAsked>;
 }
 
 export type SessionEvent =
@@ -124,6 +133,7 @@ export type SessionEvent =
   | TaskRejected
   | TaskCompleted
   | TaskFailed
+  | TaskQuestionAsked
   | AgentActivityChanged
   | AgentSpoke
   | ToolUsed

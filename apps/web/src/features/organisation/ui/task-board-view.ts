@@ -4,7 +4,9 @@ import { dispatchWaitReason } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
   isBlockingFailure,
+  isAwaitingAnswer,
   isRunningElsewhere,
+  isWorkedOn,
   isTransientRejection,
   type TaskFailure,
   type TaskView,
@@ -112,7 +114,16 @@ export interface CardActions {
   readonly viewWorkflow: boolean;
 }
 
+/** Question de l'agent sur la carte (#328) : la réponse s'écrit dans le panneau de l'agent. */
+export interface CardQuestion {
+  readonly agentId: Id;
+  readonly title: string;
+  readonly text: string;
+}
+
 export interface CardView {
+  /** Question qui attend une réponse ; `null` sinon. */
+  readonly question: CardQuestion | null;
   readonly id: Id;
   readonly title: string;
   readonly description: string;
@@ -237,8 +248,7 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
 }
 
 /** Une tâche occupe son agent : en cours, ou qui tourne déjà ailleurs (comme pour la répartition). */
-const occupiesAgent = (task: TaskView): boolean =>
-  task.status === "in_progress" || isRunningElsewhere(task);
+const occupiesAgent = (task: TaskView): boolean => isWorkedOn(task) || isRunningElsewhere(task);
 
 const byAge = (a: TaskView, b: TaskView): number =>
   a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -298,6 +308,8 @@ function lineFor(
   office: Office | undefined,
 ): LineView | null {
   if (task.status === "todo") return todoLine(task, tasks, agentName, live, office);
+  // L'agent attend une réponse (#328) : aucune session, même si l'ordinateur est déconnecté.
+  if (isAwaitingAnswer(task)) return { tone: "waiting", text: "Attend votre réponse" };
   if (task.status === "in_progress") {
     // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
     const idle =
@@ -402,6 +414,14 @@ function toCard(
   const assigneeName = (id: Id) =>
     input.agents.find((candidate) => candidate.id === id)?.name ?? null;
   return {
+    question:
+      task.pendingQuestion && task.agentId !== null
+        ? {
+            agentId: task.agentId,
+            title: `Question de ${agent?.name ?? "l'agent"}`,
+            text: task.pendingQuestion.text,
+          }
+        : null,
     id: task.id,
     title: task.title,
     description: task.description,

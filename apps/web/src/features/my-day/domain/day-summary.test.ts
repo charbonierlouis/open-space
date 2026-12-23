@@ -80,6 +80,15 @@ describe("summariseDay : temps de travail et part de chacun", () => {
     ]);
   });
 
+  it("une question (#327) termine la session : l'attente de la réponse n'est pas du travail", () => {
+    const summary = summariseDay(
+      [rec(at(5, 9, 0), "task.started", "t1"), rec(at(5, 9, 10), "task.question", "t1")],
+      NOW,
+      [],
+    );
+    expect(summary.workMs).toBe(10 * MIN);
+  });
+
   it("insensible à l'ordre des entrées (le journal arrive du plus récent au plus ancien)", () => {
     const summary = summariseDay(
       [rec(at(5, 9, 30), "task.completed", "t1"), rec(at(5, 9, 0), "task.started", "t1")],

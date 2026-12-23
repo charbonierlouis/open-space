@@ -11,10 +11,13 @@ import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-offi
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
+import type { PendingQuestionItem } from "./list-pending-questions";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
 import type {
   AgentRevisionRequest,
+  OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskStatusChange,
 } from "./organisation-api";
@@ -165,6 +168,7 @@ const STALE_TASK_CODES: readonly string[] = [
   "task_in_progress",
   "task_not_editable",
   "invalid_transition",
+  "question_not_pending",
 ];
 const isStaleTaskChange = (failure: TaskChangeFailure): boolean =>
   failure.kind === "unavailable" ||
@@ -689,6 +693,19 @@ export class OrganisationSession {
     change: TaskStatusChange,
   ): Promise<Result<TaskView, TaskChangeFailure>> {
     return this.writeTask(() => this.taskCommands.changeStatus(taskId, change));
+  }
+
+  /** Répond à la question d'un agent (#260) : la tâche répondue remplace l'ancienne dans l'état. */
+  answerQuestion(
+    taskId: Id,
+    request: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.answer(taskId, request));
+  }
+
+  /** Questions en attente de l'entreprise (#262), lues au serveur : rien n'est gardé dans l'état. */
+  listPendingQuestions(): Promise<Result<readonly PendingQuestionItem[], OrganisationApiFailure>> {
+    return this.taskCommands.pendingQuestions();
   }
 
   /** Supprime une tâche (pas en cours) : elle quitte l'état sans rechargement. */

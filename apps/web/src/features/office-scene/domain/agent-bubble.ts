@@ -90,13 +90,13 @@ function describeFileAction(detail: string, fallback: string): string {
 
 /**
  * Rang d'affichage des pastilles (Figma, « Pastilles d'agent : quand elles s'affichent ») : une seule
- * par agent, le plus petit rang l'emporte. Le rang 4 (« Vous pose une question ») n'est pas un état
- * d'ici : aucune donnée ne le signale encore.
+ * par agent, le plus petit rang l'emporte.
  */
 export const PASTILLE_RANK = {
   offline: 1,
   error: 2,
   permission: 3,
+  question: 4,
   paused: 5,
   screen_share: 6,
   done: 7,
@@ -121,6 +121,7 @@ const TEXT: Record<PastilleState, string> = {
   offline: "Ordinateur déconnecté",
   error: "Rencontre une erreur",
   permission: "Attend votre accord",
+  question: "Vous pose une question",
   paused: "En pause · limite atteinte",
   screen_share: "Partage son écran · Voir",
   done: "Terminé",
@@ -166,6 +167,8 @@ export function activityBubble(activity: AgentActivity, detail?: string): Pastil
 
 /** Ce que les tâches disent d'un agent, en dehors de son activité en direct. */
 export interface AgentFlags {
+  /** Une question attend la réponse de l'utilisateur (#261) : l'agent a la main levée. */
+  readonly question?: true;
   /** Une tâche en cours. */
   readonly working?: true;
   /** Un résultat attend la relecture. */
@@ -193,6 +196,7 @@ export function pastilleContent(input: PastilleInput): PastilleContent {
     // Avant la scène du CEO : à rang égal, une action précise l'emporte sur « Réfléchit… ».
     activity,
     input.ceoStage === "thinking" && content("thinking"),
+    input.flags?.question && content("question"),
     input.flags?.paused && content("paused"),
     input.sharing && content("screen_share"),
     input.flags?.working && content("working"),

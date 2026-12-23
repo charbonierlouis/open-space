@@ -10,6 +10,9 @@ import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { AgentDeliverables } from "@/features/organisation/ui/agent-deliverables";
+import { isAwaitingAnswer } from "@/features/organisation/domain/task";
+import { QuestionThreadCard } from "@/features/organisation/ui/question-thread-card";
+import { questionThreads } from "@/features/organisation/ui/task-question-view";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
 import { panelStepLine } from "@/features/organisation/ui/workflow-run-view";
@@ -17,6 +20,7 @@ import type { TeamFocusRegistry } from "@/features/organisation/ui/team-focus";
 import { INITIAL_PANEL_TAB, tabAfterCloseAttempt, type PanelTab } from "./agent-panel-state";
 import { agentDay } from "@/features/my-day/domain/day-summary";
 import { agentDayLine } from "@/features/my-day/ui/day-view";
+import { answeringThenDispatch } from "./task-actions";
 import { useLiveWork } from "./live-work-provider";
 import { useMyDay } from "./my-day-provider";
 
@@ -46,7 +50,7 @@ export function AgentPanel({
   /** Ouvre la fenêtre Tâches (depuis « Voir dans les tâches » et « Lui confier une tâche »). */
   onOpenTasks: () => void;
 }) {
-  const { tasks, offices } = useOrganisation();
+  const { tasks, offices, answerQuestion } = useOrganisation();
   const { runs } = useWorkflowRuns();
   const {
     activities,
@@ -57,8 +61,14 @@ export function AgentPanel({
     linked,
     interrupt,
     answerPermission,
+    requestDispatch,
     usage,
   } = useLiveWork();
+  const threads = questionThreads(agent.id, tasks);
+  const answer = useMemo(
+    () => answeringThenDispatch(answerQuestion, requestDispatch),
+    [answerQuestion, requestDispatch],
+  );
   const day = useMyDay();
   const [tab, setTab] = useState<PanelTab>(INITIAL_PANEL_TAB);
   const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
@@ -86,6 +96,7 @@ export function AgentPanel({
         updatedAt: task.updatedAt,
         ...(task.usage ? { durationMs: task.usage.durationMs } : {}),
         ...(workflowStep ? { workflowStep } : {}),
+        ...(isAwaitingAnswer(task) ? { awaitingAnswer: true } : {}),
       };
     });
   }, [tasks, runs]);
@@ -151,41 +162,55 @@ export function AgentPanel({
             id: "live",
             label: "En direct",
             panel: (
-              <AgentLivePanel
-                name={agent.name}
-                view={view}
-                entries={journal?.entries ?? []}
-                browser={
-                  browserModel && (
-                    <BrowserLiveView
-                      name={agent.name}
-                      view={browserModel}
-                      frames={frames}
-                      browserState={agentBrowser?.state ?? "idle"}
-                      tabShown={tab === "live"}
-                      panelHidden={hidden}
-                      onWatchChange={watchBrowser}
-                      onPrimary={(kind) =>
-                        (
-                          kind === "takeover"
-                            ? browser.takeOver(agent.id)
-                            : browser.resume(agent.id)
-                        )
-                          ? null
-                          : noLink
-                      }
-                      onStop={() => (browser.stop(agent.id) ? null : noLink)}
-                      onAnswer={(requestId, allow) => answerPermission(requestId, { allow })}
-                    />
-                  )
-                }
-                onViewTasks={onOpenTasks}
-                onAssignTask={onOpenTasks}
-                onInterrupt={() => {
-                  const result = confirmInterrupt(agent.id, interrupt);
-                  return result.sent ? null : result.message;
-                }}
-              />
+              <>
+                {threads.length > 0 && (
+                  <div className="mx-6 mb-4 flex flex-col gap-3 max-sm:mx-5">
+                    {threads.map((thread) => (
+                      <QuestionThreadCard
+                        key={thread.taskId}
+                        agentName={agent.name}
+                        thread={thread}
+                        onAnswer={answer}
+                      />
+                    ))}
+                  </div>
+                )}
+                <AgentLivePanel
+                  name={agent.name}
+                  view={view}
+                  entries={journal?.entries ?? []}
+                  browser={
+                    browserModel && (
+                      <BrowserLiveView
+                        name={agent.name}
+                        view={browserModel}
+                        frames={frames}
+                        browserState={agentBrowser?.state ?? "idle"}
+                        tabShown={tab === "live"}
+                        panelHidden={hidden}
+                        onWatchChange={watchBrowser}
+                        onPrimary={(kind) =>
+                          (
+                            kind === "takeover"
+                              ? browser.takeOver(agent.id)
+                              : browser.resume(agent.id)
+                          )
+                            ? null
+                            : noLink
+                        }
+                        onStop={() => (browser.stop(agent.id) ? null : noLink)}
+                        onAnswer={(requestId, allow) => answerPermission(requestId, { allow })}
+                      />
+                    )
+                  }
+                  onViewTasks={onOpenTasks}
+                  onAssignTask={onOpenTasks}
+                  onInterrupt={() => {
+                    const result = confirmInterrupt(agent.id, interrupt);
+                    return result.sent ? null : result.message;
+                  }}
+                />
+              </>
             ),
           },
           {

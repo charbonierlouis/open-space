@@ -177,6 +177,11 @@ crée la tâche, le bridge n'a aucun stockage. Aucun onglet connecté, délai d�
 l'outil rend une erreur claire et l'agent poursuit sa tâche. Sans contexte, aucun de ces outils
 n'existe.
 
+Question d'un agent (protocole v32, #326) : la session reçoit l'outil `ask_user` (serveur interne
+`open_space_questions`), exécuté sans demande. Une question valide **termine la session** ; la tâche attend
+votre réponse (panneau de l'agent), puis repart dans une nouvelle session avec la question et la réponse.
+Avec un site plus ancien, l'outil n'est pas proposé.
+
 Workflows d'un agent (protocole v24, #213) : si le contexte `organisation` porte aussi `workflows`
 (catalogue de l'entreprise, budgets), la session reçoit en plus `list_workflows` (lecture : catalogue,
 workflows créés pendant la session, budgets, format d'un workflow), `create_workflow` (brouillon

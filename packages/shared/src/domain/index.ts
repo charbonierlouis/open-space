@@ -9,6 +9,7 @@ export * from "./permissions";
 export * from "./skills";
 export * from "./organisation";
 export * from "./agent-actions";
+export * from "./agent-questions";
 export * from "./tools";
 export * from "./claude-connectors";
 export * from "./claude-desktop-connectors";

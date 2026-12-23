@@ -12,8 +12,8 @@ import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
  *    réconciliation ;
  *  - snapshot : répartition fermée, réconciliation (en série), puis répartition ouverte avec la
  *    capacité annoncée et un premier passage ;
- *  - started / completed / failed / rejected : relais en série ; une fin relayée (réussie ou en
- *    échec) relance la répartition, jamais un refus ni un démarrage ;
+ *  - started / completed / failed / question / rejected : relais en série ; une fin relayée (réussie,
+ *    en échec ou sur une question : l'agent est libre) relance la répartition, jamais un refus ni un démarrage ;
  *  - unlinked : répartition fermée.
  */
 export class RunTaskExecution {
@@ -85,7 +85,8 @@ export class RunTaskExecution {
         await this.relay.relay(notice);
         return;
       case "completed":
-      case "failed": {
+      case "failed":
+      case "question": {
         const relayed = await this.relay.relay(notice);
         if (relayed !== "failed") await this.dispatch.request();
         return;

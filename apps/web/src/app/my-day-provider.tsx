@@ -15,6 +15,7 @@ import type { MyDayState } from "@/features/my-day/application/my-day-store";
 import { composeMyDay } from "@/features/my-day/ui/compose-my-day";
 import { browserFetch } from "@/features/organisation/ui/browser-fetch";
 import { useCompany } from "@/features/organisation/ui/company-provider";
+import { isWorkedOn } from "@/features/organisation/domain/task";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { useLiveWork } from "./live-work-provider";
 
@@ -59,10 +60,7 @@ function MyDayScope({ children }: { children: ReactNode }) {
   // Le résumé est relu toutes les 5 minutes (l'heure, elle, vit dans `useDayClock`).
 
   // Tâches dont une session tourne, et changements qui peuvent modifier les chiffres du jour.
-  const runningIds = useMemo(
-    () => tasks.filter((task) => task.status === "in_progress").map((task) => task.id),
-    [tasks],
-  );
+  const runningIds = useMemo(() => tasks.filter(isWorkedOn).map((task) => task.id), [tasks]);
   const finishedKey = useMemo(
     () =>
       `${runningIds.join(",")}|${tasks.filter((t) => t.status === "review" || t.status === "done").length}`,

@@ -12,7 +12,9 @@ import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-
 import { AssignTask } from "../../application/assign-task";
 import { AssignTaskFromCeo } from "../../application/assign-task-from-ceo";
 import { ListCeoTeam } from "../../application/list-ceo-team";
+import { AnswerTaskQuestion } from "../../application/answer-task-question";
 import { ChangeTaskStatus } from "../../application/change-task-status";
+import { ListPendingQuestions } from "../../application/list-pending-questions";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
 import { AddBreakRoom, GetBreakRoom, RemoveBreakRoom } from "../../application/break-room";
 import { CloseOffice } from "../../application/close-office";
@@ -173,6 +175,8 @@ export interface OrganisationUseCases {
   /** Modification + affectation d'une tâche dans une seule transaction (`PATCH /api/tasks/:id`). */
   readonly reviseTask: ReviseTask;
   readonly changeTaskStatus: ChangeTaskStatus;
+  readonly answerTaskQuestion: AnswerTaskQuestion;
+  readonly listPendingQuestions: ListPendingQuestions;
   readonly deleteTask: DeleteTask;
   readonly applyTaskLifecycleEvent: ApplyTaskLifecycleEvent;
   /** Réservation des tâches à envoyer au bridge (`POST /api/tasks/dispatch`). */
@@ -279,6 +283,8 @@ function createUseCases(
     listCeoTeam: new ListCeoTeam(uow, clock),
     reviseTask: new ReviseTask(uow, ids, clock),
     changeTaskStatus: new ChangeTaskStatus(uow, ids, clock),
+    answerTaskQuestion: new AnswerTaskQuestion(uow, ids, clock),
+    listPendingQuestions: new ListPendingQuestions(uow),
     deleteTask: new DeleteTask(uow, ids, clock),
     applyTaskLifecycleEvent: new ApplyTaskLifecycleEvent(uow, ids, clock),
     claimTasksForDispatch: new ClaimTasksForDispatch(uow, ids, clock),

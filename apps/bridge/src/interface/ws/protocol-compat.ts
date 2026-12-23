@@ -1,5 +1,6 @@
 import type { BridgeEvent } from "@open-space/shared/contracts";
 import {
+  AGENT_QUESTIONS_PROTOCOL_VERSION,
   agentActionProtocolVersion,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
@@ -74,6 +75,17 @@ function adaptForConnectorTrust(event: BridgeEvent): BridgeEvent {
 }
 
 /**
+ * `task.question` n'existe qu'à partir de `AGENT_QUESTIONS_PROTOCOL_VERSION` (32) : rien n'est envoyé
+ * avant, et le rejeu de `bridge.snapshot` en est débarrassé.
+ */
+function adaptForQuestions(event: BridgeEvent): BridgeEvent | null {
+  if (event.type === "task.question") return null;
+  if (event.type !== "bridge.snapshot") return event;
+  const finished = event.finished.filter((f) => f.type !== "task.question");
+  return finished.length === event.finished.length ? event : { ...event, finished };
+}
+
+/**
  * Adapte un événement à la version de protocole négociée par UNE connexion (#15) :
  *  - `claude.usage` n'est envoyé qu'à partir de `CLAUDE_USAGE_PROTOCOL_VERSION` (`null` : rien à
  *    envoyer) et `task.failed` `usage_limit` devient `execution_error` avant (y compris dans le
@@ -85,6 +97,8 @@ function adaptForConnectorTrust(event: BridgeEvent): BridgeEvent {
  *    ou 24 pour une action de workflow ou un `create_task` avec `workflowId` (`null` avant).
  *  - `autoAllowed` (#297) de `connectors.listed` n'est envoyé qu'à partir de
  *    `CONNECTOR_TRUST_PROTOCOL_VERSION` (28) : retiré de chaque connecteur avant.
+ *  - `task.question` (#326) n'est envoyé (et rejoué) qu'à partir de
+ *    `AGENT_QUESTIONS_PROTOCOL_VERSION` (32).
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */
 export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): BridgeEvent | null {
@@ -92,8 +106,11 @@ export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): B
   if (event.type === "agent.action" && protocolVersion < agentActionProtocolVersion(event.action)) {
     return null;
   }
+  const known =
+    protocolVersion >= AGENT_QUESTIONS_PROTOCOL_VERSION ? event : adaptForQuestions(event);
+  if (known === null) return null;
   const current =
-    protocolVersion >= CLAUDE_USAGE_PROTOCOL_VERSION ? event : adaptForClaudeUsage(event);
+    protocolVersion >= CLAUDE_USAGE_PROTOCOL_VERSION ? known : adaptForClaudeUsage(known);
   if (current === null) return null;
   const login =
     protocolVersion >= CLAUDE_LOGIN_PROTOCOL_VERSION ? current : adaptForClaudeLogin(current);

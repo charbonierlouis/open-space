@@ -110,6 +110,24 @@ export interface TaskCreatedByAgent {
   readonly requestId: string;
 }
 
+/**
+ * Question de l'agent à l'utilisateur (#327) : elle a terminé la tentative `attemptId`, qui l'identifie.
+ * Tant qu'elle est là, la tâche reste « en cours » sans aucune session et n'est pas répartie.
+ */
+export interface PendingQuestion {
+  readonly text: string;
+  readonly askedAt: number;
+  readonly attemptId: Id;
+}
+
+/** Une question à laquelle l'utilisateur a répondu (#260) : rappelée à l'agent dans son prompt. */
+export interface TaskExchange {
+  readonly question: string;
+  readonly answer: string;
+  readonly askedAt: number;
+  readonly answeredAt: number;
+}
+
 export type Task = Readonly<SharedTask> &
   Timestamps & {
     readonly resultTruncated: boolean;
@@ -130,6 +148,10 @@ export type Task = Readonly<SharedTask> &
      */
     readonly reviewedResult: string | null;
     readonly reviewedResultTruncated: boolean;
+    /** Question qui attend la réponse de l'utilisateur ; toujours `null` hors de `in_progress`. */
+    readonly pendingQuestion: PendingQuestion | null;
+    /** Questions déjà répondues, de la plus ancienne à la plus récente (bornées, voir `task-question`). */
+    readonly exchanges: readonly TaskExchange[];
     /** Décision du CEO qui a confié la tâche à son agent ; `null` si elle n'est pas passée par lui. */
     readonly ceoDecision: TaskCeoDecision | null;
     /** Routine qui a créé la tâche ; `null` pour une tâche saisie à la main. */
@@ -170,6 +192,14 @@ export const isClaimLive = (task: Pick<Task, "attempt">, now: number): boolean =
 /** La tâche tourne déjà sur le bridge sous une tentative inconnue du serveur (voir `TaskFailure`). */
 export const isRunningElsewhere = (task: Pick<Task, "status" | "failure">): boolean =>
   task.status === "todo" && task.failure?.kind === "running_elsewhere";
+
+/** L'agent attend une réponse : la tâche n'a pas de session, n'occupe ni son agent ni la capacité. */
+export const isAwaitingAnswer = (task: Pick<Task, "pendingQuestion">): boolean =>
+  task.pendingQuestion !== null;
+
+/** Une session de l'agent tourne pour cette tâche : en cours, et pas suspendue à une réponse. */
+export const isWorkedOn = (task: Pick<Task, "status" | "pendingQuestion">): boolean =>
+  task.status === "in_progress" && !isAwaitingAnswer(task);
 
 type AgentRef = Pick<Agent, "id" | "officeId">;
 
@@ -267,6 +297,8 @@ export function createTask(
     feedback: null,
     reviewedResult: null,
     reviewedResultTruncated: false,
+    pendingQuestion: null,
+    exchanges: [],
     ceoDecision: null,
     routine: null,
     createdByAgent: null,
@@ -393,7 +425,10 @@ const STATUS_PHRASES: Record<TaskStatus, string> = {
   done: "terminée",
 };
 
-const forbidden = (action: string, task: Pick<Task, "status">): Result<never, OrganisationError> =>
+export const forbidden = (
+  action: string,
+  task: Pick<Task, "status">,
+): Result<never, OrganisationError> =>
   conflict(
     "invalid_transition",
     `Transition impossible : ${action} (la tâche est ${STATUS_PHRASES[task.status]}).`,
@@ -420,7 +455,7 @@ const ownsAttempt = (task: Task, agentId: Id, attemptId: Id): boolean =>
  * n'a jamais été relayé, ou depuis l'état « tourne ailleurs ». `review` et `done` ignorent les fins
  * rejouées.
  */
-const canFinish = (task: Task, agentId: Id, attemptId: Id): boolean =>
+export const canFinish = (task: Task, agentId: Id, attemptId: Id): boolean =>
   (task.status === "in_progress" || task.status === "todo") &&
   (ownsAttempt(task, agentId, attemptId) ||
     // Tourne ailleurs : la fin est celle de l'exécution réelle, quelle que soit sa tentative.
@@ -628,10 +663,11 @@ export function reworkTask(
  * Utilisateur : in_progress → todo (sortie de secours si la fin de session n'a pas été relayée).
  * Si la session tourne en réalité encore sur le bridge, la répartition suivante est refusée par lui
  * (`task_already_running`) et la tâche passe en « tourne ailleurs » : pas de double exécution.
+ * Une question en attente est abandonnée : la tâche repart sans réponse.
  */
 export function resetTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "in_progress"
-    ? ok({ ...task, status: "todo", attempt: null, updatedAt: now })
+    ? ok({ ...task, status: "todo", attempt: null, pendingQuestion: null, updatedAt: now })
     : forbidden("remettre à faire", task);
 }
 
@@ -689,7 +725,8 @@ export function isSessionLost(task: Task, alive: readonly AliveSession[], now: n
     if (alive.some((session) => session.taskId === task.id)) return false;
     return now - task.failure.since > RECONCILE_GRACE_MS;
   }
-  if (task.status !== "in_progress") return false;
+  // En attente d'une réponse (#327) : il n'y a pas de session à perdre.
+  if (!isWorkedOn(task)) return false;
   const isAlive = alive.some(
     (session) => session.taskId === task.id && session.attemptId === task.attempt?.id,
   );
