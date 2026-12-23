@@ -10,6 +10,7 @@ import type { Database } from "./database";
 import {
   DrizzleActivityLogRepository,
   DrizzleAgentRepository,
+  DrizzleBreakRoomRepository,
   DrizzleCompanyRepository,
   DrizzleCompanyToolRepository,
   DrizzleConversationMessageRepository,
@@ -38,6 +39,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
     return this.db.transaction((tx) =>
       work({
         offices: new DrizzleOfficeRepository(tx, this.companyId),
+        breakRooms: new DrizzleBreakRoomRepository(tx, this.companyId),
         agents: new DrizzleAgentRepository(tx, this.companyId),
         customProfiles: new DrizzleCustomProfileRepository(tx, this.companyId),
         workflows: new DrizzleWorkflowRepository(tx, this.companyId),

@@ -11,6 +11,7 @@ import {
   activityDto,
   agentDto,
   assignmentDto,
+  breakRoomDto,
   ceoTeamDto,
   companyDto,
   companyTemplateDto,
@@ -48,6 +49,7 @@ import {
   alwaysAllowSchema,
   agentRestrictionSchema,
   agentUpdateSchema,
+  breakRoomCreateSchema,
   companyTemplateApplySchema,
   companyUpdateSchema,
   connectorRegistryQuerySchema,
@@ -367,6 +369,32 @@ export const listFreeSlots = (request: Request, deps: OrganisationHttpDeps) =>
       jsonResponse(200, { slots: slots.map(slotDto) }),
     ),
   );
+
+// Salle de pause (#250) : une seule par entreprise, donc sans identifiant dans le chemin.
+
+export const getBreakRoom = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.getBreakRoom.execute(), (room) =>
+      jsonResponse(200, { breakRoom: room && breakRoomDto(room) }),
+    ),
+  );
+
+export const addBreakRoom = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const body = await validateBody(request, breakRoomCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.addBreakRoom.execute(body.value.slot), (room) =>
+        created("/api/break-room", { breakRoom: breakRoomDto(room) }),
+      );
+    },
+    "creation",
+  );
+
+export const removeBreakRoom = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) => respond(await cases.removeBreakRoom.execute(), noContent));
 
 export const createOffice = (request: Request, deps: OrganisationHttpDeps) =>
   handle(

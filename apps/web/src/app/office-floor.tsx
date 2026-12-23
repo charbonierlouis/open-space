@@ -5,6 +5,7 @@ import {
   freeSlots as findFreeSlots,
   type FloorSlot,
 } from "@/features/organisation/domain/floor-slot";
+import { occupiedSlots } from "@/features/organisation/domain/break-room";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import type { CameraCommandChannel } from "@/features/office-scene/domain/camera-commands";
 import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
@@ -76,7 +77,7 @@ export function OfficeFloor({
   // L'heure de « Ma journée » : la lumière de l'étage la suit (cosmétique, #15).
   // Pas de 5 minutes : l'étage ne se redessine pas à chaque minute de la barre du haut.
   const dayNow = useDayClock(5 * 60_000);
-  const { offices, agentsByOffice, focusedOfficeId, focusOffice, tasks } = organisation;
+  const { offices, breakRoom, agentsByOffice, focusedOfficeId, focusOffice, tasks } = organisation;
   // Les agents qui pilotent un navigateur portent un indicateur d'écran partagé sur leur poste.
   const { browsers, activities, permissions, ceo: ceoDecisions, usage } = useLiveWork();
   const offline = isBridgeOffline(useSharedBridgeConnection().state);
@@ -121,8 +122,8 @@ export function OfficeFloor({
   // Cellules proposées autour du bâtiment : déduites des bureaux de l'état (aucun appel réseau).
   // Pas de bureau stocké (chargement, API indisponible) : aucune, la scène montre le bureau par défaut.
   const freeSlots = useMemo(
-    () => (offices.length > 0 ? findFreeSlots(offices.map((office) => office.slot)) : []),
-    [offices],
+    () => (offices.length > 0 ? findFreeSlots(occupiedSlots(offices, breakRoom)) : []),
+    [offices, breakRoom],
   );
   return (
     <>
@@ -132,6 +133,7 @@ export function OfficeFloor({
         focusedOfficeId={focusedOfficeId}
         onSelectOffice={focusOffice}
         freeSlots={freeSlots}
+        breakRoomSlot={breakRoom?.slot ?? null}
         ambianceAnimations={ambianceAnimations}
         onCreateAt={onCreateAt}
         onSelectAgent={onSelectAgent}

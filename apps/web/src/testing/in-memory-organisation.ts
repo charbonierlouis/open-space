@@ -9,6 +9,7 @@ import type { CustomProfile } from "@/features/organisation/domain/custom-profil
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { BreakRoom } from "@/features/organisation/domain/break-room";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Routine, RoutineSkip } from "@/features/organisation/domain/routine";
 import type { Task } from "@/features/organisation/domain/task";
@@ -18,6 +19,7 @@ import {
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type BreakRoomRepository,
   type CompanyToolRepository,
   type ConversationMessageRepository,
   type ConversationRepository,
@@ -35,6 +37,7 @@ import {
 
 interface State {
   offices: Map<Id, Office>;
+  breakRoom: BreakRoom | null;
   agents: Map<Id, Agent>;
   customProfiles: Map<Id, CustomProfile>;
   workflows: Map<Id, Workflow>;
@@ -68,6 +71,7 @@ function latestSkips(state: State, routineId: Id, limit: number): RoutineSkip[] 
 
 const emptyState = (): State => ({
   offices: new Map(),
+  breakRoom: null,
   agents: new Map(),
   customProfiles: new Map(),
   workflows: new Map(),
@@ -209,6 +213,7 @@ class Session {
   ) {
     this.transaction = {
       offices: this.officeRepository(),
+      breakRooms: this.breakRoomRepository(),
       agents: this.agentRepository(),
       customProfiles: this.customProfileRepository(),
       workflows: this.workflowRepository(),
@@ -291,6 +296,19 @@ class Session {
           }
           s.offices.delete(id);
         }),
+    };
+  }
+
+  private breakRoomRepository(): BreakRoomRepository {
+    return {
+      get: async () => this.view().breakRoom,
+      save: async (room) =>
+        this.write((s) => {
+          // Comme la clé primaire `company_id` de la base.
+          if (s.breakRoom) throw new Error("Clé primaire : une salle de pause existe déjà.");
+          s.breakRoom = room;
+        }),
+      delete: async () => this.write((s) => void (s.breakRoom = null)),
     };
   }
 

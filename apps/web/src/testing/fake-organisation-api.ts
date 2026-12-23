@@ -54,6 +54,11 @@ import {
   type RecruitmentProfile,
 } from "@/features/organisation/domain/recruitment-catalogue";
 import { DEFAULT_AMBIANCE, isAmbiance } from "@/features/organisation/domain/ambiance";
+import {
+  occupiedSlots,
+  openBreakRoom,
+  type BreakRoom,
+} from "@/features/organisation/domain/break-room";
 import { chooseSlot, freeSlots, type FloorSlot } from "@/features/organisation/domain/floor-slot";
 import {
   updateOffice as applyOfficeChanges,
@@ -148,6 +153,10 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Profils personnels côté serveur (`createCustomProfile` les ajoute). */
   customProfiles: CustomProfile[] = [];
   listOfficesCalls = 0;
+  /** Salle de pause côté serveur (#250), et pannes de sa lecture et de ses écritures. */
+  breakRoom: BreakRoom | null = null;
+  breakRoomReadFailure: OrganisationApiFailure | null = null;
+  breakRoomWriteFailure: OrganisationApiFailure | null = null;
   /** Événements relayés (`relayLifecycleEvent`), dans l'ordre. */
   readonly relayed: TaskLifecycleEvent[] = [];
   /** Panne du relais (l'événement est tout de même enregistré dans `relayed`). */
@@ -201,7 +210,27 @@ export class FakeOrganisationApi implements OrganisationApi {
   async listFreeSlots(): Promise<Result<readonly FloorSlot[], OrganisationApiFailure>> {
     return this.readFailure
       ? err(this.readFailure)
-      : ok(freeSlots(this.offices.map((office) => office.slot)));
+      : ok(freeSlots(occupiedSlots(this.offices, this.breakRoom)));
+  }
+
+  async getBreakRoom(): Promise<Result<BreakRoom | null, OrganisationApiFailure>> {
+    const failure = this.readFailure ?? this.breakRoomReadFailure;
+    return failure ? err(failure) : ok(this.breakRoom);
+  }
+
+  async addBreakRoom(slot: FloorSlot): Promise<Result<BreakRoom, OrganisationApiFailure>> {
+    if (this.breakRoomWriteFailure) return err(this.breakRoomWriteFailure);
+    const offices = this.offices.map((office) => office.slot);
+    const opened = openBreakRoom(this.breakRoom, offices, slot, 1);
+    if (!opened.ok) return err(refusal(opened.error));
+    this.breakRoom = opened.value;
+    return ok(opened.value);
+  }
+
+  async removeBreakRoom(): Promise<Result<void, OrganisationApiFailure>> {
+    if (this.breakRoomWriteFailure) return err(this.breakRoomWriteFailure);
+    this.breakRoom = null;
+    return ok(undefined);
   }
 
   /** Comme l'API réelle : emplacement libre et voisin (ou premier libre), sinon refus `rejected`. */
@@ -216,10 +245,7 @@ export class FakeOrganisationApi implements OrganisationApi {
         field: "ambiance",
       });
     }
-    const slot = chooseSlot(
-      this.offices.map((office) => office.slot),
-      draft.slot,
-    );
+    const slot = chooseSlot(occupiedSlots(this.offices, this.breakRoom), draft.slot);
     if (!slot.ok) {
       return err({
         kind: "rejected",

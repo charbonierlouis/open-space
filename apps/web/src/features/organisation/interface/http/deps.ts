@@ -14,6 +14,7 @@ import { AssignTaskFromCeo } from "../../application/assign-task-from-ceo";
 import { ListCeoTeam } from "../../application/list-ceo-team";
 import { ChangeTaskStatus } from "../../application/change-task-status";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
+import { AddBreakRoom, GetBreakRoom, RemoveBreakRoom } from "../../application/break-room";
 import { CloseOffice } from "../../application/close-office";
 import { CreateCustomProfile } from "../../application/create-custom-profile";
 import { CreateTask } from "../../application/create-task";
@@ -136,6 +137,9 @@ export interface OrganisationUseCases {
   readonly getOffice: GetOffice;
   readonly updateOffice: UpdateOffice;
   readonly closeOffice: CloseOffice;
+  readonly getBreakRoom: GetBreakRoom;
+  readonly addBreakRoom: AddBreakRoom;
+  readonly removeBreakRoom: RemoveBreakRoom;
   readonly hireAgent: HireAgent;
   readonly hireProfile: HireProfile;
   readonly listAgents: ListAgents;
@@ -249,6 +253,9 @@ function createUseCases(
     getOffice: new GetOffice(uow),
     updateOffice: new UpdateOffice(uow, ids, clock),
     closeOffice: new CloseOffice(uow, ids, clock),
+    getBreakRoom: new GetBreakRoom(uow),
+    addBreakRoom: new AddBreakRoom(uow, clock),
+    removeBreakRoom: new RemoveBreakRoom(uow),
     hireAgent: new HireAgent(uow, ids, clock),
     hireProfile: new HireProfile(uow, ids, clock),
     listAgents: new ListAgents(uow),

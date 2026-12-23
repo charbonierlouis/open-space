@@ -37,6 +37,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   conversation_closed: 409,
   proposal_decided: 409,
   slot_taken: 409,
+  break_room_exists: 409,
   company_already_owned: 409,
   ceo_office_locked: 409,
   ceo_office_no_hiring: 409,

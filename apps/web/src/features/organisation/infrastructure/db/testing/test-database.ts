@@ -22,6 +22,7 @@ export const TABLES = [
   "custom_profiles",
   "workflows",
   "company_tools",
+  "break_rooms",
   "offices",
   "companies",
   "rate_limit_windows",

@@ -140,8 +140,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
     ["GET /api/break-room", (d) => handlers.getBreakRoom(request("/api/break-room", "GET"), d)],
     [
       "POST /api/break-room",
-      (d) =>
-        handlers.addBreakRoom(request("/api/break-room", "POST", { slot: { x: 1, y: 0 } }), d),
+      (d) => handlers.addBreakRoom(request("/api/break-room", "POST", { slot: { x: 1, y: 0 } }), d),
     ],
     [
       "DELETE /api/break-room",

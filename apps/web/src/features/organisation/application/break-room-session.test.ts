@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FakeOrganisationApi } from "../../../testing/fake-organisation-api";
 import { createTestSession } from "../../../testing/organisation-session";
 import { officeFixture } from "../../../testing/organisation-fixtures";
-import { selectFreeSlots, selectOccupiedSlots, type OrganisationSession } from "./organisation-session";
+import {
+  selectFreeSlots,
+  selectOccupiedSlots,
+  type OrganisationSession,
+} from "./organisation-session";
 
 const EAST = { x: 1, y: 0 };
 

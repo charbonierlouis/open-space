@@ -22,6 +22,7 @@ import {
   SlotTakenError,
   type ActivityLogRepository,
   type AgentRepository,
+  type BreakRoomRepository,
   type CompanyRepository,
   type CompanyToolRepository,
   type ConversationMessageRepository,
@@ -38,6 +39,7 @@ import {
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Company } from "../../domain/company";
 import type { Conversation, ConversationMessage } from "../../domain/conversation";
@@ -81,6 +83,7 @@ import {
 import {
   activityEntries,
   agents,
+  breakRooms,
   companies,
   companyTools,
   conversationMessages,
@@ -133,6 +136,36 @@ function isUniqueViolation(error: unknown, constraintName: string): boolean {
     if (code === "23505" && constraint === constraintName) return true;
   }
   return false;
+}
+
+export class DrizzleBreakRoomRepository implements BreakRoomRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  async get(): Promise<BreakRoom | null> {
+    const [row] = await this.db
+      .select()
+      .from(breakRooms)
+      .where(eq(breakRooms.companyId, this.companyId));
+    return row
+      ? { slot: { x: row.slotX, y: row.slotY }, createdAt: row.createdAt.getTime() }
+      : null;
+  }
+
+  async save({ slot, createdAt }: BreakRoom): Promise<void> {
+    await this.db.insert(breakRooms).values({
+      companyId: this.companyId,
+      slotX: slot.x,
+      slotY: slot.y,
+      createdAt: new Date(createdAt),
+    });
+  }
+
+  async delete(): Promise<void> {
+    await this.db.delete(breakRooms).where(eq(breakRooms.companyId, this.companyId));
+  }
 }
 
 export class DrizzleOfficeRepository implements OfficeRepository {
