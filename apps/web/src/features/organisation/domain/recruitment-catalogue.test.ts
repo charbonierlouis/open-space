@@ -335,7 +335,7 @@ describe("profil Head of Engineering (#90)", () => {
 
   it("a un prompt de métier complet, sans désigner le prochain agent", () => {
     const prompt = profile!.draft.systemPrompt;
-    expect(prompt.startsWith("Tu es Margaux, Head of Engineering")).toBe(true);
+    expect(prompt.startsWith("Tu es {{nom}}, Head of Engineering")).toBe(true);
     for (const section of [
       "## Ce qu'on peut te demander",
       "## Méthode",
@@ -373,7 +373,7 @@ describe("profil Lead front-end (#91)", () => {
 
   it("a un prompt de métier complet : modes, accessibilité, états, vérifications", () => {
     const prompt = profile!.draft.systemPrompt;
-    expect(prompt.startsWith("Tu es Hugo, Lead front-end")).toBe(true);
+    expect(prompt.startsWith("Tu es {{nom}}, Lead front-end")).toBe(true);
     for (const part of [
       "## Ce qu'on peut te demander",
       "## Avant d'écrire une ligne",
@@ -520,7 +520,7 @@ describe("agents tech (#93 à #102)", () => {
       appearance: { color: expected.color },
     });
     expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
-    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.startsWith("Tu es {{nom}},")).toBe(true);
     expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
   });
 
@@ -601,7 +601,7 @@ describe("agents product (#103 à #106)", () => {
       appearance: { color: expected.color },
     });
     expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
-    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.startsWith("Tu es {{nom}},")).toBe(true);
     expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
   });
 
@@ -715,7 +715,7 @@ describe("agents création de contenu (#107 à #114)", () => {
       appearance: { color: expected.color },
     });
     expect([...profile!.draft.allowedTools]).toEqual([...READ_ONLY_TOOLS]);
-    expect(profile!.draft.systemPrompt.startsWith(`Tu es ${expected.name},`)).toBe(true);
+    expect(profile!.draft.systemPrompt.startsWith("Tu es {{nom}},")).toBe(true);
     expect(profile!.draft.systemPrompt.length).toBeGreaterThan(2500);
   });
 

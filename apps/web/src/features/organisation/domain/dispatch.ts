@@ -1,5 +1,6 @@
 import type { Id, SkillLevels, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import { renderAgentPrompt } from "./agent-prompt";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
@@ -152,6 +153,26 @@ export interface TaskAssignment {
   readonly organisation?: OrganisationContext;
 }
 
+/**
+ * Configuration de l'agent envoyée au bridge, seule construction pour une tâche comme pour une étape
+ * de workflow : ses consignes y portent son nom courant (#271).
+ */
+export function toAssignedAgent(agent: Agent): TaskAssignment["agent"] {
+  return {
+    id: agent.id,
+    name: agent.name,
+    systemPrompt: renderAgentPrompt(agent),
+    allowedTools: [...agent.allowedTools],
+    ...(agent.requestableTools !== undefined && {
+      requestableTools: [...agent.requestableTools],
+    }),
+    // Toujours présent (#209) ; le lien l'écarte vers un bridge v21. Plus de niveaux par connecteur (#290).
+    skillLevels: { ...agent.skillLevels },
+    toolApproval: agent.toolApproval,
+    model: agent.model,
+  };
+}
+
 export function toTaskAssignment(
   task: Task,
   agent: Agent,
@@ -163,19 +184,7 @@ export function toTaskAssignment(
   return {
     taskId: task.id,
     attemptId,
-    agent: {
-      id: agent.id,
-      name: agent.name,
-      systemPrompt: agent.systemPrompt,
-      allowedTools: [...agent.allowedTools],
-      ...(agent.requestableTools !== undefined && {
-        requestableTools: [...agent.requestableTools],
-      }),
-      // Toujours présent (#209) ; le lien l'écarte vers un bridge v21. Plus de niveaux par connecteur (#290).
-      skillLevels: { ...agent.skillLevels },
-      toolApproval: agent.toolApproval,
-      model: agent.model,
-    },
+    agent: toAssignedAgent(agent),
     workingDirectory: office.workingDirectory,
     prompt: taskPrompt(task, provenance),
     tools: tools.map(copyTool),

@@ -1,6 +1,6 @@
 import { taskActivity, type ActivityDraft } from "./activity";
 import type { Agent } from "./agent";
-import type { TaskAssignment } from "./dispatch";
+import { toAssignedAgent, type TaskAssignment } from "./dispatch";
 import type { OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
@@ -201,17 +201,7 @@ export function stepAssignment(
   return {
     taskId: task.id,
     attemptId,
-    agent: {
-      id: agent.id,
-      name: agent.name,
-      systemPrompt: agent.systemPrompt,
-      allowedTools: [...agent.allowedTools],
-      ...(agent.requestableTools !== undefined && {
-        requestableTools: [...agent.requestableTools],
-      }),
-      toolApproval: agent.toolApproval,
-      model: agent.model,
-    },
+    agent: toAssignedAgent(agent),
     workingDirectory: office.workingDirectory,
     prompt: stepPrompt({
       task,

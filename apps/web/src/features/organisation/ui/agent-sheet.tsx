@@ -29,6 +29,7 @@ import {
 } from "./agent-sheet-view";
 import { AgentModelSection } from "./agent-model-section";
 import { AgentPermissionsSection } from "./agent-permissions-section";
+import { AGENT_NAME_HINT } from "./agent-prompt-hint";
 import { AgentToolsSection } from "./agent-tools-section";
 import { ColorPalette } from "./color-palette";
 import { avatarBackground } from "./office-cards-view";
@@ -399,7 +400,7 @@ export function AgentSheet({
               className={input}
             />
             <p id={`${uid}-prompt-help`} className="mt-1 text-xs text-muted">
-              Comment l&apos;agent se comporte et ce qu&apos;il doit respecter.
+              Comment l&apos;agent se comporte et ce qu&apos;il doit respecter. {AGENT_NAME_HINT}
             </p>
             <p
               id={`${uid}-systemPrompt-err`}
