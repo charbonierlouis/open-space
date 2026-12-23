@@ -165,8 +165,14 @@ describe("outils de la copie (#444)", () => {
   it("retire et nomme les outils que le bureau n'offre pas", () => {
     expect(view({ targetOffice: narrow })).toMatchObject({
       access: { mode: "explicit", toolIds: ["web"] },
-      notice: "« B » n'offre pas : Documentation. La copie ne les aura pas.",
+      notice: expect.stringContaining("Documentation"),
     });
+  });
+
+  it("un seul outil retiré : accord au singulier", () => {
+    expect(view({ targetOffice: narrow }).notice).toBe(
+      "« B » n'offre pas : Documentation. La copie ne l'aura pas.",
+    );
   });
 
   it("source héritée : la copie le reste, les outils absents du bureau sont nommés", () => {

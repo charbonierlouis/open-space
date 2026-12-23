@@ -133,7 +133,7 @@ interface World {
     duplicateFailure: unknown;
     readFailure: unknown;
   };
-  session: { load(): Promise<void> };
+  session: { refresh(): Promise<void> };
 }
 
 describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chromium réel", () => {
@@ -332,7 +332,8 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           await page.evaluate((taken) => {
             const { api, session } = (window as unknown as { __WORLD__: any }).__WORLD__;
             api.agents.push({ ...api.agents[0], id: "autre", name: taken, profileId: null });
-            return session.load();
+            // Relecture silencieuse, comme pendant le travail en direct.
+            return session.refresh();
           }, proposed);
           await page.getByText("Ce nom est déjà pris.").waitFor();
           expect(await name.inputValue()).toBe(proposed);
@@ -349,13 +350,13 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
         try {
           await duplicate(page);
           expect(await page.getByRole("radio", { name: /Placard/ }).isDisabled()).toBe(true);
-          await page.getByRole("radio", { name: /Annexe/ }).check({ force: true });
+          await page.getByText("Annexe", { exact: true }).click();
           await page
-            .getByText("« Annexe » n'offre pas : Documentation. La copie ne les aura pas.")
+            .getByText("« Annexe » n'offre pas : Documentation. La copie ne l'aura pas.")
             .waitFor();
           await shot(page, "outils");
           expect((await violations(page)).violations).toEqual([]);
-          await page.getByRole("radio", { name: /Studio/ }).check({ force: true });
+          await page.getByText("Studio", { exact: true }).click();
           expect(await page.getByText(/n'offre pas/).count()).toBe(0);
         } finally {
           await page.close();
@@ -366,7 +367,7 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
         const page = await open(width, height);
         try {
           const name = await duplicate(page);
-          await name.fill("Nadia");
+          await name.fill("Xavier");
           await page.getByRole("radio", { name: "Bleu", exact: true }).check({ force: true });
           // Deux soumissions dans la même tâche, avant tout rerendu.
           await page.evaluate(() => {
@@ -377,9 +378,9 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           await page.waitForFunction(
             () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
           );
-          expect(await hired(page)).toEqual([{ name: "Nadia", officeId: "a" }]);
+          expect(await hired(page)).toEqual([{ name: "Xavier", officeId: "a" }]);
           expect(await world(page, (w) => w.api.duplicated.map((d) => d.request))).toEqual([
-            { officeId: "a", name: "Nadia", color: "#3b82f6" },
+            { officeId: "a", name: "Xavier", color: "#3b82f6" },
           ]);
           expect(await world(page, (w) => w.api.agents.length)).toBe(3);
         } finally {
@@ -391,13 +392,13 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
         const page = await open(width, height);
         try {
           const name = await duplicate(page);
-          await name.fill("Nadia");
+          await name.fill("Xavier");
           await world(page, (w) => w.api.agents.splice(0, 1));
           await create(page).click();
           const alert = page.getByRole("alert").filter({ hasText: "Cet agent n'existe plus." });
           await alert.waitFor();
           expect(await focusedText(page)).toBe("Cet agent n'existe plus.");
-          expect(await name.inputValue()).toBe("Nadia");
+          expect(await name.inputValue()).toBe("Xavier");
           await page.getByRole("heading", { name: "Dupliquer Rose" }).waitFor();
           expect(await world(page, (w) => w.api.agents.length)).toBe(1);
           expect((await violations(page)).violations).toEqual([]);
@@ -410,7 +411,7 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
         const page = await open(width, height);
         try {
           const name = await duplicate(page);
-          await name.fill("Nadia");
+          await name.fill("Xavier");
           await world(page, (w) => {
             w.api.duplicateFailure = {
               kind: "rejected",
@@ -420,16 +421,16 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           });
           await create(page).click();
           await page.getByText("Ce nom est déjà pris.").waitFor();
-          expect(await name.inputValue()).toBe("Nadia");
+          expect(await name.inputValue()).toBe("Xavier");
           expect(await name.evaluate((el) => el === document.activeElement)).toBe(true);
-          await name.fill("Nora");
+          await name.fill("Wendy");
           await world(page, (w) => {
             w.api.duplicateFailure = { kind: "unavailable" };
             w.api.readFailure = { kind: "unavailable" };
           });
           await create(page).click();
           await page.getByRole("alert").filter({ hasText: "n'a pas pu être créée" }).waitFor();
-          expect(await name.inputValue()).toBe("Nora");
+          expect(await name.inputValue()).toBe("Wendy");
         } finally {
           await page.close();
         }
