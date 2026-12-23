@@ -22,7 +22,7 @@ const scratchColor = new Color();
 /** Géométries unité, créées une fois pour toutes (jamais à chaque rendu). */
 const GEOMETRIES: Record<Shape, () => BufferGeometry> = {
   box: () => new BoxGeometry(1, 1, 1),
-  sphere: () => new SphereGeometry(0.5, 14, 10),
+  sphere: () => new SphereGeometry(0.5, 10, 8),
   // Demi-sphère (dôme) : boîte englobante unité, base plane en bas.
   hemisphere: () => {
     const geometry = new SphereGeometry(0.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);

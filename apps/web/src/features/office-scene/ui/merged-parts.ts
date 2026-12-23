@@ -15,7 +15,7 @@ export type Offset = [number, number, number];
 function unitGeometry(shape: Shape): BufferGeometry {
   switch (shape) {
     case "sphere":
-      return new SphereGeometry(0.5, 14, 10);
+      return new SphereGeometry(0.5, 10, 8);
     case "hemisphere": {
       const geometry = new SphereGeometry(0.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
       geometry.translate(0, -0.25, 0);
