@@ -3,8 +3,10 @@ import { recordLocks } from "../../../testing/lock-recorder";
 import {
   agentFixture,
   officeFixture,
+  routineFixture,
   taskFixture,
   toolFixture,
+  workflowFixture,
 } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import type { Agent } from "../domain/agent";
@@ -136,6 +138,46 @@ describe("DuplicateAgent (#444)", () => {
     const copyId = result.ok ? result.value.id : "";
     expect(world.uow.snapshot().activity).toMatchObject([{ kind: "agent.hired", agentId: copyId }]);
     expect(world.uow.snapshot().tasks).toEqual([taskFixture({ agentId: "source" })]);
+  });
+
+  it("la copie n'hérite d'aucune tâche, routine, étape de workflow ni activité de la source", async () => {
+    const { world, duplicate } = await setup();
+    const workflow = workflowFixture();
+    await world.put({
+      tasks: [taskFixture({ agentId: "source" })],
+      routines: [routineFixture({ assignee: { kind: "agent", agentId: "source" } })],
+      workflows: [
+        { ...workflow, steps: workflow.steps.map((step) => ({ ...step, agentId: "source" })) },
+      ],
+    });
+    await world.uow.run((tx) =>
+      tx.activity.append({
+        id: "passee",
+        kind: "agent.hired",
+        at: 1,
+        officeId: "office-1",
+        agentId: "source",
+        taskId: null,
+        message: "Rose",
+      }),
+    );
+    const before = world.uow.snapshot();
+    const result = await duplicate.execute(choices);
+    if (!result.ok) throw new Error(result.error.message);
+    const after = world.uow.snapshot();
+    // Hors la fiche créée et son unique entrée de journal, rien n'est écrit ni ne cite la copie.
+    const { agents: _agentsBefore, activity: activityBefore, ...restBefore } = before;
+    const { agents: _agentsAfter, activity: activityAfter, ...restAfter } = after;
+    void _agentsBefore;
+    void _agentsAfter;
+    expect(restBefore.routines).toHaveLength(1);
+    expect(restBefore.workflows).toHaveLength(1);
+    expect(restAfter).toEqual(restBefore);
+    expect(JSON.stringify(restAfter)).not.toContain(`"${result.value.id}"`);
+    expect(activityAfter.slice(0, -1)).toEqual(activityBefore);
+    expect(activityAfter.filter((entry) => entry.agentId === result.value.id)).toEqual([
+      expect.objectContaining({ kind: "agent.hired", officeId: "office-2" }),
+    ]);
   });
 
   it.each([

@@ -9,6 +9,7 @@ import { build, type Plugin } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AGENT_FIRST_NAMES } from "../domain/agent-name-proposal";
 
 /**
  * Parcours « Dupliquer » (#444) dans un VRAI Chromium : la vraie boutique, la vraie session, sur la
@@ -29,7 +30,7 @@ const WORLD = `
 import { FakeOrganisationApi } from "@/testing/fake-organisation-api";
 import { FakeToolsApi } from "@/features/organisation/infrastructure/fake-tools-api";
 import { createTestSession } from "@/testing/organisation-session";
-import { agentFixture, officeFixture, toolFixture } from "@/testing/organisation-fixtures";
+import { agentFixture, customProfileFixture, officeFixture, toolFixture } from "@/testing/organisation-fixtures";
 
 export const api = new FakeOrganisationApi({
   offices: [
@@ -51,8 +52,32 @@ export const tools = new FakeToolsApi([
   toolFixture({ id: "docs", name: "Documentation" }),
   toolFixture({ id: "web", name: "Veille" }),
 ]);
+// Variantes du monde, choisies par l'adresse de la page.
+const variant = new URLSearchParams(window.location.search);
+if (variant.has("custom")) {
+  // « Mes agents » : Tom est embauché, Adèle ne l'est pas. La lecture des profils traîne.
+  api.customProfiles = [
+    customProfileFixture({ id: "profile-1", name: "Tom" }),
+    customProfileFixture({ id: "profile-2", name: "Adèle" }),
+  ];
+  api.agents.push(agentFixture({ id: "tom", officeId: "a", name: "Tom", profileId: "profile-1",
+    role: "Relecteur maison", requestableTools: [] }));
+  const list = api.listCatalogue.bind(api);
+  api.listCatalogue = () => new Promise((resolve) => setTimeout(resolve, 800)).then(list);
+}
+if (variant.has("nooffice")) {
+  // Aucun bureau où recruter : seul le bureau du CEO subsiste (la source y est rangée).
+  api.offices.splice(0, 3, officeFixture({ id: "a", name: "Direction", kind: "ceo" }));
+  api.agents.splice(1, 1);
+}
+let release = () => {};
+if (variant.has("hold")) {
+  const gate = new Promise((resolve) => { release = resolve; });
+  const create = api.duplicateAgent.bind(api);
+  api.duplicateAgent = async (...args) => { await gate; return create(...args); };
+}
 export const session = createTestSession(api);
-window.__WORLD__ = { api, session };
+window.__WORLD__ = { api, session, release: () => release() };
 `;
 
 const COMPOSE: Record<string, string> = {
@@ -85,18 +110,39 @@ const fakes: Plugin = {
 
 const HARNESS = `
 import { createRoot } from "react-dom/client";
+import { useState } from "react";
 import { AgentShop } from "@/features/organisation/ui/agent-shop";
+import { ModalWindow } from "@/shared/ui/modal-window";
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
 window.__HIRED__ = [];
 window.__BUILD__ = 0;
+const shop = (
+  <AgentShop onBuild={() => { window.__BUILD__ += 1; }}
+    onHired={(agent, officeId) => window.__HIRED__.push({ name: agent.name, officeId })} />
+);
+// ?modal : la boutique dans la vraie fenêtre, qu'on peut fermer et rouvrir.
+function Window() {
+  const [open, setOpen] = useState(true);
+  return (
+    <main>
+      <button type="button" onClick={() => setOpen(true)}>Ouvrir la boutique</button>
+      {open && (
+        <ModalWindow title="Boutique d'agents" subtitle="Recrutez un agent" wide onClose={() => setOpen(false)}>
+          {shop}
+        </ModalWindow>
+      )}
+    </main>
+  );
+}
 createRoot(document.getElementById("root")).render(
   <OrganisationProvider>
-    <main className="p-5">
-      <h1 className="text-2xl font-bold">Open Space</h1>
-      <h2 className="text-xl font-bold">Boutique d'agents</h2>
-      <AgentShop onBuild={() => { window.__BUILD__ += 1; }}
-        onHired={(agent, officeId) => window.__HIRED__.push({ name: agent.name, officeId })} />
-    </main>
+    {new URLSearchParams(window.location.search).has("modal") ? <Window /> : (
+      <main className="p-5">
+        <h1 className="text-2xl font-bold">Open Space</h1>
+        <h2 className="text-xl font-bold">Boutique d'agents</h2>
+        {shop}
+      </main>
+    )}
   </OrganisationProvider>
 );
 `;
@@ -127,8 +173,19 @@ async function stylesheet(): Promise<string> {
 }
 
 interface World {
+  release(): void;
   api: {
-    agents: { id: string; name: string; officeId: string; profileId: string | null }[];
+    agents: {
+      id: string;
+      name: string;
+      officeId: string;
+      profileId: string | null;
+      role: string;
+      systemPrompt: string;
+      model: string;
+      appearance: { color: string };
+      toolAccess: { mode: string; toolIds?: string[] };
+    }[];
     duplicated: { request: Record<string, unknown> }[];
     duplicateFailure: unknown;
     duplicatedDespiteFailure: boolean;
@@ -182,10 +239,10 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
     await new Promise<void>((resolve) => (http ? http.close(() => resolve()) : resolve()));
   });
 
-  const open = async (width: number, height: number) => {
+  const open = async (width: number, height: number, query = "") => {
     const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(5_000);
-    await page.goto(origin);
+    await page.goto(`${origin}/${query}`);
     await page.getByRole("button", { name: "Dupliquer Rose" }).waitFor();
     return page;
   };
@@ -250,6 +307,15 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
     return page.getByRole("textbox", { name: "Nom" });
   };
   const create = (page: Page) => page.getByRole("button", { name: /^Créer (?!un agent)/ });
+  /** Passe à la couleur voisine de celle proposée : une couleur réellement choisie. */
+  const pickOtherColor = async (page: Page) => {
+    const colors = page.getByRole("group", { name: "Couleur" }).locator("input:checked");
+    const proposed = await colors.inputValue();
+    await colors.press("ArrowRight");
+    const picked = await colors.inputValue();
+    expect(picked).not.toBe(proposed);
+    return picked;
+  };
   const hired = (page: Page) =>
     page.evaluate(() => (window as unknown as { __HIRED__: unknown[] }).__HIRED__);
   const focusedText = (page: Page) =>
@@ -468,6 +534,372 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
             .waitFor();
           expect(await page.getByText(/n'a pas pu être créée/).count()).toBe(0);
           expect(await create(page).isDisabled()).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("« Mes agents » : la carte embauchée propose « Dupliquer », sa copie n'ajoute aucune carte", async () => {
+        const page = await open(width, height, "?custom&modal");
+        try {
+          // Aléa à 0 : le premier prénom libre. « Adèle » est pris par un profil pas encore lu à
+          // l'ouverture : l'étape doit attendre cette lecture avant de proposer un prénom.
+          await page.evaluate(() => (Math.random = () => 0));
+          const rose = await duplicate(page);
+          await page.waitForFunction(() =>
+            Array.from(document.querySelectorAll("input")).some(
+              (i) => i.required && i.value !== "",
+            ),
+          );
+          expect(await rose.inputValue()).toBe("Aïcha");
+          await rose.press("Escape");
+          const mine = page.getByRole("region", { name: "Mes agents" });
+          await mine.getByRole("button", { name: "Dupliquer Tom" }).waitFor();
+          expect(await mine.getByRole("button", { name: /^Dupliquer / }).count()).toBe(1);
+          expect(
+            await mine.getByRole("button", { name: "Embaucher Tom" }).getAttribute("aria-disabled"),
+          ).toBe("true");
+          const cards = await page.getByRole("article").count();
+          expect((await violations(page)).violations).toEqual([]);
+          await mine.getByRole("button", { name: "Dupliquer Tom" }).click();
+          await page.getByRole("heading", { name: "Dupliquer Tom" }).waitFor();
+          const name = page.getByRole("textbox", { name: "Nom" });
+          await name.fill("adele");
+          await page.getByText("Ce nom est déjà pris.").waitFor();
+          await name.fill("Wendy");
+          await create(page).click();
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(
+            await world(page, (w) => {
+              const copy = w.api.agents.at(-1)!;
+              return [copy.name, copy.role, copy.profileId];
+            }),
+          ).toEqual(["Wendy", "Relecteur maison", null]);
+          expect(await world(page, (w) => w.api.duplicated[0]!)).toMatchObject({ sourceId: "tom" });
+          // L'application ferme la fenêtre après la création : on la rouvre sur la boutique.
+          await page.getByRole("button", { name: /Fermer/ }).click();
+          await page.getByRole("button", { name: "Ouvrir la boutique" }).click();
+          await mine.getByRole("button", { name: "Dupliquer Tom" }).waitFor();
+          expect(await page.getByRole("article").count()).toBe(cards);
+          expect(await page.getByRole("button", { name: "Dupliquer Wendy" }).count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("validation : les réglages copiés sont ceux de la source à ce moment-là, dans le bureau et avec les outils choisis", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await page.getByText("Annexe", { exact: true }).click();
+          // La source change côté serveur, sans que le navigateur ait relu.
+          await world(page, (w) => {
+            // Un nouvel objet : celui que l'étape a vu à l'ouverture ne change pas.
+            w.api.agents[0] = {
+              ...w.api.agents[0]!,
+              role: "Architecte",
+              systemPrompt: "Salut {{nom}} !",
+              model: "haiku",
+            };
+          });
+          await create(page).click();
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(await hired(page)).toEqual([{ name: "Xavier", officeId: "b" }]);
+          expect(
+            await world(page, (w) => {
+              const copy = w.api.agents.at(-1)!;
+              return [copy.officeId, copy.role, copy.systemPrompt, copy.model, copy.toolAccess];
+            }),
+          ).toEqual([
+            "b",
+            "Architecte",
+            "Salut {{nom}} !",
+            "haiku",
+            { mode: "explicit", toolIds: ["web"] },
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("échec serveur : nom, couleur, bureau, modèle et outils saisis sont conservés", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          const checkedColor = page
+            .getByRole("group", { name: "Couleur" })
+            .locator("input:checked");
+          const studio = page.getByRole("radio", { name: /Studio/ });
+          const annexe = page.getByRole("radio", { name: /Annexe/ });
+          const haiku = page.getByRole("radio", { name: /^Haiku/ });
+          const veille = page.getByRole("switch", { name: "Veille" });
+          await name.fill("Xavier");
+          // Au clavier : le bouton collant des petits écrans peut recouvrir un choix.
+          const color = await pickOtherColor(page);
+          await page.getByText("Annexe", { exact: true }).click();
+          await haiku.press("Space");
+          await veille.press("Space");
+          expect(await veille.isChecked()).toBe(false);
+          await world(page, (w) => {
+            w.api.duplicateFailure = { kind: "unavailable" };
+          });
+          await create(page).click();
+          await page
+            .getByRole("alert")
+            .filter({ hasText: "La copie n'a pas pu être créée." })
+            .waitFor();
+          expect(await name.inputValue()).toBe("Xavier");
+          expect(await checkedColor.inputValue()).toBe(color);
+          expect(await annexe.isChecked()).toBe(true);
+          expect(await studio.isChecked()).toBe(false);
+          expect(await haiku.isChecked()).toBe(true);
+          expect(await veille.isChecked()).toBe(false);
+          expect(await create(page).isDisabled()).toBe(false);
+          // Nouvel essai : ce qui part est bien ce qui est affiché.
+          await world(page, (w) => {
+            w.api.duplicateFailure = null;
+          });
+          await create(page).click();
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(await world(page, (w) => w.api.duplicated.at(-1)!.request)).toEqual({
+            officeId: "b",
+            name: "Xavier",
+            color,
+            model: "haiku",
+            toolAccess: { mode: "explicit", toolIds: [] },
+          });
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("nom pris entre l'ouverture et la validation : le serveur refuse, la saisie reste", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          const color = await pickOtherColor(page);
+          // Un autre onglet crée « Xavier » ; le nôtre ne le sait pas encore.
+          await world(page, (w) => {
+            w.api.agents.push({
+              ...w.api.agents[0]!,
+              id: "autre",
+              name: "XAVIER",
+              profileId: null,
+            });
+          });
+          expect(await create(page).isDisabled()).toBe(false);
+          await create(page).click();
+          await page.getByText("Ce nom est déjà pris.").waitFor();
+          expect(await name.inputValue()).toBe("Xavier");
+          expect(await name.getAttribute("aria-invalid")).toBe("true");
+          expect(await name.evaluate((el) => el === document.activeElement)).toBe(true);
+          expect(
+            await page
+              .getByRole("group", { name: "Couleur" })
+              .locator("input:checked")
+              .inputValue(),
+          ).toBe(color);
+          expect(await create(page).isDisabled()).toBe(true);
+          expect(await world(page, (w) => w.api.agents.length)).toBe(3);
+          expect(await hired(page)).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("double clic sur le bouton, puis Échap pendant l'envoi : une seule copie, l'étape reste", async () => {
+        const page = await open(width, height, "?hold");
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await create(page).dblclick();
+          await page.getByRole("button", { name: "Création en cours…" }).waitFor();
+          expect(await page.getByRole("button", { name: "Boutique" }).isDisabled()).toBe(true);
+          expect(await name.isDisabled()).toBe(true);
+          // Le clavier est dans l'étape (le double clic a pu rendre le focus à la page).
+          await page.locator('form [role="alert"]').focus();
+          await page.keyboard.press("Escape");
+          expect(await page.getByRole("heading", { name: "Dupliquer Rose" }).count()).toBe(1);
+          await world(page, (w) => w.release());
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(await world(page, (w) => w.api.duplicated.length)).toBe(1);
+          expect(await world(page, (w) => w.api.agents.length)).toBe(3);
+          expect(await hired(page)).toEqual([{ name: "Xavier", officeId: "a" }]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("fermer la fenêtre : rien n'est créé, aucun nom n'est réservé ; Échap ne ferme que l'étape", async () => {
+        const page = await open(width, height, "?modal");
+        try {
+          await page.evaluate(() => (Math.random = () => 0));
+          const name = await duplicate(page);
+          const proposed = await name.inputValue();
+          await name.press("Escape");
+          const dialog = page.getByRole("dialog", { name: "Boutique d'agents" });
+          expect(await dialog.count()).toBe(1);
+          await duplicate(page);
+          await dialog.getByRole("button", { name: /Fermer/ }).click();
+          await dialog.waitFor({ state: "detached" });
+          await page.getByRole("button", { name: "Ouvrir la boutique" }).click();
+          expect(await (await duplicate(page)).inputValue()).toBe(proposed);
+          expect(await world(page, (w) => w.api.duplicated.length)).toBe(0);
+          expect(await world(page, (w) => w.api.agents.length)).toBe(2);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("plus aucun prénom : champ vide, invitation à saisir, création impossible jusque-là", async () => {
+        const page = await open(width, height);
+        try {
+          await page.evaluate(
+            (names) => {
+              const { api, session } = (window as unknown as { __WORLD__: World }).__WORLD__;
+              for (const [index, taken] of names.entries()) {
+                api.agents.push({
+                  ...api.agents[0]!,
+                  id: `n${index}`,
+                  name: taken,
+                  profileId: null,
+                });
+              }
+              return session.refresh();
+            },
+            [...AGENT_FIRST_NAMES],
+          );
+          const name = await duplicate(page);
+          await page.getByText("Plus de prénom à proposer : saisissez-en un.").waitFor();
+          expect(await name.inputValue()).toBe("");
+          expect(await name.getAttribute("aria-invalid")).toBe("false");
+          expect(await create(page).isDisabled()).toBe(true);
+          expect(await create(page).textContent()).toContain("Créer la copie");
+          await name.fill("Xavier");
+          // Le bureau « Studio » est désormais plein : « Annexe » est choisi à sa place.
+          expect(await create(page).isDisabled()).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("tous les bureaux complets : message de l'embauche, bureaux grisés, création impossible", async () => {
+        const page = await open(width, height);
+        try {
+          await page.evaluate(() => {
+            const { api, session } = (window as unknown as { __WORLD__: World }).__WORLD__;
+            const fill = (officeId: string, count: number) => {
+              for (let i = 0; i < count; i += 1) {
+                api.agents.push({
+                  ...api.agents[0]!,
+                  id: `${officeId}${i}`,
+                  name: `${officeId}${i}`,
+                  officeId,
+                  profileId: null,
+                });
+              }
+            };
+            fill("a", 3);
+            fill("b", 3);
+            return session.refresh();
+          });
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await page
+            .getByText(
+              "Aucun bureau n'a de poste libre : ouvrez un nouveau bureau pour accueillir Xavier.",
+            )
+            .waitFor();
+          for (const office of [/Studio/, /Annexe/, /Placard/]) {
+            expect(await page.getByRole("radio", { name: office }).isDisabled()).toBe(true);
+          }
+          expect(await create(page).isDisabled()).toBe(true);
+          await page.getByRole("button", { name: "Ouvrir un nouveau bureau" }).waitFor();
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("aucun bureau : seul « Ouvrir un nouveau bureau » est proposé, création désactivée", async () => {
+        const page = await open(width, height, "?nooffice");
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          const group = page.getByRole("group", { name: "Bureau de Xavier" });
+          await group.getByRole("button", { name: "Ouvrir un nouveau bureau" }).waitFor();
+          expect(await group.getByRole("radio").count()).toBe(0);
+          expect(await create(page).isDisabled()).toBe(true);
+          expect((await violations(page)).violations).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("au clavier seul : ouvrir, nommer, choisir couleur et bureau, créer ; rien ne déborde", async () => {
+        const page = await open(width, height);
+        try {
+          const focused = () =>
+            page.evaluate(() => {
+              const el = document.activeElement as HTMLInputElement;
+              return [
+                el.getAttribute("aria-label") ??
+                  el.labels?.[0]?.textContent ??
+                  el.textContent ??
+                  "",
+                el.type ?? "",
+              ];
+            });
+          const tabTo = async (wanted: (label: string, type: string) => boolean) => {
+            for (let i = 0; i < 60; i += 1) {
+              await page.keyboard.press("Tab");
+              const [label, type] = await focused();
+              if (wanted(label!, type!)) return;
+            }
+            throw new Error("élément inatteignable au clavier");
+          };
+          // Le bouton bloqué reste atteignable, et sa raison est décrite.
+          await tabTo((label) => label === "Dupliquer Ada");
+          await page.keyboard.press("Enter");
+          expect(await page.getByRole("heading", { name: "Dupliquer Ada" }).count()).toBe(0);
+          await page.goto(origin);
+          await page.getByRole("button", { name: "Dupliquer Rose" }).waitFor();
+          await tabTo((label) => label === "Dupliquer Rose");
+          await page.keyboard.press("Enter");
+          await page.getByRole("heading", { name: "Dupliquer Rose" }).waitFor();
+          await tabTo((_label, type) => type === "text");
+          await page.keyboard.press("ControlOrMeta+a");
+          await page.keyboard.type("Xavier");
+          await tabTo((_label, type) => type === "radio");
+          const first = await page.locator("input[type=radio]:focus").inputValue();
+          await page.keyboard.press("ArrowRight");
+          const color = await page.locator("input[type=radio]:focus").inputValue();
+          expect(color).not.toBe(first);
+          await tabTo((label) => label.startsWith("Studio"));
+          await page.keyboard.press("ArrowDown");
+          expect(await page.getByRole("radio", { name: /Annexe/ }).isChecked()).toBe(true);
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+          await tabTo((label) => label.includes("Créer Xavier"));
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(await hired(page)).toEqual([{ name: "Xavier", officeId: "b" }]);
+          expect(await world(page, (w) => w.api.duplicated[0]!.request.color)).toBe(color);
+          expect(await world(page, (w) => w.api.agents.at(-1)!.appearance.color)).toBe(color);
         } finally {
           await page.close();
         }
