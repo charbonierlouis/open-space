@@ -145,6 +145,14 @@ export function currentStep(run: WorkflowRun): WorkflowStep {
   return step;
 }
 
+/**
+ * Début du passage dans l'étape courante : fin de l'étape précédente, ou lancement de l'exécution. Un
+ * échec ne fait pas changer d'étape : relancée, elle poursuit le même passage.
+ */
+export const currentStepSince = (run: WorkflowRun): number =>
+  run.history.findLast((record) => record.issue === "ok" || record.issue === "ko")?.finishedAt ??
+  run.createdAt;
+
 /** Agent d'une étape de l'exécution (l'instantané donne un agent à chaque étape dès le lancement). */
 export const agentOfStep = (_run: WorkflowRun, step: Pick<WorkflowStep, "agentId">): Id =>
   step.agentId as Id;

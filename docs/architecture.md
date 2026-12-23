@@ -5205,14 +5205,18 @@ réponse  ─▶ POST /api/tasks/:id/answer ─▶ Task.exchanges, statut todo �
 - **Réponse** : écrite et question levée dans la même transaction, sous le verrou de la tâche. `attemptId`
   désigne la question : déjà répondue, ou remplacée par une autre, elle donne 409 `question_not_pending`.
 - **Workflow** : l'étape retourne en attente de répartition ; l'exécution n'est pas en pause et la tâche
-  reste « En cours » après la réponse.
+  reste « En cours » après la réponse. Les étapes suivantes lisent aussi les échanges, sous un intitulé
+  neutre ; la consigne de reprise ne va qu'à l'étape qui a posé la question (`currentStepSince`).
 - **Routine** : l'exécution n'est pas finie (`waiting_answer`) ; l'échéance suivante est sautée avec le motif
   `previous_question`.
 - **Interface** : la question sur la carte, la réponse dans le panneau de l'agent, `GET
 /api/tasks/pending-questions` pour le compteur et la liste (exact même avec des tâches paginées), et la
   pastille « Vous pose une question » (rang 4) dans la vue 3D.
 - **Limites** : le CEO n'est pas concerné (il a sa discussion). Une tentative terminée par une question ne
-  rapporte ni consommation ni livrables : l'agent est invité à déclarer de nouveau ses fichiers.
+  rapporte ni consommation ni livrables : l'agent est invité à déclarer de nouveau ses fichiers. Une
+  question que le site n'a pas relayée (site fermé) suit le sort des fins de tâche : gardée en mémoire par
+  le bridge, une heure (`FINISH_RETENTION_MS`) et parmi les 20 dernières fins (`MAX_REPLAYED_FINISHES`).
+  Au-delà, ou si le bridge redémarre, elle est perdue et la tâche est soldée en session perdue.
 
 ### Tâches créées par un agent (#212, v23 ; workflows #213, v24)
 

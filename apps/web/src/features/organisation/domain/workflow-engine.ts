@@ -15,6 +15,7 @@ import {
   agentOfStep,
   checkStepAgent,
   currentStep,
+  currentStepSince,
   stepAgentField,
   stepCompleted,
   stepFailed,
@@ -224,6 +225,8 @@ export function stepAssignment(
       step,
       previousWork: run.lastWork,
       koComment: run.pendingKoComment,
+      // Une question posée avant ce passage vient d'une autre étape (ou d'un tour précédent).
+      resuming: (task.exchanges.at(-1)?.askedAt ?? -Infinity) >= currentStepSince(run),
       provenance,
       workflowProvenance,
     }),

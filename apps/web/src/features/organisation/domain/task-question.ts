@@ -104,20 +104,29 @@ export function answerQuestion(
 }
 
 export const EXCHANGES_START = "--- Tes questions et les réponses de l'utilisateur ---";
+/** Étape de workflow : intitulé neutre, la question a pu être posée par l'agent d'une autre étape. */
+export const STEP_EXCHANGES_START =
+  "--- Questions posées sur cette tâche et réponses de l'utilisateur ---";
 export const EXCHANGES_END = "--- Fin des questions et réponses ---";
 
 const RESUME_NOTICE =
   "Tu reprends cette tâche dans une nouvelle session : le travail que tu avais commencé est déjà dans les fichiers du projet. Vérifie où il en est, puis continue avec ces réponses. Déclare de nouveau les fichiers que tu livres.";
 
 /**
- * Bloc ajouté au prompt d'une tâche (ou d'une étape) dont l'agent a déjà posé des questions ; `null`
- * sans échange. Comme les autres blocs, aucun contenu ne peut le refermer (`neutralizeMarkers`).
+ * Bloc ajouté au prompt d'une tâche dont l'agent a déjà posé des questions ; `null` sans échange.
+ * Comme les autres blocs, aucun contenu ne peut le refermer (`neutralizeMarkers`). Pour une étape de
+ * workflow (`step`), seule celle qui a posé la question (`resuming`) reçoit la consigne de reprise.
  */
-export function exchangesBlock(exchanges: readonly TaskExchange[] | undefined): string | null {
+export function exchangesBlock(
+  exchanges: readonly TaskExchange[] | undefined,
+  step?: { readonly resuming: boolean },
+): string | null {
   if (!exchanges || exchanges.length === 0) return null;
   const lines = exchanges.map(
     ({ question, answer }) =>
       `Question : ${neutralizeMarkers(question)}\nRéponse de l'utilisateur : ${neutralizeMarkers(answer)}`,
   );
-  return `${EXCHANGES_START}\n${lines.join("\n\n")}\n${EXCHANGES_END}\n\n${RESUME_NOTICE}`;
+  const start = step ? STEP_EXCHANGES_START : EXCHANGES_START;
+  const block = `${start}\n${lines.join("\n\n")}\n${EXCHANGES_END}`;
+  return step?.resuming === false ? block : `${block}\n\n${RESUME_NOTICE}`;
 }

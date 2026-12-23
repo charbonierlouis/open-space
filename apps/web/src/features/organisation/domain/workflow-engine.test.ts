@@ -486,7 +486,7 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
         taskId: "task-1",
         agentId,
         attemptId,
-        reason: "error",
+        reason: "interrupted",
         message: "Session interrompue.",
         usage: null,
       } as TaskLifecycleEvent);

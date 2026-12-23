@@ -1,11 +1,21 @@
 "use client";
 
-import { useId, type MouseEvent } from "react";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { PendingQuestionItem } from "../application/list-pending-questions";
 import { ageLabel, pendingQuestionsLabel, questionExcerpt } from "./task-question-view";
 import type { PendingQuestionsState } from "./use-pending-questions";
+
+/** L'heure, rafraîchie chaque minute : ancienneté des questions en attente. */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 /**
  * Questions en attente de toute l'équipe (maquette Figma #262), en tête de « Mon équipe » : un bouton
@@ -15,19 +25,18 @@ export function PendingQuestions({
   state,
   open,
   onToggle,
-  now,
   onSelect,
   onRetry,
 }: {
   state: PendingQuestionsState;
   open: boolean;
   onToggle: () => void;
-  now: number;
   /** Ouvre le panneau de l'agent, où la réponse s'écrit. */
   onSelect: (item: PendingQuestionItem) => void;
   onRetry: () => void;
 }) {
   const uid = useId();
+  const now = useMinute();
   const count = state.status === "ready" ? state.questions.length : 0;
 
   return (

@@ -87,16 +87,6 @@ import { ShellHeader } from "./shell-header";
 import { MyDayPanel } from "./my-day-panel";
 import { UsageBanners } from "./usage-banners";
 
-/** L'heure, rafraîchie chaque minute : ancienneté des questions en attente. */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 /** À partir de cette largeur, la barre du bas tient sur une rangée et porte compte et réglages. */
 const WIDE_BAR_MIN_WIDTH = 1024;
 
@@ -225,7 +215,6 @@ export function AppShell() {
   // Questions en attente (#262) : compteur dans l'en-tête, liste dans « Mon équipe ».
   const questions = usePendingQuestions();
   const [questionsOpen, setQuestionsOpen] = useState(false);
-  const minute = useMinute();
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -637,7 +626,6 @@ export function AppShell() {
                         state={questions.state}
                         open={questionsOpen}
                         onToggle={() => setQuestionsOpen(!questionsOpen)}
-                        now={minute}
                         onSelect={(item) => openAgent(item.agentId)}
                         onRetry={questions.retry}
                       />
