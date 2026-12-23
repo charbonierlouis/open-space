@@ -26,6 +26,7 @@ const row = {
   slotY: -2,
   ambiance: "garden",
   toolAccess: { mode: "inherit" } as const,
+  guidelines: [],
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };
@@ -37,6 +38,30 @@ describe("toOffice (ligne → entité)", () => {
 
   it("échoue explicitement sur une ambiance inconnue en base (pas de cast silencieux)", () => {
     expect(() => toOffice({ ...row, ambiance: "marbre" })).toThrow(/ambiance.*marbre/i);
+  });
+});
+
+describe("consignes du bureau (ligne ⇄ entité, #445)", () => {
+  const guidelines = [{ id: "g-1", text: "TDD obligatoire" }];
+
+  it("lit et écrit les consignes, sans partager la liste", () => {
+    const office = toOffice({ ...row, guidelines });
+    expect(office.guidelines).toEqual(guidelines);
+    expect(office.guidelines).not.toBe(guidelines);
+    expect(fromOffice(office).guidelines).toEqual(guidelines);
+  });
+
+  it.each([
+    null,
+    "TDD",
+    {},
+    [null],
+    ["TDD"],
+    [{ id: "g-1" }],
+    [{ id: 1, text: "TDD" }],
+    [{ id: "g-1", text: "TDD", extra: true }],
+  ])("échoue explicitement sur des consignes illisibles en base (%j)", (raw) => {
+    expect(() => toOffice({ ...row, guidelines: raw as never })).toThrow(/consignes/i);
   });
 });
 
