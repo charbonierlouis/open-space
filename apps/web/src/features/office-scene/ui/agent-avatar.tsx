@@ -13,7 +13,7 @@ import {
   type AgentPose,
   type PoseMachine,
 } from "../domain/agent-pose";
-import type { AgentLiveState } from "../domain/agent-bubble";
+import type { AgentFlags, AgentLiveState } from "../domain/agent-bubble";
 import { characterHitVolume, placeCharacters } from "../domain/characters";
 import type { FloorPlan } from "../domain/floor-plan";
 import { layoutAvatars, writePartMatrix } from "./avatar-matrices";
@@ -71,11 +71,14 @@ export function SelectionRing({ x, z }: { x: number; z: number }) {
 export function AgentAvatarLayer({
   plan,
   activities,
+  flags,
   selectedAgentId,
   onSelectAgent,
 }: {
   plan: FloorPlan;
   activities: Readonly<Record<string, AgentLiveState | undefined>>;
+  /** États tirés des tâches (ceux des pastilles) : seul « En pause » change l'attitude. */
+  flags: Readonly<Record<string, AgentFlags | undefined>>;
   selectedAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
 }) {
@@ -103,6 +106,12 @@ export function AgentAvatarLayer({
   const meshes = useRef<(InstancedMesh | null)[]>([]);
   const runtimes = useRef<Runtime[]>([]);
   const activitiesRef = useRef(activities);
+  const flagsRef = useRef(flags);
+  const kindOf = useCallback(
+    (agentId: string) =>
+      poseKindFor(activitiesRef.current[agentId]?.activity, flagsRef.current[agentId]?.paused),
+    [],
+  );
   const reducedMotion = useRef(false);
   const allResting = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,10 +169,7 @@ export function AgentAvatarLayer({
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
     runtimes.current = characters.map((character) => ({
-      machine: createPoseMachine(
-        poseKindFor(activitiesRef.current[character.agentId]?.activity),
-        0,
-      ),
+      machine: createPoseMachine(kindOf(character.agentId), 0),
       pose: createAgentPose(),
       resting: false,
     }));
@@ -171,21 +177,22 @@ export function AgentAvatarLayer({
     // Les pièces éclairées projettent : la carte d'ombres statique est refaite avec ces poses.
     getState().gl.shadowMap.needsUpdate = true;
     invalidate();
-  }, [groups, characters, getState, invalidate]);
+  }, [groups, characters, getState, invalidate, kindOf]);
 
   // Une autre activité : l'avatar reprend sa fusion de pose, la scène redessine.
   useEffect(() => {
     activitiesRef.current = activities;
+    flagsRef.current = flags;
     characters.forEach((character, index) => {
       const runtime = runtimes.current[index];
       if (!runtime) return;
-      if (poseKindFor(activities[character.agentId]?.activity) !== runtime.machine.kind) {
+      if (kindOf(character.agentId) !== runtime.machine.kind) {
         runtime.resting = false;
         allResting.current = false;
       }
     });
     invalidate();
-  }, [activities, characters, invalidate]);
+  }, [activities, flags, characters, invalidate, kindOf]);
 
   useFrame((state) => {
     // Toutes les poses sont déjà posées : rien à écrire, aucune image à redemander.
@@ -196,7 +203,7 @@ export function AgentAvatarLayer({
     runtimes.current.forEach((runtime, index) => {
       if (runtime.resting) return;
       const character = characters[index]!;
-      const kind = poseKindFor(activitiesRef.current[character.agentId]?.activity);
+      const kind = kindOf(character.agentId);
       const wasBlending = runtime.machine.blending;
       advancePose(runtime.machine, kind, now, runtime.pose, {
         reducedMotion: reducedMotion.current,
