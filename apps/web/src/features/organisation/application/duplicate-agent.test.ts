@@ -49,8 +49,7 @@ const setup = async (from: Agent = source()) => {
   return { world, duplicate: new DuplicateAgent(...world.deps) };
 };
 
-const agentsOf = (world: ReturnType<typeof createOrganisationWorld>) =>
-  world.uow.snapshot().agents;
+const agentsOf = (world: ReturnType<typeof createOrganisationWorld>) => world.uow.snapshot().agents;
 
 describe("DuplicateAgent (#444)", () => {
   it("crée exactement un agent dans le bureau choisi, sans toucher à la source", async () => {
@@ -104,10 +103,12 @@ describe("DuplicateAgent (#444)", () => {
 
   it("refuse un accès mal formé", async () => {
     const { duplicate } = await setup();
-    expect(await duplicate.execute({ ...choices, toolAccess: { mode: "explicit" } })).toMatchObject({
-      ok: false,
-      error: { code: "invalid", field: "toolIds" },
-    });
+    expect(await duplicate.execute({ ...choices, toolAccess: { mode: "explicit" } })).toMatchObject(
+      {
+        ok: false,
+        error: { code: "invalid", field: "toolIds" },
+      },
+    );
   });
 
   it("ignore tout champ de droits glissé dans la demande", async () => {

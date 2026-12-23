@@ -9,7 +9,11 @@ import { ok, type Result } from "./result";
 
 /** Clé de comparaison : sans casse, sans accents (NFD sans diacritiques) ni espaces autour. */
 export const agentNameKey = (name: string): string =>
-  name.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+  name
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim()
+    .toLowerCase();
 
 export const isAgentNameTaken = (name: string, reserved: readonly string[]): boolean => {
   const key = agentNameKey(name);
@@ -107,10 +111,7 @@ export const AGENT_FIRST_NAMES: readonly string[] = [
  * Prénom libre pour une copie, choisi par `random` (dans [0, 1[, injecté par l'appelant) ; `null`
  * quand la liste est épuisée.
  */
-export function proposeAgentName(
-  reserved: readonly string[],
-  random: () => number,
-): string | null {
+export function proposeAgentName(reserved: readonly string[], random: () => number): string | null {
   const taken = new Set(reserved.map(agentNameKey));
   const free = AGENT_FIRST_NAMES.filter((name) => !taken.has(agentNameKey(name)));
   return free[Math.min(free.length - 1, Math.floor(random() * free.length))] ?? null;

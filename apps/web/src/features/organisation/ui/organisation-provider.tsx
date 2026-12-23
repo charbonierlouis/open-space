@@ -34,6 +34,10 @@ import type { TaskChangeFailure } from "../application/task-commands-from-browse
 import type { TaskDraft, TaskView } from "../domain/task";
 import type { AlwaysAllowed } from "../application/always-allow-tool";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
+import type {
+  AgentDuplicationChoices,
+  DuplicateAgentFailure,
+} from "../application/duplicate-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
@@ -52,6 +56,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `updateOffice(id, changes)` (renommer, changer d'ambiance) et `closeOffice(id)` (bureau vide) :
  *   l'état est mis à jour sans rechargement.
  * - `breakRoom` : la salle de pause (#250) ou `null` ; `addBreakRoom(slot)` et `removeBreakRoom()`.
+ * - `duplicateAgent(sourceId, choices)` : copie un agent dans un bureau (#444) ; même file que les
+ *   recrutements.
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
@@ -82,6 +88,10 @@ export interface UseOrganisation extends OrganisationState {
     officeId: Id,
     model?: ModelChoice,
   ) => Promise<Result<Agent, HireFromCatalogueFailure>>;
+  duplicateAgent: (
+    sourceId: Id,
+    choices: AgentDuplicationChoices,
+  ) => Promise<Result<Agent, DuplicateAgentFailure>>;
   changeAgentModel: (id: Id, choice: ModelChoice) => Promise<Result<Agent, AgentChangeFailure>>;
   restrictAgent: (
     id: Id,
@@ -156,6 +166,10 @@ export function useOrganisation(): UseOrganisation {
       session.hireAgent(profileId, officeId, model),
     [session],
   );
+  const duplicateAgent = useCallback(
+    (sourceId: Id, choices: AgentDuplicationChoices) => session.duplicateAgent(sourceId, choices),
+    [session],
+  );
   const changeAgentModel = useCallback(
     (id: Id, choice: ModelChoice) => session.changeAgentModel(id, choice),
     [session],
@@ -211,6 +225,7 @@ export function useOrganisation(): UseOrganisation {
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
+      duplicateAgent,
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,
@@ -235,6 +250,7 @@ export function useOrganisation(): UseOrganisation {
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
+      duplicateAgent,
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,

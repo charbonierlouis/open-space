@@ -1381,7 +1381,7 @@ d'usage si un formulaire en profite.
   en français, sans écho des valeurs reçues ni détail interne. 400 `bad_request` (JSON invalide,
   forme), 403 `forbidden_host` / `forbidden_origin`, 404 `not_found` (y compris un identifiant de
   chemin qui n'est pas un UUID : la ressource ne peut pas exister, et Postgres n'a pas à lever
-  d'erreur de cast), 409 `office_full` | `profile_already_hired` | `seats_below_headcount` | `office_not_empty` |
+  d'erreur de cast), 409 `office_full` | `profile_already_hired` | `agent_name_taken` | `agent_not_duplicable` | `seats_below_headcount` | `office_not_empty` |
   `agent_has_open_tasks` | `invalid_transition` | `task_not_editable` | `task_in_progress` | `task_claimed` |
   `slot_taken`,
   413 `payload_too_large`, 429 `rate_limited` (+ `Retry-After`), 415 `unsupported_media_type`, 422 `invalid` (+ `field`) |

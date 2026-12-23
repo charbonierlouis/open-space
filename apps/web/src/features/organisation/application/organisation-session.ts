@@ -10,6 +10,11 @@ import type { BreakRoomFailure, BreakRoomFromBrowser } from "./break-room-from-b
 import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
+import type {
+  AgentDuplicationChoices,
+  DuplicateAgentFailure,
+  DuplicateAgentFromBrowser,
+} from "./duplicate-agent-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
 import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation";
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
@@ -216,6 +221,15 @@ export function selectFocusedOffice(state: OrganisationState): Office | null {
   return state.offices.find((office) => office.id === state.focusedOfficeId) ?? null;
 }
 
+/** Refus d'une duplication qui montrent que l'état du navigateur est périmé (#444). */
+const STALE_DUPLICATION_CODES: readonly string[] = [
+  "not_found",
+  "unknown_reference",
+  "office_full",
+  "agent_name_taken",
+  "agent_not_restricted",
+];
+
 /**
  * Session de l'Organisation côté navigateur : détient l'état (statut, bureaux, agents, bureau ciblé)
  * et orchestre les cas d'usage. `subscribe` / `getState` suivent le contrat d'un store externe
@@ -251,6 +265,7 @@ export class OrganisationSession {
     private readonly setAgentPermissionsFromBrowser: SetAgentPermissionsFromBrowser,
     private readonly alwaysAllowFromBrowser: AlwaysAllowFromBrowser,
     private readonly breakRoomFromBrowser: BreakRoomFromBrowser,
+    private readonly duplicateAgentFromBrowser: DuplicateAgentFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -507,7 +522,23 @@ export class OrganisationSession {
     officeId: Id,
     model?: ModelChoice,
   ): Promise<Result<Agent, HireFromCatalogueFailure>> {
-    const start = () => this.performHire(profileId, officeId, model);
+    return this.enqueueHire(() => this.performHire(profileId, officeId, model));
+  }
+
+  /**
+   * Duplique un agent dans un bureau (#444). Même file, même drapeau `hiring` et mêmes protections que
+   * `hireAgent`. Un refus qui révèle un état périmé (source renvoyée, nom pris, bureau plein ou
+   * disparu) ou un échec « indisponible » (la copie a pu être créée) relit la liste en silence.
+   */
+  duplicateAgent(
+    sourceId: Id,
+    choices: AgentDuplicationChoices,
+  ): Promise<Result<Agent, DuplicateAgentFailure>> {
+    return this.enqueueHire(() => this.performDuplication(sourceId, choices));
+  }
+
+  /** File des créations d'agents (recrutements et duplications), une à la fois. */
+  private enqueueHire<T>(start: () => Promise<T>): Promise<T> {
     // Démarre tout de suite quand rien n'est en cours ; sinon attend la fin du précédent.
     const run = this.hiringInFlight === 0 ? start() : this.hiring.then(start);
     this.hiringInFlight += 1;
@@ -771,6 +802,40 @@ export class OrganisationSession {
     const agent = hired.value;
     this.commitWrite((current) => withAgent(current, agent));
     return hired;
+  }
+
+  private async performDuplication(
+    sourceId: Id,
+    choices: AgentDuplicationChoices,
+  ): Promise<Result<Agent, DuplicateAgentFailure>> {
+    const before = this.getState();
+    if (before.status !== "ready") return err({ kind: "not_ready" });
+    const office = before.offices.find((known) => known.id === choices.officeId);
+    if (!office) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Bureau introuvable.",
+        field: "officeId",
+      });
+    }
+    const copied = await this.duplicateAgentFromBrowser.execute({
+      sourceId,
+      office,
+      agents: before.agentsByOffice[office.id] ?? [],
+      choices,
+    });
+    if (!copied.ok) {
+      const { error } = copied;
+      const stale =
+        error.kind === "unavailable" ||
+        (error.kind === "rejected" && STALE_DUPLICATION_CODES.includes(error.code));
+      if (stale && this.getState().status === "ready") await this.reconcile();
+      return copied;
+    }
+    const agent = copied.value;
+    this.commitWrite((current) => withAgent(current, agent));
+    return copied;
   }
 
   private set(next: OrganisationState): void {

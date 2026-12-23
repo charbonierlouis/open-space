@@ -8,6 +8,7 @@ import type {
   DeliverableFilters,
   DeliverablePage,
   HireAgentRequest,
+  DuplicateAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
   TaskList,
@@ -35,6 +36,7 @@ import {
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import {
   hireAgent as domainHireAgent,
+  duplicateAgent,
   restrictAgent as applyRestriction,
   alwaysAllow as applyAlwaysAllow,
   setAgentSkillLevels as applySkillLevels,
@@ -42,6 +44,11 @@ import {
   updateAgent as applyAgentChanges,
   type Agent,
 } from "@/features/organisation/domain/agent";
+import {
+  ensureNameAvailable,
+  reservedAgentNames,
+} from "@/features/organisation/domain/agent-name-proposal";
+import { resolveToolIds } from "@/features/organisation/domain/tool-access";
 import {
   createCustomProfile as buildCustomProfile,
   customProfileToRecruitment,
@@ -308,6 +315,61 @@ export class FakeOrganisationApi implements OrganisationApi {
     }
     this.offices = this.offices.filter((office) => office.id !== id);
     return ok(undefined);
+  }
+
+  /** Panne de `duplicateAgent` ; avec `duplicatedDespiteFailure`, la copie est quand même créée. */
+  duplicateFailure: OrganisationApiFailure | null = null;
+  duplicatedDespiteFailure = false;
+  readonly duplicated: { sourceId: string; request: DuplicateAgentRequest }[] = [];
+  /** Outils de l'entreprise vus par la duplication (#444). */
+  companyToolIds: string[] = [];
+
+  /** Comme l'API réelle (`DuplicateAgent`) : mêmes règles du domaine, mêmes refus (#444). */
+  async duplicateAgent(
+    sourceId: string,
+    request: DuplicateAgentRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    this.duplicated.push({ sourceId, request });
+    if (this.duplicateFailure && !this.duplicatedDespiteFailure) return err(this.duplicateFailure);
+    const office = this.offices.find((known) => known.id === request.officeId);
+    if (!office) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Bureau introuvable.",
+        field: "officeId",
+      });
+    }
+    const source = this.agents.find((agent) => agent.id === sourceId);
+    if (!source) {
+      return err({ kind: "rejected", code: "not_found", message: "Cet agent n'existe plus." });
+    }
+    const { name, color, model, toolAccess } = request;
+    const copy = duplicateAgent(
+      { id: `agent-${this.agents.length + 1}`, now: 1 },
+      source,
+      {
+        name,
+        color,
+        ...(model === undefined ? {} : { model }),
+        ...(toolAccess === undefined ? {} : { toolAccess }),
+      },
+      office,
+      resolveToolIds(office.toolAccess, this.companyToolIds),
+    );
+    if (!copy.ok) return err(refusal(copy.error));
+    const seat = ensureSeatAvailable(
+      office,
+      this.agents.filter((agent) => agent.officeId === office.id).length,
+    );
+    if (!seat.ok) return err(refusal(seat.error));
+    const free = ensureNameAvailable(
+      copy.value.name,
+      reservedAgentNames(this.agents, mergeCatalogue(this.customProfiles)),
+    );
+    if (!free.ok) return err(refusal(free.error));
+    this.agents.push(copy.value);
+    return this.duplicateFailure ? err(this.duplicateFailure) : ok(copy.value);
   }
 
   /** Comme l'API réelle : refuse un bureau inconnu ou plein (`office_full`), sinon crée l'agent. */
