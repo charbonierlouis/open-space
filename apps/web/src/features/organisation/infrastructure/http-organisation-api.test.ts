@@ -1948,3 +1948,30 @@ describe("HttpOrganisationApi : niveaux par skill (#209)", () => {
     );
   });
 });
+
+describe("HttpOrganisationApi.duplicateAgent (#444)", () => {
+  const request = { officeId: officeDto.id, name: "Alice", color: "#3b82f6" };
+
+  it("envoie les choix (POST /api/agents/:id/duplicate) et renvoie la copie", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(201, { agent: agentDto }));
+    const result = await new HttpOrganisationApi(fetchFn).duplicateAgent("a b", request);
+    expect(calls[0]?.url).toBe("/api/agents/a%20b/duplicate");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual(request);
+    expect(result).toEqual({ ok: true, value: agentDto });
+  });
+
+  it("renvoie le refus de l'API et « indisponible » sur une réponse de mauvaise forme", async () => {
+    const taken = fakeFetch(() =>
+      json(409, { error: { code: "agent_name_taken", message: "Ce nom est déjà pris." } }),
+    );
+    expect(await new HttpOrganisationApi(taken.fetchFn).duplicateAgent("s", request)).toEqual({
+      ok: false,
+      error: { kind: "rejected", code: "agent_name_taken", message: "Ce nom est déjà pris." },
+    });
+    const broken = fakeFetch(() => json(201, {}));
+    expect(await new HttpOrganisationApi(broken.fetchFn).duplicateAgent("s", request)).toEqual(
+      unavailable,
+    );
+  });
+});
