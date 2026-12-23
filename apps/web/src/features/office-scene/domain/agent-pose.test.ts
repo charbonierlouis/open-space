@@ -40,7 +40,9 @@ describe("poseKindFor : AgentActivity → pose", () => {
   });
 
   it("chacune des 8 activités a une pose distincte, lisible d'un coup d'œil", () => {
-    expect(new Set(ACTIVITIES.map(poseKindFor)).size).toBe(ACTIVITIES.length);
+    expect(new Set(ACTIVITIES.map((activity) => poseKindFor(activity))).size).toBe(
+      ACTIVITIES.length,
+    );
   });
 });
 
