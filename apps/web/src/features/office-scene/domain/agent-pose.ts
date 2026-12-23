@@ -1,5 +1,8 @@
 import type { AgentActivity } from "@open-space/shared/domain";
 
+/** Pose d'un agent libre (#244), sans rapport avec une tâche. */
+export type AmbientPoseKind = "stretch" | "walking" | "standing" | "sipping" | "chatting";
+
 /**
  * Pose d'un agent assis (#8) : ce qu'il fait de ses mains et de sa tête, en fonction de son activité.
  * Les poses sont procédurales (aucun modèle glTF) : la scène n'applique que des angles aux pièces
@@ -14,7 +17,8 @@ export type PoseKind =
   | "hand-raised"
   | "done"
   | "error"
-  | "paused";
+  | "paused"
+  | AmbientPoseKind;
 
 /**
  * Une activité (ou son absence : agent sans tâche) → la pose de l'avatar ; huit activités, huit poses.
@@ -54,12 +58,19 @@ export interface AgentPose {
   headYaw: number;
   armLeftPitch: number;
   armRightPitch: number;
+  /** Balancement des jambes, debout (0 = droites sous les hanches). */
+  legLeftPitch: number;
+  legRightPitch: number;
+  /** Debout : jambes tendues au lieu de jambes pliées (écrit par la scène selon la position). */
+  standing: boolean;
   /** Le dossier consulté, tenu à deux mains. */
   folder: boolean;
   /** La fenêtre de terminal posée sur le bureau. */
   terminal: boolean;
   /** Les bulles de pensée au-dessus de la tête. */
   thoughts: boolean;
+  /** La tasse de café, dans la main droite (#246). */
+  cup: boolean;
 }
 
 export const createAgentPose = (): AgentPose => ({
@@ -67,12 +78,30 @@ export const createAgentPose = (): AgentPose => ({
   headYaw: 0,
   armLeftPitch: 0,
   armRightPitch: 0,
+  legLeftPitch: 0,
+  legRightPitch: 0,
+  standing: false,
   folder: false,
   terminal: false,
   thoughts: false,
+  cup: false,
 });
 
 const TURN = Math.PI * 2;
+
+/** Montée (et descente) de l'étirement (#248). */
+export const STRETCH_RAMP_SECONDS = 0.8;
+/** Bras le long du corps (les bras sont modélisés à l'horizontale). */
+const ARM_DOWN = -1.45;
+/** Pas par seconde de la marche, et amplitude des jambes et des bras. */
+const STRIDES_PER_SECOND = 1.3;
+const LEG_SWING = 0.55;
+const ARM_SWING = 0.4;
+
+const smooth = (t: number): number => {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
+};
 
 /**
  * Pose `seconds` après le début de l'état. Réécrit `out` (appelée à chaque image : aucune allocation).
@@ -83,9 +112,13 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
   out.headYaw = 0;
   out.armLeftPitch = 0;
   out.armRightPitch = 0;
+  out.legLeftPitch = 0;
+  out.legRightPitch = 0;
+  out.standing = false;
   out.folder = false;
   out.terminal = false;
   out.thoughts = false;
+  out.cup = false;
   switch (kind) {
     case "rest":
       break;
@@ -137,6 +170,36 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
       out.armLeftPitch = 0.4;
       out.armRightPitch = 1.5;
       break;
+    case "stretch": {
+      const raised = smooth(seconds / STRETCH_RAMP_SECONDS);
+      out.headPitch = -0.35 * raised;
+      out.armLeftPitch = 2.5 * raised;
+      out.armRightPitch = 2.5 * raised;
+      break;
+    }
+    case "walking": {
+      const swing = Math.sin(seconds * TURN * STRIDES_PER_SECOND);
+      out.legLeftPitch = LEG_SWING * swing;
+      out.legRightPitch = -LEG_SWING * swing;
+      out.armLeftPitch = ARM_DOWN - ARM_SWING * swing;
+      out.armRightPitch = ARM_DOWN + ARM_SWING * swing;
+      break;
+    }
+    case "standing":
+      out.armLeftPitch = ARM_DOWN;
+      out.armRightPitch = ARM_DOWN;
+      break;
+    case "sipping":
+      out.headPitch = -0.05;
+      out.armLeftPitch = -0.9;
+      out.armRightPitch = 0.95;
+      out.cup = true;
+      break;
+    case "chatting":
+      out.headYaw = 0.12;
+      out.armLeftPitch = -1.2;
+      out.armRightPitch = 0.3;
+      break;
   }
   return out;
 }
@@ -144,7 +207,32 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
 /** Durée (s) de la fusion d'une pose vers la suivante quand l'activité change. */
 export const BLEND_SECONDS = 0.3;
 
-const ANIMATED: ReadonlySet<PoseKind> = new Set(["typing", "terminal", "hand-raised"]);
+/** Durée (s) de la fusion : l'étirement redescend lentement vers le repos, tout le reste est vif. */
+const blendSecondsFor = (from: PoseKind, to: PoseKind): number =>
+  from === "stretch" && to === "rest" ? STRETCH_RAMP_SECONDS : BLEND_SECONDS;
+
+const ANIMATED: ReadonlySet<PoseKind> = new Set([
+  "typing",
+  "terminal",
+  "hand-raised",
+  "stretch",
+  "walking",
+]);
+
+/** Ce que l'ambiance fait faire à l'agent ; `away` : il n'est pas sur sa chaise. */
+export interface AmbientPose {
+  readonly kind: AmbientPoseKind;
+  readonly away: boolean;
+}
+
+/**
+ * Pose affichée : loin de son poste, l'agent marche ou se tient debout quoi qu'il arrive ; sur sa
+ * chaise, la pose de son activité prime toujours sur l'étirement (#248, critère 3).
+ */
+export function shownPoseKind(work: PoseKind, ambient: AmbientPose | null): PoseKind {
+  if (ambient === null) return work;
+  return ambient.away || work === "rest" ? ambient.kind : work;
+}
 
 /**
  * L'avatar a encore besoin d'images : une pose animée, ou la fusion qui suit un changement. Repos,
@@ -174,6 +262,8 @@ export interface PoseMachine {
   /** Horloge (s) du début de la pose courante. */
   since: number;
   blending: boolean;
+  /** Durée (s) de la fusion en cours. */
+  blendSeconds: number;
   from: AgentPose;
   shown: AgentPose;
   target: AgentPose;
@@ -185,16 +275,12 @@ export function createPoseMachine(kind: PoseKind, now: number): PoseMachine {
     kind,
     since: now,
     blending: false,
+    blendSeconds: BLEND_SECONDS,
     from: createAgentPose(),
     shown: createAgentPose(),
     target: createAgentPose(),
   };
 }
-
-const smooth = (t: number): number => {
-  const x = Math.min(1, Math.max(0, t));
-  return x * x * (3 - 2 * x);
-};
 
 const mix = (from: number, to: number, t: number): number => from + (to - from) * t;
 
@@ -203,9 +289,13 @@ function copyPose(into: AgentPose, source: AgentPose): void {
   into.headYaw = source.headYaw;
   into.armLeftPitch = source.armLeftPitch;
   into.armRightPitch = source.armRightPitch;
+  into.legLeftPitch = source.legLeftPitch;
+  into.legRightPitch = source.legRightPitch;
+  into.standing = source.standing;
   into.folder = source.folder;
   into.terminal = source.terminal;
   into.thoughts = source.thoughts;
+  into.cup = source.cup;
 }
 
 /**
@@ -231,13 +321,14 @@ export function advancePose(
   }
   if (kind !== machine.kind) {
     copyPose(machine.from, machine.shown);
+    machine.blendSeconds = blendSecondsFor(machine.kind, kind);
     machine.kind = kind;
     machine.since = now;
     machine.blending = true;
   }
   const seconds = now - machine.since;
   const target = computeAgentPose(machine.target, kind, seconds);
-  const t = machine.blending ? seconds / BLEND_SECONDS : 1;
+  const t = machine.blending ? seconds / machine.blendSeconds : 1;
   if (t >= 1) {
     machine.blending = false;
     copyPose(out, target);
@@ -248,10 +339,14 @@ export function advancePose(
     out.headYaw = mix(from.headYaw, target.headYaw, weight);
     out.armLeftPitch = mix(from.armLeftPitch, target.armLeftPitch, weight);
     out.armRightPitch = mix(from.armRightPitch, target.armRightPitch, weight);
+    out.legLeftPitch = mix(from.legLeftPitch, target.legLeftPitch, weight);
+    out.legRightPitch = mix(from.legRightPitch, target.legRightPitch, weight);
     const source = t < 0.5 ? from : target;
+    out.standing = source.standing;
     out.folder = source.folder;
     out.terminal = source.terminal;
     out.thoughts = source.thoughts;
+    out.cup = source.cup;
   }
   copyPose(machine.shown, out);
   return out;

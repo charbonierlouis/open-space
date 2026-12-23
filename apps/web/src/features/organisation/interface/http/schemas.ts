@@ -91,6 +91,8 @@ export const officeCreateSchema = z.strictObject({
   ambiance: officeFields.ambiance.optional(),
   slot: slot.optional(),
 });
+/** Salle de pause (#250) : seulement son emplacement, toujours choisi. */
+export const breakRoomCreateSchema = z.strictObject({ slot });
 /** Pas de `slot` : déplacer un bureau est hors périmètre (clé inconnue, 400). */
 export const officeUpdateSchema = z
   .strictObject(officeFields)

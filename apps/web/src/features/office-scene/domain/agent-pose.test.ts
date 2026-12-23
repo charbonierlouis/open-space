@@ -56,9 +56,13 @@ describe("computeAgentPose : angles et accessoires de chaque pose", () => {
       headYaw: 0,
       armLeftPitch: 0,
       armRightPitch: 0,
+      legLeftPitch: 0,
+      legRightPitch: 0,
+      standing: false,
       folder: false,
       terminal: false,
       thoughts: false,
+      cup: false,
     });
   });
 

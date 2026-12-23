@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CELL_WIDTH } from "../domain/building-grid";
+import type { ChatBubble } from "../domain/chat-layout";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
 import { PASTILLE_RANK, type AgentBubble, type RoomBadge } from "../domain/agent-bubble";
@@ -115,7 +116,8 @@ export function PlacedRoomView({ room, focused, zoom, onSelect }: PlacedRoomView
           focused,
           zoom,
           // Le bureau du CEO n'a qu'un poste, le sien : « Bureau du CEO », sans décompte.
-          showSeats: room.kind !== "ceo",
+          // La salle de pause non plus : elle n'en a aucun (#250).
+          showSeats: room.kind === "standard",
           widthScale: room.room.width / CELL_WIDTH,
         });
   return (
@@ -209,8 +211,13 @@ export function AgentBubbleView({
   );
 }
 
+/** Bulle d'icônes de deux agents qui discutent (#249) : décorative, sans texte ni clic. */
+export function ChatBubbleView({ bubble: { x, z, elevation } }: { bubble: ChatBubble }) {
+  return <RoomLabel text="•••" style="chat" position={[x, elevation, z]} />;
+}
+
 /**
- * Zone cliquable d'un agent assis (#8) : un clic le sélectionne (ouvre son panneau). Elle prime sur la
+ * Zone cliquable d'un agent (#8) : un clic le sélectionne (ouvre son panneau). Elle prime sur la
  * pièce (`clickPriority`), comme les bulles.
  */
 export function AgentHitZone({ volume, onSelect }: { volume: HitVolume; onSelect: () => void }) {

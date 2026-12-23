@@ -1,6 +1,7 @@
 import type { AgentCapability, SkillLevels, DeliverableKind, Id } from "@open-space/shared/domain";
 import type { Agent, AgentChanges } from "../domain/agent";
 import type { AlwaysAllowed } from "./always-allow-tool";
+import type { BreakRoom } from "../domain/break-room";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { TaskAssignment } from "../domain/dispatch";
 import type { TaskDeliverable } from "../domain/deliverable";
@@ -139,6 +140,12 @@ export interface OrganisationApi {
   ): Promise<Result<Office, OrganisationApiFailure>>;
   /** Ferme un bureau vide ; refus `office_not_empty` (agents ou tâches) ou `not_found`. */
   closeOffice(officeId: Id): Promise<Result<void, OrganisationApiFailure>>;
+  /** La salle de pause de l'entreprise (#250), `null` si elle n'en a pas. */
+  getBreakRoom(): Promise<Result<BreakRoom | null, OrganisationApiFailure>>;
+  /** Ajoute la salle de pause ; refus `break_room_exists`, `slot_taken`, `slot_not_adjacent`. */
+  addBreakRoom(slot: FloorSlot): Promise<Result<BreakRoom, OrganisationApiFailure>>;
+  /** Supprime la salle de pause ; réussit aussi s'il n'y en a plus. */
+  removeBreakRoom(): Promise<Result<void, OrganisationApiFailure>>;
   /**
    * Recrute un agent ; l'API reste l'autorité (bureau plein : refus `office_full`). Le serveur rend
    * le nom unique dans le bureau : l'agent renvoyé porte le nom final, à afficher tel quel.

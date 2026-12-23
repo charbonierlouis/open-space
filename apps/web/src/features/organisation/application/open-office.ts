@@ -1,4 +1,5 @@
 import { officeActivity } from "../domain/activity";
+import { occupiedSlots } from "../domain/break-room";
 import type { OrganisationError } from "../domain/errors";
 import { checkOfficeDraft, openOffice, type Office, type OfficeDraft } from "../domain/office";
 import { conflict, invalid } from "../domain/errors";
@@ -45,7 +46,7 @@ export class OpenOffice {
     // Le verrou ne couvre que la lecture des emplacements, le choix et l'insertion.
     // Idempotent dans une même transaction : le seed a déjà pris le verrou.
     await tx.offices.lockCreation();
-    const occupied = (await tx.offices.list()).map((office) => office.slot);
+    const occupied = occupiedSlots(await tx.offices.list(), await tx.breakRooms.get());
     const opened = openOffice({ id: this.ids.newId(), now }, checked.value, occupied);
     if (!opened.ok) return opened;
     try {

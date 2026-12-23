@@ -4,11 +4,13 @@ import { BUTTON } from "@/shared/ui/button";
 import { FIELD } from "@/shared/ui/surface";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { occupiedSlots } from "../domain/break-room";
 import { MAX_NAME_LENGTH } from "../domain/entity";
 import { freeSlots, nearestFreeSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeDraftErrors } from "../domain/office";
 import { INHERIT_TOOL_ACCESS, type ToolAccess } from "../domain/tool-access";
 import { AmbiancePicker } from "./ambiance-picker";
+import { floorRooms } from "./break-room-view";
 import { FloorPlanMap } from "./floor-plan-map";
 import { accessSaveOutcome, toolsUnavailableNote } from "./company-tools-view";
 import { useOrganisation } from "./organisation-provider";
@@ -30,7 +32,7 @@ import { SizePicker } from "./size-picker";
 import { SlotSelect } from "./slot-select";
 import { slotChoices } from "./slot-choice-view";
 import { latePreselection, preselectedSlot, selectedSlot } from "./slot-selection";
-import { selectFreeSlots } from "../application/organisation-session";
+import { selectFreeSlots, selectOccupiedSlots } from "../application/organisation-session";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 
 const input = FIELD;
@@ -78,7 +80,7 @@ export function BuildRoomForm({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const organisation = useOrganisation();
-  const { status, offices, openOffice, reload } = organisation;
+  const { status, offices, breakRoom, openOffice, reload } = organisation;
   const companyTools = useCompanyTools();
   const [toolAccess, setToolAccess] = useState<ToolAccess>(INHERIT_TOOL_ACCESS);
   // Bureau construit, mais ses outils n'ont pas pu être enregistrés : il a ceux de l'entreprise jusqu'à correction.
@@ -87,7 +89,7 @@ export function BuildRoomForm({
   const tools = companyTools.state.status === "ready" ? companyTools.state.tools : null;
   const companyToolIds = tools ? tools.map((tool) => tool.id) : [];
   const uid = useId();
-  const occupied = offices.map((office) => office.slot);
+  const occupied = selectOccupiedSlots(organisation);
   const free = selectFreeSlots(organisation);
   const [form, setForm] = useState<OfficeForm>(DEFAULT_FORM);
   const [fieldErrors, setFieldErrors] = useState<OfficeDraftErrors>({});
@@ -109,11 +111,7 @@ export function BuildRoomForm({
 
   const nearest = refused ? nearestFreeSlot(occupied, refused) : null;
   const slot = selectedSlot({ chosen, nearest, free });
-  const rooms = offices.map((office) => ({
-    slot: office.slot,
-    name: office.name,
-    ambiance: office.ambiance,
-  }));
+  const rooms = floorRooms(offices, breakRoom);
   const choices = slotChoices(free, rooms);
 
   const choose = (next: FloorSlot) => {
@@ -124,7 +122,7 @@ export function BuildRoomForm({
 
   // Bureaux arrivés après l'ouverture : la présélection est jugée alors, une seule fois.
   useEffect(() => {
-    const taken = offices.map((office) => office.slot);
+    const taken = occupiedSlots(offices, breakRoom);
     const late = latePreselection({
       initial: initialSlot,
       occupied: taken,
@@ -136,7 +134,7 @@ export function BuildRoomForm({
     preselectionResolved.current = true;
     setChosen(late.slot);
     setNotice(late.notice);
-  }, [status, offices, initialSlot]);
+  }, [status, offices, breakRoom, initialSlot]);
 
   // Fenêtre fermée de force (démontage) : plus de construction à attendre.
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);

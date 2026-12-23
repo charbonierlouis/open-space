@@ -4,6 +4,7 @@ import { createAgentPose, computeAgentPose, type AgentPose } from "../domain/age
 import type { PlacedCharacter } from "../domain/characters";
 import { layoutAvatars, partVisible, writePartMatrix } from "./avatar-matrices";
 import {
+  AGENT_HIPS,
   AGENT_NECK,
   AGENT_SHOULDERS,
   avatarPartsOf,
@@ -33,9 +34,13 @@ function reference(c: PlacedCharacter, part: AvatarPart, pose: AgentPose): Float
     base =
       part.joint === "head"
         ? AGENT_NECK
-        : AGENT_SHOULDERS[part.joint === "armLeft" ? "left" : "right"];
+        : part.joint === "legLeft" || part.joint === "legRight"
+          ? AGENT_HIPS[part.joint === "legLeft" ? "left" : "right"]
+          : AGENT_SHOULDERS[part.joint === "armLeft" ? "left" : "right"];
     joint.position.set(...base);
     if (part.joint === "head") joint.rotation.set(-pose.headPitch, pose.headYaw, 0);
+    else if (part.joint === "legLeft") joint.rotation.set(pose.legLeftPitch, 0, 0);
+    else if (part.joint === "legRight") joint.rotation.set(pose.legRightPitch, 0, 0);
     else
       joint.rotation.set(part.joint === "armLeft" ? pose.armLeftPitch : pose.armRightPitch, 0, 0);
     root.add(joint);
@@ -78,6 +83,27 @@ describe("writePartMatrix : pivot × cap × articulation × pose × pièce", () 
     }
   });
 
+  it("debout : les jambes tendues remplacent les jambes pliées, et suivent la marche", () => {
+    const walking = { ...computeAgentPose(createAgentPose(), "walking", 0.2), standing: true };
+    const seated = parts.filter((p) => p.stance === "seated");
+    const standing = parts.filter((p) => p.stance === "standing");
+    expect(seated.length).toBeGreaterThan(0);
+    expect(new Set(standing.map((p) => p.joint))).toEqual(new Set(["legLeft", "legRight"]));
+    for (const p of seated) {
+      expect(partVisible(p, walking)).toBe(false);
+      expect(partVisible(p, poses[0]!)).toBe(true);
+    }
+    const c = character("a");
+    for (const p of standing) {
+      expect(partVisible(p, walking)).toBe(true);
+      expect(partVisible(p, poses[0]!)).toBe(false);
+      const out = new Float32Array(16);
+      writePartMatrix(out, 0, c, p, walking);
+      const expected = reference(c, p, walking);
+      for (let i = 0; i < 16; i++) expect(out[i]!, `${p.part} #${i}`).toBeCloseTo(expected[i]!, 5);
+    }
+  });
+
   it("n'écrit que dans sa plage de 16 valeurs", () => {
     const out = new Float32Array(48).fill(7);
     writePartMatrix(out, 16, character("a"), parts[0]!, poses[0]!);
@@ -97,7 +123,7 @@ describe("writePartMatrix : pivot × cap × articulation × pose × pièce", () 
   });
 
   it("les pièces sans accessoire de pose sont toujours visibles", () => {
-    for (const part of parts.filter((p) => !p.prop))
+    for (const part of parts.filter((p) => !p.prop && !p.stance))
       expect(partVisible(part, poses[0]!)).toBe(true);
   });
 

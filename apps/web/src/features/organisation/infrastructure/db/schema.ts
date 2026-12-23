@@ -74,6 +74,27 @@ const companyId = () =>
     .references(() => companies.id, { onDelete: "restrict" });
 
 /**
+ * Salle de pause (#250) : au plus une par entreprise (clé primaire `company_id`). Table à part, car ce
+ * n'est pas un bureau. Aucune contrainte n'empêche un bureau d'occuper la même cellule : c'est le verrou
+ * de création (`lockCreation`), pris par les deux ajouts, qui le garantit.
+ */
+export const breakRooms = pgTable(
+  "break_rooms",
+  {
+    companyId: companyId().primaryKey(),
+    slotX: integer("slot_x").notNull(),
+    slotY: integer("slot_y").notNull(),
+    createdAt: instant("created_at"),
+  },
+  (table) => [
+    check(
+      "break_rooms_slot_bounds_check",
+      sql`${table.slotX} BETWEEN -${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${table.slotY} BETWEEN -${sql.raw(String(MAX_SLOT_COORDINATE))} AND ${sql.raw(String(MAX_SLOT_COORDINATE))}`,
+    ),
+  ],
+);
+
+/**
  * Accès aux outils (#116) : `{ "mode": "inherit" }` ou `{ "mode": "explicit", "toolIds": [...] }`.
  * Par défaut `inherit` : les lignes existantes héritent de tout, ce qui ne change rien.
  */

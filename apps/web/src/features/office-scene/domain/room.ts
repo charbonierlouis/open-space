@@ -7,5 +7,5 @@ export interface RoomDimensions {
   wallHeight: number;
 }
 
-/** Type de pièce : le bureau du CEO (#89, pièce d'honneur) ou un bureau standard. */
-export type RoomKind = "standard" | "ceo";
+/** Type de pièce : bureau standard, bureau du CEO (#89, pièce d'honneur) ou salle de pause (#250). */
+export type RoomKind = "standard" | "ceo" | "break";

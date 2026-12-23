@@ -1,3 +1,4 @@
+import type { BreakRoom } from "../domain/break-room";
 import type { Office } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import { groupAgentsByOffice, type Roster } from "../domain/roster";
@@ -16,6 +17,8 @@ export type TasksSnapshot =
 export interface OrganisationSnapshot {
   readonly offices: readonly Office[];
   readonly agentsByOffice: Roster;
+  /** Salle de pause (#250), `null` sans salle. Lue à part : sa panne ne prive pas des bureaux. */
+  readonly breakRoom: BreakRoom | null | "unavailable";
   /** Toutes les tâches (le tableau les range par statut et par bureau), ou leur indisponibilité. */
   readonly tasks: TasksSnapshot;
 }
@@ -29,15 +32,17 @@ export class LoadOrganisation {
   constructor(private readonly api: OrganisationApi) {}
 
   async execute(): Promise<Result<OrganisationSnapshot, OrganisationUnavailable>> {
-    const [offices, agents, tasks] = await Promise.all([
+    const [offices, agents, tasks, breakRoom] = await Promise.all([
       this.api.listOffices(),
       this.api.listAgents(),
       this.api.listTasks(),
+      this.api.getBreakRoom(),
     ]);
     if (!offices.ok || !agents.ok) return err({ kind: "unavailable" });
     return ok({
       offices: offices.value,
       agentsByOffice: groupAgentsByOffice(offices.value, agents.value),
+      breakRoom: breakRoom.ok ? breakRoom.value : "unavailable",
       tasks: tasks.ok
         ? { status: "ready", tasks: tasks.value.tasks, truncated: tasks.value.truncated }
         : { status: "unavailable" },

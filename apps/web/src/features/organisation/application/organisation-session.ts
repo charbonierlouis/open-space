@@ -1,10 +1,12 @@
 import type { AgentCapability, Id, SkillLevels } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import { occupiedSlots, type BreakRoom } from "../domain/break-room";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { TaskDraft, TaskView } from "../domain/task";
+import type { BreakRoomFailure, BreakRoomFromBrowser } from "./break-room-from-browser";
 import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
@@ -37,6 +39,8 @@ export interface OrganisationState {
   /** Dans l'ordre de création ; vide tant que `status !== "ready"`. */
   readonly offices: readonly Office[];
   readonly agentsByOffice: Roster;
+  /** Salle de pause partagée (#250), `null` sans salle. */
+  readonly breakRoom: BreakRoom | null;
   /** Bureau ciblé ; `null` = vue d'ensemble de l'étage. */
   readonly focusedOfficeId: Id | null;
   /** Un recrutement est en cours (ou en file) : la Boutique ne doit pas être fermée avant son résultat. */
@@ -60,6 +64,12 @@ const isStale = (failure: OpenOfficeFailure): boolean =>
   failure.kind === "unavailable" ||
   (failure.kind === "rejected" &&
     (failure.code === "slot_taken" || failure.code === "slot_not_adjacent"));
+
+/** Salle de pause : mêmes cas qu'une ouverture de bureau, ou salle déjà ajoutée dans un autre onglet. */
+const isStaleBreakRoom = (failure: BreakRoomFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" &&
+    ["break_room_exists", "slot_taken", "slot_not_adjacent"].includes(failure.code));
 
 /**
  * Modification ou fermeture : l'API en sait plus que nous quand elle n'a pas répondu (l'action a pu
@@ -180,6 +190,7 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   status: "loading",
   offices: [],
   agentsByOffice: {},
+  breakRoom: null,
   focusedOfficeId: null,
   hiring: false,
   tasks: [],
@@ -187,13 +198,17 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   tasksTruncated: false,
 };
 
+/** Cellules occupées de l'étage : les bureaux, puis la salle de pause. */
+export const selectOccupiedSlots = (state: OrganisationState): FloorSlot[] =>
+  occupiedSlots(state.offices, state.breakRoom);
+
 /**
- * Emplacements où ouvrir un bureau, déduits des bureaux de l'état (fonction pure du domaine, sans
+ * Emplacements où ouvrir un bureau, déduits des pièces de l'état (fonction pure du domaine, sans
  * appel réseau, même ordre que l'API). Après un refus `slot_taken`, la source de vérité reste
  * `OrganisationApi.listFreeSlots`.
  */
 export function selectFreeSlots(state: OrganisationState): FloorSlot[] {
-  return freeSlots(state.offices.map((office) => office.slot));
+  return freeSlots(selectOccupiedSlots(state));
 }
 
 /** Bureau ciblé, ou `null` en vue d'ensemble. */
@@ -235,6 +250,7 @@ export class OrganisationSession {
     private readonly restrictAgentFromBrowser: RestrictAgentFromBrowser,
     private readonly setAgentPermissionsFromBrowser: SetAgentPermissionsFromBrowser,
     private readonly alwaysAllowFromBrowser: AlwaysAllowFromBrowser,
+    private readonly breakRoomFromBrowser: BreakRoomFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -315,7 +331,7 @@ export class OrganisationSession {
    * restent affichées, bureaux et agents étant mis à jour.
    */
   private apply(
-    { offices, agentsByOffice, tasks }: OrganisationSnapshot,
+    { offices, agentsByOffice, breakRoom, tasks }: OrganisationSnapshot,
     origin: "load" | "refresh",
   ): void {
     const pending = this.pendingFocusId;
@@ -332,6 +348,8 @@ export class OrganisationSession {
       hiring: this.state.hiring,
       offices,
       agentsByOffice,
+      // Lecture en panne : la dernière salle connue reste affichée.
+      breakRoom: breakRoom === "unavailable" ? this.state.breakRoom : breakRoom,
       ...(kept
         ? {
             tasks: this.state.tasks,
@@ -448,6 +466,31 @@ export class OrganisationSession {
       focusedOfficeId: current.focusedOfficeId === officeId ? null : current.focusedOfficeId,
     }));
     return closed;
+  }
+
+  /**
+   * Ajoute la salle de pause (#250) : elle rejoint l'état sans rechargement. Hors état « prêt » :
+   * `not_ready`, sans appel. Un refus qui révèle un état périmé, ou une panne, relit l'étage.
+   */
+  async addBreakRoom(slot: FloorSlot): Promise<Result<BreakRoom, BreakRoomFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const added = await this.breakRoomFromBrowser.add(slot);
+    if (added.ok) this.commitWrite((current) => ({ ...current, breakRoom: added.value }));
+    else await this.reconcileBreakRoom(added.error);
+    return added;
+  }
+
+  /** Supprime la salle de pause ; mêmes protections que son ajout. */
+  async removeBreakRoom(): Promise<Result<void, BreakRoomFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const removed = await this.breakRoomFromBrowser.remove();
+    if (removed.ok) this.commitWrite((current) => ({ ...current, breakRoom: null }));
+    else await this.reconcileBreakRoom(removed.error);
+    return removed;
+  }
+
+  private async reconcileBreakRoom(failure: BreakRoomFailure): Promise<void> {
+    if (isStaleBreakRoom(failure) && this.getState().status === "ready") await this.reconcile();
   }
 
   /**

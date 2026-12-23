@@ -1,5 +1,6 @@
 import { type FurnitureItem, type FurnitureKind } from "../domain/ambiance-furniture";
 import { CEO_SCREEN_THICKNESS, roomFurnitureOf } from "../domain/ceo-office";
+import { COUNTER_HEIGHT, WAITING_DEPTH } from "../domain/coffee-corner";
 import type { PlacedRoom } from "../domain/floor-plan";
 import { placeParts, shade, type LocalPart, type Primitive } from "./primitives";
 
@@ -13,6 +14,9 @@ const LEAVES: readonly [number, number, number, number, number, string][] = [
   [0.06, 0.68, 0.2, 0.3, 0.36, "#63a36a"],
   [-0.08, 0.98, -0.16, 0.2, 0.46, "#4f8f5f"],
 ];
+
+const COFFEE_MACHINE = "#8a929c";
+const CREAM = "#fafafa";
 
 /** Modèle d'un meuble dans son repère (centre de l'emprise, face à +Z, y vers le haut). */
 const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
@@ -329,6 +333,56 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       color: "#0e2a47",
     },
   ],
+  // Coin café (#344) : comptoir bas, plan de travail, machine et tasses ; un tapis marque où l'on se tient.
+  "coffee-counter": ({ width, depth, color }) => {
+    const base = color ?? "#b98a5b";
+    return [
+      {
+        part: "coffee-counter-body",
+        offset: [0, (COUNTER_HEIGHT - 0.08) / 2, 0],
+        size: [width - 0.1, COUNTER_HEIGHT - 0.08, depth - 0.1],
+        color: base,
+      },
+      {
+        part: "coffee-counter-top",
+        offset: [0, COUNTER_HEIGHT - 0.04, 0],
+        size: [width, 0.08, depth],
+        color: shade(base, 1.25),
+      },
+      {
+        part: "coffee-counter-machine",
+        offset: [-0.55, COUNTER_HEIGHT + 0.27, -0.05],
+        size: [0.6, 0.54, 0.42],
+        color: COFFEE_MACHINE,
+      },
+      {
+        part: "coffee-counter-panel",
+        emissive: true,
+        offset: [-0.55, COUNTER_HEIGHT + 0.42, 0.17],
+        size: [0.4, 0.1, 0.02],
+        color: "#ffb454",
+      },
+      {
+        part: "coffee-counter-spout",
+        offset: [-0.55, COUNTER_HEIGHT + 0.24, 0.2],
+        size: [0.16, 0.06, 0.1],
+        color: "#1f2933",
+      },
+      ...[0.2, 0.42, 0.64].map((x): LocalPart => ({
+        part: "coffee-counter-cup",
+        shape: "cylinder",
+        offset: [x, COUNTER_HEIGHT + 0.06, 0.05],
+        size: [0.12, 0.12, 0.12],
+        color: CREAM,
+      })),
+      {
+        part: "coffee-counter-mat",
+        offset: [0, 0.015, depth / 2 + WAITING_DEPTH / 2],
+        size: [width, 0.03, WAITING_DEPTH - 0.1],
+        color: shade(base, 1.35),
+      },
+    ];
+  },
   bookshelf: ({ width, depth }) => {
     const shelves = [0.12, 0.72, 1.32];
     const count = Math.floor((width - 0.2) / 0.16);
@@ -366,9 +420,24 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
   },
 };
 
-/** Pièces du mobilier de la pièce : celui de son ambiance, ou le mobilier fixe du bureau du CEO, dans le repère de la scène. */
+/** Habillage du comptoir par ambiance (maquette de #244) : même gabarit, autre couleur. */
+const COUNTER_COLORS: Record<PlacedRoom["ambiance"], string> = {
+  light_wood: "#c08a4e",
+  gaming: "#5a3f9e",
+  garden: "#a8c69a",
+  carpet: "#d98a6c",
+};
+const BREAK_ROOM_COUNTER = "#a0694a";
+
+/** Pièces du mobilier de la pièce : celui de son ambiance, ou le mobilier fixe du bureau du CEO, et son coin café (#344), dans le repère de la scène. */
 export function buildFurniturePrimitives(room: PlacedRoom): Primitive[] {
-  return roomFurnitureOf(room).flatMap((item) =>
+  const { coffeeCorner } = room;
+  const color = room.kind === "break" ? BREAK_ROOM_COUNTER : COUNTER_COLORS[room.ambiance];
+  const items = [
+    ...roomFurnitureOf(room),
+    ...(coffeeCorner ? [{ ...coffeeCorner.counter, color }] : []),
+  ];
+  return items.flatMap((item) =>
     placeParts(
       { x: room.center.x + item.x, z: room.center.z + item.z },
       item.rotationY,

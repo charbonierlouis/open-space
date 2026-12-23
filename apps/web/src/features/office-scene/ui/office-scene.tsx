@@ -25,10 +25,13 @@ import {
   type DayLighting,
 } from "../domain/day-lighting";
 import type { CellSlot } from "../domain/building-grid";
+import { layoutChats } from "../domain/chat-layout";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
 import { IDLE_CEO_STAGE, type CeoStage } from "../domain/ceo-stage";
+import { AgentAnchor } from "./agent-anchor";
+import { createAgentAnchors } from "./agent-anchors";
 import { AgentAvatarLayer } from "./agent-avatar";
 import {
   agentBubbles,
@@ -43,9 +46,16 @@ import {
 import { CeoStageLayer } from "./ceo-avatar";
 import { PrimitiveInstances } from "./primitive-instances";
 import { prefersReducedMotion } from "./reduced-motion";
-import { AgentBubbleView, FreeCellView, PlacedRoomView, RoomBadgeView } from "./room";
+import {
+  AgentBubbleView,
+  ChatBubbleView,
+  FreeCellView,
+  PlacedRoomView,
+  RoomBadgeView,
+} from "./room";
 import { buildCeoScreenDigits } from "./ceo-office-primitives";
 import { buildScenePrimitives } from "./scene-primitives";
+import { useAmbianceLife } from "./use-ambiance-life";
 
 const NO_ROOMS: readonly OfficeRoomInput[] = [];
 const NO_SLOTS: readonly CellSlot[] = [];
@@ -78,6 +88,10 @@ export interface OfficeSceneProps {
   selectedAgentId?: string | null;
   /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
   freeSlots?: readonly CellSlot[];
+  /** Emplacement de la salle de pause (#250) ; `null` : aucune. Mémoïsé par l'appelant. */
+  breakRoomSlot?: CellSlot | null;
+  /** Les agents libres prennent des pauses (#245) ; désactivé : tous assis, aucune image en plus. */
+  ambianceAnimations?: boolean;
   /** Clic sur « Nouvelle pièce ici » d'un emplacement libre. */
   onCreateAt?: (slot: CellSlot) => void;
   /** Canal des commandes de caméra (zoom +/−, tout l'étage), émises par les boutons de la page. */
@@ -434,6 +448,8 @@ function Floor({
   focusedOfficeId,
   onSelectOffice,
   onSelectAgent,
+  breakRoomSlot,
+  ambianceAnimations,
   onCreateAt,
   cameraCommands,
   ceo,
@@ -448,7 +464,18 @@ function Floor({
 }) {
   const target = useMemo(() => (now === undefined ? DAY_LIGHTING : lightingAt(now)), [now]);
   const lighting = useAppliedLighting(target);
-  const plan = useMemo(() => computeFloorPlan(rooms, freeSlots), [rooms, freeSlots]);
+  const plan = useMemo(
+    () => computeFloorPlan(rooms, freeSlots, breakRoomSlot && { slot: breakRoomSlot }),
+    [rooms, freeSlots, breakRoomSlot],
+  );
+  const [anchors] = useState(createAgentAnchors);
+  const { life, chats } = useAmbianceLife({
+    plan,
+    activities,
+    offline,
+    flags: agentFlags,
+    enabled: ambianceAnimations,
+  });
   const zoom = useZoomThreshold();
   // Recalculé au changement de données ou de pièce ciblée seulement (sol plus clair), jamais par image.
   const primitives = useMemo(
@@ -483,9 +510,19 @@ function Floor({
     return { modes: singles, grouped };
   }, [bubbles, focusedOfficeId, zoom]);
   // La rotation de la caméra change les recouvrements : suivie par seuils, comme le zoom, et
-  // seulement quand une pastille « Complet » peut être réduite.
-  const azimuth = useAzimuthThreshold(modes.some((item) => item.mode === "full"));
-  const singles = useMemo(() => resolveOverlaps(modes, { zoom, azimuth }), [modes, zoom, azimuth]);
+  // seulement quand une pastille « Complet » peut être réduite ou pendant une discussion.
+  const azimuth = useAzimuthThreshold(
+    chats.length > 0 || modes.some((item) => item.mode === "full"),
+  );
+  const { singles, chatBubbles } = useMemo(() => {
+    const view = { zoom, azimuth };
+    const layout = layoutChats(modes, chats, view);
+    return { singles: resolveOverlaps(layout.pastilles, view), chatBubbles: layout.bubbles };
+  }, [modes, chats, zoom, azimuth]);
+  const chatting = useMemo(
+    () => new Set(chats.flatMap((chat) => chat.agents.map((agent) => agent.agentId))),
+    [chats],
+  );
   const badges = useMemo(() => groupBubblesByRoom(grouped), [grouped]);
 
   return (
@@ -501,7 +538,7 @@ function Floor({
         const officeId = placed.officeId;
         return (
           <PlacedRoomView
-            key={officeId ?? "default"}
+            key={officeId ?? placed.kind}
             room={placed}
             focused={officeId !== null && officeId === focusedOfficeId}
             zoom={zoom}
@@ -509,13 +546,25 @@ function Floor({
           />
         );
       })}
-      {singles.map(({ bubble, mode }) => (
-        <AgentBubbleView
-          key={bubble.agentId}
-          bubble={bubble}
-          mode={mode}
-          onSelect={() => onSelectAgent(bubble.agentId)}
-        />
+      {singles.map(({ bubble, mode }) => {
+        const view = (
+          <AgentBubbleView
+            key={bubble.agentId}
+            bubble={bubble}
+            mode={mode}
+            onSelect={() => onSelectAgent(bubble.agentId)}
+          />
+        );
+        // En discussion, la pastille est déjà placée là où l'agent se tient (`layoutChats`).
+        if (chatting.has(bubble.agentId)) return view;
+        return (
+          <AgentAnchor key={bubble.agentId} anchors={anchors} agentId={bubble.agentId}>
+            {view}
+          </AgentAnchor>
+        );
+      })}
+      {chatBubbles.map((bubble) => (
+        <ChatBubbleView key={bubble.key} bubble={bubble} />
       ))}
       {badges.map((badge) => (
         <RoomBadgeView
@@ -543,6 +592,8 @@ function Floor({
         flags={agentFlags}
         selectedAgentId={selectedAgentId}
         onSelectAgent={onSelectAgent}
+        life={life}
+        anchors={anchors}
       />
       <CeoStageLayer
         plan={plan}
@@ -574,11 +625,14 @@ const INITIAL_CAMERA_POSITION = orbitPosition(
  * `frameloop="demand"` : on ne rend une image que sur interaction, changement de données ou de
  * cadrage, pendant la transition de caméra, et à `AVATAR_FRAME_MS` tant qu'un avatar a une pose
  * animée (frappe, main levée) : au repos, la scène ne coûte rien. Les poses figées (lecture,
- * réflexion…) et « moins de mouvement » ne demandent aucune image.
+ * réflexion…) et « moins de mouvement » ne demandent aucune image. Un agent libre qui marche ou s'étire
+ * (#244) en demande à la même cadence, le temps du geste seulement.
  */
 export function OfficeScene({
   rooms = NO_ROOMS,
   freeSlots = NO_SLOTS,
+  breakRoomSlot = null,
+  ambianceAnimations = false,
   focusedOfficeId = null,
   onSelectOffice = noop,
   onSelectAgent = noop,
@@ -602,6 +656,8 @@ export function OfficeScene({
       <Floor
         rooms={rooms}
         freeSlots={freeSlots}
+        breakRoomSlot={breakRoomSlot}
+        ambianceAnimations={ambianceAnimations}
         focusedOfficeId={focusedOfficeId}
         onSelectOffice={onSelectOffice}
         onSelectAgent={onSelectAgent}
