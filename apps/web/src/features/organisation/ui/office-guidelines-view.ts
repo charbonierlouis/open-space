@@ -14,6 +14,11 @@ import {
 
 export const SAVE_FAILED_MESSAGE =
   "La consigne n'a pas été enregistrée. Votre texte est conservé : réessayez.";
+/** La réponse a pu se perdre après l'enregistrement : on ne sait pas. */
+export const UNCONFIRMED_SAVE_MESSAGE =
+  "Enregistrement non confirmé. Votre texte est conservé : vérifiez la liste avant de réessayer.";
+export const CHANGED_GUIDELINE_MESSAGE =
+  "Cette consigne a été modifiée ailleurs. Enregistrer remplacera sa nouvelle version.";
 export const REMOVE_FAILED_MESSAGE = "La consigne n'a pas été supprimée. Réessayez.";
 export const UNSAVED_GUIDELINE_MESSAGE =
   "Votre saisie n'est pas enregistrée : enregistrez-la ou choisissez « Annuler ».";
@@ -88,20 +93,29 @@ export function guidelineEscape(
 }
 
 /**
- * La liste a été relue : la consigne visée a pu être supprimée ailleurs. La saisie d'une modification
- * devient alors un ajout (`orphaned`), la confirmation d'une suppression est abandonnée.
+ * La liste a été relue. Consigne visée supprimée ailleurs : la saisie d'une modification devient un
+ * ajout (`orphaned`), la confirmation d'une suppression est abandonnée. Texte changé ailleurs pendant
+ * une modification : la saisie reste, et `changed` demande d'avertir (sauf si elle dit déjà pareil).
  */
 export function reconcileGuidelineMode(
   mode: GuidelineMode,
   guidelines: readonly OfficeGuideline[],
-): { mode: GuidelineMode; orphaned: boolean } {
-  const gone =
-    (mode.kind === "edit" || mode.kind === "remove") &&
-    !guidelines.some((guideline) => guideline.id === mode.id);
-  if (!gone) return { mode, orphaned: false };
-  return mode.kind === "edit"
-    ? { mode: { kind: "add" }, orphaned: true }
-    : { mode: { kind: "list" }, orphaned: false };
+  draft: string,
+): { mode: GuidelineMode; orphaned: boolean; changed: boolean } {
+  const unchanged = { mode, orphaned: false, changed: false };
+  if (mode.kind !== "edit" && mode.kind !== "remove") return unchanged;
+  const current = guidelines.find((guideline) => guideline.id === mode.id);
+  if (!current) {
+    return mode.kind === "edit"
+      ? { mode: { kind: "add" }, orphaned: true, changed: false }
+      : { mode: { kind: "list" }, orphaned: false, changed: false };
+  }
+  if (mode.kind === "remove" || current.text === mode.original) return unchanged;
+  return {
+    mode: { ...mode, original: current.text },
+    orphaned: false,
+    changed: current.text !== draft.trim(),
+  };
 }
 
 /** La consigne qui prend la place d'une consigne supprimée (la suivante, sinon la précédente). */
@@ -128,7 +142,8 @@ export function describeGuidelineFailure(
   if (failure.kind === "rejected" && PRECISE_REFUSALS.includes(failure.code)) {
     return failure.message;
   }
-  return action === "save" ? SAVE_FAILED_MESSAGE : REMOVE_FAILED_MESSAGE;
+  if (action === "remove") return REMOVE_FAILED_MESSAGE;
+  return failure.kind === "unavailable" ? UNCONFIRMED_SAVE_MESSAGE : SAVE_FAILED_MESSAGE;
 }
 
 /** Avertissement de la fermeture d'un bureau ; `null` s'il n'a aucune consigne. */

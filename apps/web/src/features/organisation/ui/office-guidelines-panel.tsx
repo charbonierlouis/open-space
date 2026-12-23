@@ -18,6 +18,7 @@ import {
   type OfficeGuideline,
 } from "../domain/office-guideline";
 import {
+  CHANGED_GUIDELINE_MESSAGE,
   describeGuidelineFailure,
   GUIDELINE_ADDED_MESSAGE,
   GUIDELINE_REMOVED_MESSAGE,
@@ -66,29 +67,34 @@ export function OfficeGuidelinesPanel({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [success, setSuccess] = useState("");
-  const [unsaved, setUnsaved] = useState(false);
+  // Tentatives de départ retenues : chacune ramène l'avertissement à l'écran.
+  const [warnings, setWarnings] = useState(0);
   const [orphaned, setOrphaned] = useState(false);
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
   // Consignes visées disparues : le contrôle focalisé a pu être retiré avec elles.
   const [vanishings, setVanishings] = useState(0);
   const [seenAttempt, setSeenAttempt] = useState(closeAttempt);
   const section = useRef<HTMLElement>(null);
   const sending = useRef(false);
+  const actions = useRef<HTMLDivElement>(null);
   // Élément (`data-focus`) à focaliser après le prochain rendu.
   const focusNext = useRef<string | null>(null);
 
   const { guidelines } = office;
-  // Consigne supprimée ailleurs (ajustement pendant le rendu, hors envoi : le sien la retire aussi).
+  // Consigne supprimée ou modifiée ailleurs (ajustement pendant le rendu, hors envoi : le sien la
+  // change aussi).
   if (!pending) {
-    const reconciled = reconcileGuidelineMode(mode, guidelines);
+    const reconciled = reconcileGuidelineMode(mode, guidelines, draft);
     if (reconciled.mode !== mode) {
       setMode(reconciled.mode);
       if (reconciled.orphaned) setOrphaned(true);
-      setVanishings((count) => count + 1);
+      setChangedElsewhere(reconciled.changed);
+      if (reconciled.mode.kind !== mode.kind) setVanishings((count) => count + 1);
     }
   }
   if (seenAttempt !== closeAttempt) {
     setSeenAttempt(closeAttempt);
-    setUnsaved(true);
+    setWarnings((count) => count + 1);
   }
 
   const dirty = guidelineDraftDirty(mode, draft);
@@ -107,6 +113,9 @@ export function OfficeGuidelinesPanel({
   useEffect(() => {
     section.current?.focus();
   }, []);
+  useEffect(() => {
+    if (warnings > 0) actions.current?.scrollIntoView({ block: "nearest" });
+  }, [warnings]);
   useEffect(() => {
     if (vanishings === 0 || section.current?.contains(document.activeElement)) return;
     section.current
@@ -129,8 +138,9 @@ export function OfficeGuidelinesPanel({
     setAttempted(false);
     setFailure(null);
     setSuccess("");
-    setUnsaved(false);
+    setWarnings(0);
     setOrphaned(false);
+    setChangedElsewhere(false);
     focusNext.current = focus;
   };
 
@@ -150,7 +160,7 @@ export function OfficeGuidelinesPanel({
     setPending(true);
     setFailure(null);
     setSuccess("");
-    setUnsaved(false);
+    setWarnings(0);
     const result = await request();
     sending.current = false;
     setPending(false);
@@ -202,13 +212,13 @@ export function OfficeGuidelinesPanel({
     event.preventDefault();
     event.stopPropagation();
     if (pending) return;
-    if (decision === "keep") setUnsaved(true);
+    if (decision === "keep") setWarnings((count) => count + 1);
     else cancel();
   };
 
   const back = () => {
     if (pending) return;
-    if (dirty) setUnsaved(true);
+    if (dirty) setWarnings((count) => count + 1);
     else onBack();
   };
 
@@ -228,6 +238,11 @@ export function OfficeGuidelinesPanel({
           {ORPHANED_GUIDELINE_MESSAGE}
         </p>
       )}
+      {changedElsewhere && (
+        <p role="alert" className="text-sm font-medium text-warning">
+          {CHANGED_GUIDELINE_MESSAGE}
+        </p>
+      )}
       <textarea
         id={`${uid}-text`}
         data-focus="field"
@@ -237,7 +252,7 @@ export function OfficeGuidelinesPanel({
         onChange={(event) => {
           setDraft(event.target.value);
           setFailure(null);
-          setUnsaved(false);
+          setWarnings(0);
         }}
         placeholder="Ex. : Développement en TDD et DDD obligatoire"
         aria-invalid={error !== null || counter.over ? true : undefined}
@@ -248,20 +263,33 @@ export function OfficeGuidelinesPanel({
         {counter.text}
       </p>
       {error && (
-        <p id={`${uid}-error`} role="alert" className="text-sm font-medium text-danger">
-          {error}
-        </p>
+        <div className="flex gap-2 rounded-xl border border-danger bg-surface2 px-3 py-2 text-sm font-medium text-danger">
+          <span aria-hidden="true">⚠</span>
+          <p id={`${uid}-error`} role="alert" className="min-w-0">
+            {error}
+          </p>
+        </div>
       )}
       {mode.kind === "add" && full && (
         <p className="text-sm font-medium text-warning">{OFFICE_GUIDELINE_LIMIT_MESSAGE}</p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" aria-disabled={pending} className={BUTTON.primary}>
-          {pending ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        <button type="button" onClick={cancel} aria-disabled={pending} className={BUTTON.secondary}>
-          Annuler
-        </button>
+      <div ref={actions} className="flex flex-col gap-2">
+        <p role="status" className={warnings ? "text-sm font-medium text-warning" : "sr-only"}>
+          {warnings ? UNSAVED_GUIDELINE_MESSAGE : ""}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" aria-disabled={pending} className={BUTTON.primary}>
+            {pending ? "Enregistrement…" : "Enregistrer"}
+          </button>
+          <button
+            type="button"
+            onClick={cancel}
+            aria-disabled={pending}
+            className={BUTTON.secondary}
+          >
+            Annuler
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -371,9 +399,6 @@ export function OfficeGuidelinesPanel({
       </p>
       <p role="status" className={success ? "text-sm font-medium text-success" : "sr-only"}>
         {success}
-      </p>
-      <p role="status" className={unsaved ? "text-sm font-medium text-warning" : "sr-only"}>
-        {unsaved ? UNSAVED_GUIDELINE_MESSAGE : ""}
       </p>
       {failure && mode.kind === "list" && (
         <p role="alert" className="text-sm font-medium text-danger">

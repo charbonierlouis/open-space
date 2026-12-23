@@ -46,6 +46,15 @@ export function guardPanelAction(
   return hasPendingChanges && leaves ? "warn" : "apply";
 }
 
+/** La saisie en attente de la fenêtre ouverte : consigne d'un bureau ou fiche d'un agent. */
+export function holdsPendingDraft(
+  panel: OpenPanel,
+  drafts: { team: boolean; offices: boolean },
+): boolean {
+  if (panel === "offices") return drafts.offices;
+  return panel === "team" && drafts.team;
+}
+
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */
 export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wide: boolean }> = {
   shop: {

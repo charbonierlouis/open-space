@@ -69,6 +69,13 @@ export function OfficesWindow({
   // Bureau dont la vue « Consignes » est ouverte, avec son nom (annoncé s'il disparaît).
   const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
   const viewed = viewing ? offices.find((office) => office.id === viewing.id) : undefined;
+  // Dernier état connu du bureau affiché : la vue (et sa saisie) reste montée pendant un
+  // rechargement ou une panne, qui peuvent vider les bureaux.
+  const [shown, setShown] = useState<typeof viewed>(undefined);
+  if (status === "ready" && viewed && viewed !== shown) setShown(viewed);
+  const kept = viewing && shown?.id === viewing.id ? shown : undefined;
+  const panelOffice = status === "ready" ? viewed : kept;
+  const [draftDirty, setDraftDirty] = useState(false);
   // Au retour à la liste : le bouton à focaliser.
   const returnTo = useRef<{ officeId: string | null } | null>(null);
   const root = useRef<HTMLElement>(null);
@@ -83,7 +90,7 @@ export function OfficesWindow({
     setVanishedCount((count) => count + 1);
     setActionFailure(vanishedOfficeMessage(viewing.name));
   }
-  const viewedName = viewed?.name;
+  const viewedName = panelOffice?.name;
   useEffect(() => {
     if (viewedName === undefined) return;
     onHeadingChange?.(guidelinesHeading(viewedName));
@@ -100,32 +107,16 @@ export function OfficesWindow({
     (button ?? newButton.current)?.focus();
   }, [viewing]);
   const guidelinesBusy = useCallback((busy: boolean) => cardBusy("guidelines", busy), [cardBusy]);
-  const reportDirty = useCallback((dirty: boolean) => onDirtyChange?.(dirty), [onDirtyChange]);
+  const reportDirty = useCallback(
+    (dirty: boolean) => {
+      setDraftDirty(dirty);
+      onDirtyChange?.(dirty);
+    },
+    [onDirtyChange],
+  );
 
-  if (viewed && status === "ready") {
-    return (
-      <OfficeGuidelinesPanel
-        key={viewed.id}
-        office={viewed}
-        closeAttempt={closeAttempt}
-        onBusyChange={guidelinesBusy}
-        onDirtyChange={reportDirty}
-        onBack={() => {
-          returnTo.current = { officeId: viewed.id };
-          setViewing(null);
-        }}
-      />
-    );
-  }
-
-  return (
-    <section ref={root} aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
-      {actionFailure && (
-        <p role="alert" className="text-sm font-medium text-danger">
-          {actionFailure}
-        </p>
-      )}
-
+  const statusNotice = (
+    <>
       {status === "loading" && (
         <p role="status" className="text-sm text-muted">
           Chargement des bureaux…
@@ -141,6 +132,40 @@ export function OfficesWindow({
           </button>
         </div>
       )}
+    </>
+  );
+
+  if (viewing && panelOffice) {
+    return (
+      <div className="flex flex-col gap-3">
+        {statusNotice}
+        {/* Masquée sans saisie ; avec une saisie, elle reste lisible et annulable. */}
+        <div hidden={status !== "ready" && !draftDirty}>
+          <OfficeGuidelinesPanel
+            key={panelOffice.id}
+            office={panelOffice}
+            closeAttempt={closeAttempt}
+            onBusyChange={guidelinesBusy}
+            onDirtyChange={reportDirty}
+            onBack={() => {
+              returnTo.current = { officeId: panelOffice.id };
+              setViewing(null);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section ref={root} aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
+      {actionFailure && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {actionFailure}
+        </p>
+      )}
+
+      {statusNotice}
 
       {status === "ready" && (
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">

@@ -69,6 +69,7 @@ import {
   announcementHost,
   closeBlockedReason,
   guardPanelAction,
+  holdsPendingDraft,
   type PanelAction,
   panelReducer,
   PANEL_VIEWS,
@@ -279,7 +280,7 @@ export function AppShell() {
   // Garde unique : toute action qui ferait quitter « Mon équipe » passe ici ; avec des modifications en
   // attente, la fenêtre reste ouverte et la fiche affiche l'avertissement (comme Échap).
   const request = (action: PanelAction) => {
-    const pending = openPanel === "offices" ? officeDraft : teamPending;
+    const pending = holdsPendingDraft(openPanel, { team: teamPending, offices: officeDraft });
     if (guardPanelAction(openPanel, action, pending) === "warn") {
       setCloseAttempt((count) => count + 1);
       return false;
