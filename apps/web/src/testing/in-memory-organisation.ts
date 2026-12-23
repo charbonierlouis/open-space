@@ -319,6 +319,7 @@ class Session {
         await this.lock("agent", id);
         return this.view().agents.get(id) ?? null;
       },
+      lockNames: () => this.lock("agent-names", "*"),
       list: async (filter) =>
         byCreation(this.view().agents.values()).filter(
           (a) => filter?.officeId === undefined || a.officeId === filter.officeId,

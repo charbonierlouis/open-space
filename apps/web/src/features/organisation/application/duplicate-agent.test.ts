@@ -133,7 +133,7 @@ describe("DuplicateAgent (#444)", () => {
     await world.put({ tasks: [taskFixture({ agentId: "source" })] });
     const result = await duplicate.execute(choices);
     const copyId = result.ok ? result.value.id : "";
-    expect(world.uow.snapshot().activity).toMatchObject([{ type: "agent.hired", agentId: copyId }]);
+    expect(world.uow.snapshot().activity).toMatchObject([{ kind: "agent.hired", agentId: copyId }]);
     expect(world.uow.snapshot().tasks).toEqual([taskFixture({ agentId: "source" })]);
   });
 

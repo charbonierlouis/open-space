@@ -514,6 +514,10 @@ export class DrizzleAgentRepository implements AgentRepository {
     return row ? toAgent(row) : null;
   }
 
+  async lockNames(): Promise<void> {
+    await lockForCompany(this.db, "agent-names", this.companyId);
+  }
+
   async list(filter?: { officeId?: Id | null }): Promise<Agent[]> {
     const inOffice =
       filter?.officeId === undefined
