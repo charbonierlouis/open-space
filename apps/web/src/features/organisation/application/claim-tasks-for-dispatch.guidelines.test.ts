@@ -83,11 +83,21 @@ describe("ClaimTasksForDispatch : consignes du bureau (#445)", () => {
   });
 
   it("tâche créée par une routine", async () => {
-    const { claim } = await setup({
+    // Lundi 5 janvier 2026, 8:00 à Paris : l'échéance de la routine hebdomadaire.
+    const monday = Date.UTC(2026, 0, 5, 7);
+    const { world, claim } = await setup({
       offices: [tech()],
       agents: [ada()],
-      routines: [routineFixture({ officeId: "tech", assignee: { kind: "agent", agentId: "ada" } })],
+      routines: [
+        routineFixture({
+          officeId: "tech",
+          assignee: { kind: "agent", agentId: "ada" },
+          startsAt: monday - 86_400_000,
+          nextDueAt: monday,
+        }),
+      ],
     });
+    world.clock.advance(monday - world.clock.now());
     const [assignment] = await claim();
     expect(assignment?.agent.systemPrompt).toBe(`${TECH}\n\nTu es Ada.`);
     expect(assignment?.prompt).toContain("Prépare le rapport de la semaine.");
@@ -214,7 +224,15 @@ describe("ClaimTasksForDispatch : consignes du bureau dans un workflow (#445)", 
       attemptId: work.attemptId,
       result: "Fait.",
       resultTruncated: false,
-      usage: { inputTokens: 1, outputTokens: 1, totalCostUsd: 0, durationMs: 1, numTurns: 1 },
+      usage: {
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUsd: 0.1,
+        durationMs: 10,
+        numTurns: 1,
+      },
     });
     const check = await claim();
     expect(check.stepKind).toBe("check");
