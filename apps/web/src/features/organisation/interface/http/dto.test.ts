@@ -36,6 +36,7 @@ describe("DTO JSON", () => {
       slot: { x: 0, y: 0 },
       ambiance: "light_wood",
       toolAccess: { mode: "inherit" },
+      guidelines: [],
       createdAt: 5,
       updatedAt: 9,
     });
@@ -49,6 +50,13 @@ describe("DTO JSON", () => {
     const agent = agentDto(agentFixture({ toolAccess: access }));
     expect(agent.toolAccess).toEqual(access);
     expect(agent.toolAccess).not.toBe(access);
+  });
+
+  it("expose les consignes d'un bureau, champ par champ (copie, #445)", () => {
+    const guideline = { id: "g-1", text: "TDD obligatoire", interne: "non" };
+    const office = officeFixture({ guidelines: [guideline] });
+    expect(officeDto(office).guidelines).toEqual([{ id: "g-1", text: "TDD obligatoire" }]);
+    expect(officeDto(office).guidelines[0]).not.toBe(guideline);
   });
 
   it("expose un outil : seulement les champs renseignés, jamais de null", () => {

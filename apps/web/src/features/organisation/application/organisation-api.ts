@@ -160,6 +160,20 @@ export interface OrganisationApi {
     officeId: Id,
     changes: OfficeChanges,
   ): Promise<Result<Office, OrganisationApiFailure>>;
+  /**
+   * Consignes d'un bureau (#445) ; chaque écriture renvoie le bureau à jour. Refus `invalid`,
+   * `not_found` (bureau ou consigne disparus), `guideline_limit_reached`, `ceo_office_locked`.
+   */
+  addOfficeGuideline(officeId: Id, text: string): Promise<Result<Office, OrganisationApiFailure>>;
+  reviseOfficeGuideline(
+    officeId: Id,
+    guidelineId: Id,
+    text: string,
+  ): Promise<Result<Office, OrganisationApiFailure>>;
+  removeOfficeGuideline(
+    officeId: Id,
+    guidelineId: Id,
+  ): Promise<Result<Office, OrganisationApiFailure>>;
   /** Ferme un bureau vide ; refus `office_not_empty` (agents ou tâches) ou `not_found`. */
   closeOffice(officeId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /** La salle de pause de l'entreprise (#250), `null` si elle n'en a pas. */

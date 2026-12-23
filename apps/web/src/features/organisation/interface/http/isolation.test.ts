@@ -432,6 +432,33 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/offices/:id/guidelines",
+      (d) =>
+        handlers.addOfficeGuideline(
+          request(`/api/offices/${UNKNOWN}/guidelines`, "POST", { text: "X" }),
+          d,
+          { officeId: UNKNOWN },
+        ),
+    ],
+    [
+      "PATCH /api/offices/:id/guidelines/:id",
+      (d) =>
+        handlers.reviseOfficeGuideline(
+          request(`/api/offices/${UNKNOWN}/guidelines/${UNKNOWN}`, "PATCH", { text: "X" }),
+          d,
+          { officeId: UNKNOWN, guidelineId: UNKNOWN },
+        ),
+    ],
+    [
+      "DELETE /api/offices/:id/guidelines/:id",
+      (d) =>
+        handlers.removeOfficeGuideline(
+          request(`/api/offices/${UNKNOWN}/guidelines/${UNKNOWN}`, "DELETE"),
+          d,
+          { officeId: UNKNOWN, guidelineId: UNKNOWN },
+        ),
+    ],
+    [
       "POST /api/agents/:id/duplicate",
       (d) =>
         handlers.duplicateAgent(

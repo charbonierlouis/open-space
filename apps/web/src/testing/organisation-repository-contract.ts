@@ -130,6 +130,24 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve les consignes dans l'ordre, les remplace et les supprime avec le bureau (#445)", async () => {
+        const uow = await create();
+        const guidelines = [
+          { id: uid("g-2"), text: "TDD obligatoire\n« DDD » aussi" },
+          { id: uid("g-1"), text: "Seconde" },
+        ];
+        await uow.run(({ offices }) => offices.save(officeFixture({ guidelines })));
+        const read = () => uow.run(({ offices }) => offices.get(uid("office-1")));
+        expect((await read())?.guidelines).toEqual(guidelines);
+        await uow.run(({ offices }) =>
+          offices.save(officeFixture({ guidelines: guidelines.slice(1) })),
+        );
+        expect((await read())?.guidelines).toEqual(guidelines.slice(1));
+        await uow.run(({ offices }) => offices.delete(uid("office-1")));
+        await uow.run(({ offices }) => offices.save(officeFixture()));
+        expect((await read())?.guidelines).toEqual([]);
+      });
+
       it("conserve le type du bureau (aller-retour) : standard par défaut, ceo", async () => {
         const uow = await create();
         await uow.run(async (tx) => {

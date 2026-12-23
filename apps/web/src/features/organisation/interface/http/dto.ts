@@ -61,6 +61,7 @@ export const officeDto = (office: Office) => ({
   slot: slotDto(office.slot),
   ambiance: office.ambiance,
   toolAccess: toolAccessDto(office.toolAccess),
+  guidelines: office.guidelines.map(({ id, text }) => ({ id, text })),
   createdAt: office.createdAt,
   updatedAt: office.updatedAt,
 });

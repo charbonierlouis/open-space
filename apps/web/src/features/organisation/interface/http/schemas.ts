@@ -99,6 +99,9 @@ export const officeUpdateSchema = z
   .partial()
   .refine(nonEmpty, NON_EMPTY);
 
+/** Texte d'une consigne de bureau (#445) : sa longueur est une règle du domaine. */
+export const officeGuidelineSchema = z.strictObject({ text: z.string() });
+
 // --- Entreprise ----------------------------------------------------------------------------------
 
 /**

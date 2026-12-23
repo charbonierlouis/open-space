@@ -27,6 +27,7 @@ import {
   type AgentForm,
   type AgentShownField,
 } from "./agent-sheet-view";
+import { AgentOfficeGuidelines } from "./agent-office-guidelines";
 import { AgentModelSection } from "./agent-model-section";
 import { AgentPermissionsSection } from "./agent-permissions-section";
 import { AGENT_NAME_HINT } from "./agent-prompt-hint";
@@ -385,6 +386,8 @@ export function AgentSheet({
               </p>
             </fieldset>
           )}
+
+          <AgentOfficeGuidelines agent={agent} offices={offices} onOpenOffices={onOpenOffices} />
 
           <div>
             <label htmlFor={`${uid}-systemPrompt`} className={label}>

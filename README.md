@@ -283,6 +283,11 @@ dur dans les consignes des agents déjà recrutés (#272). Appliquez-la **après
 qui sait remplacer cette variable (#271) ; sinon ces agents recevraient « Tu es {{nom}} » tel quel.
 `db:migrate` applique aussi toute migration antérieure encore en attente.
 
+**Migration 0029 : migrer d'abord, déployer ensuite.** Elle ajoute la colonne des consignes de bureau
+(#445), que le nouveau code lit ; l'ancien code, qui l'ignore, continue de fonctionner avec elle.
+Si la 0027 est encore en attente, le code de #271 doit déjà être en production : `db:migrate` applique
+les deux.
+
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
 

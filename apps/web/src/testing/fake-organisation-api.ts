@@ -76,6 +76,11 @@ import {
   type OfficeChanges,
   type OfficeDraft,
 } from "@/features/organisation/domain/office";
+import {
+  addOfficeGuideline,
+  removeOfficeGuideline,
+  reviseOfficeGuideline,
+} from "@/features/organisation/domain/office-guideline";
 import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { uniqueAgentName } from "@/features/organisation/domain/agent-naming";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
@@ -142,6 +147,11 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Panne de `updateOffice` (la modification n'est pas appliquée). */
   updateFailure: OrganisationApiFailure | null = null;
   readonly updated: { id: string; changes: OfficeChanges }[] = [];
+  /** Panne des écritures de consignes (#445), rien n'est modifié. */
+  guidelineFailure: OrganisationApiFailure | null = null;
+  /** Bureaux visés par les écritures de consignes, dans l'ordre. */
+  readonly guidelineWrites: string[] = [];
+  private guidelineCounter = 0;
   /** Panne de `closeOffice` (le bureau n'est pas fermé). */
   closeFailure: OrganisationApiFailure | null = null;
   readonly closed: string[] = [];
@@ -273,6 +283,7 @@ export class FakeOrganisationApi implements OrganisationApi {
       slot: slot.value,
       ambiance: ambiance !== undefined && isAmbiance(ambiance) ? ambiance : DEFAULT_AMBIANCE,
       toolAccess: INHERIT_TOOL_ACCESS,
+      guidelines: [],
       createdAt: 1,
       updatedAt: 1,
     };
@@ -302,6 +313,39 @@ export class FakeOrganisationApi implements OrganisationApi {
     }
     this.offices[index] = updated.value;
     return ok(updated.value);
+  }
+
+  async addOfficeGuideline(officeId: string, text: string) {
+    const id = `guideline-${(this.guidelineCounter += 1)}`;
+    return this.writeGuidelines(officeId, (office) => addOfficeGuideline(office, { id, text }, 1));
+  }
+
+  async reviseOfficeGuideline(officeId: string, guidelineId: string, text: string) {
+    return this.writeGuidelines(officeId, (office) =>
+      reviseOfficeGuideline(office, guidelineId, text, 1),
+    );
+  }
+
+  async removeOfficeGuideline(officeId: string, guidelineId: string) {
+    return this.writeGuidelines(officeId, (office) =>
+      removeOfficeGuideline(office, guidelineId, 1),
+    );
+  }
+
+  /** Comme l'API réelle : les règles du domaine, puis le bureau à jour. */
+  private writeGuidelines(
+    officeId: string,
+    write: (office: Office) => ReturnType<typeof addOfficeGuideline>,
+  ): Result<Office, OrganisationApiFailure> {
+    this.guidelineWrites.push(officeId);
+    if (this.guidelineFailure) return err(this.guidelineFailure);
+    const index = this.offices.findIndex((office) => office.id === officeId);
+    const office = this.offices[index];
+    if (!office) return err(NOT_FOUND);
+    const written = write(office);
+    if (!written.ok) return err(refusal(written.error));
+    this.offices[index] = written.value;
+    return ok(written.value);
   }
 
   /** Comme l'API réelle : bureau inconnu `not_found`, bureau occupé `office_not_empty`, sinon fermé. */

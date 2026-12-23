@@ -37,6 +37,7 @@ describe("openOffice", () => {
       slot: { x: 0, y: 0 },
       ambiance: "light_wood",
       toolAccess: { mode: "inherit" },
+      guidelines: [],
       createdAt: 1000,
       updatedAt: 1000,
     });

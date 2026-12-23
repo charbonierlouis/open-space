@@ -28,6 +28,7 @@ export const officeFixture = (override: Partial<Office> = {}): Office => ({
   slot: { x: 0, y: 0 },
   ambiance: "light_wood",
   toolAccess: { mode: "inherit" },
+  guidelines: [],
   createdAt: 1,
   updatedAt: 1,
   ...override,

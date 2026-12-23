@@ -42,7 +42,10 @@ import type {
   DuplicateAgentFailure,
 } from "../application/duplicate-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
-import type { ChangeOfficeFailure } from "../application/change-office-from-browser";
+import type {
+  ChangeOfficeFailure,
+  OfficeGuidelineFailure,
+} from "../application/change-office-from-browser";
 import type { OpenOfficeFailure } from "../application/open-office-from-browser";
 import { sessionRestoredSignal } from "./session-loss";
 import { composeOrganisationSession } from "./compose-organisation-session";
@@ -58,6 +61,9 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   `openOffice(draft)` (le bureau créé rejoint `offices` sans rechargement), `reload()`.
  * - `updateOffice(id, changes)` (renommer, changer d'ambiance) et `closeOffice(id)` (bureau vide) :
  *   l'état est mis à jour sans rechargement.
+ * - `addOfficeGuideline(officeId, text)`, `reviseOfficeGuideline(officeId, guidelineId, text)` et
+ *   `removeOfficeGuideline(officeId, guidelineId)` : consignes d'un bureau (#445) ; le bureau à jour
+ *   remplace l'ancien.
  * - `breakRoom` : la salle de pause (#250) ou `null` ; `addBreakRoom(slot)` et `removeBreakRoom()`.
  * - `duplicateAgent(sourceId, choices)` : copie un agent dans un bureau (#444) ; même file que les
  *   recrutements.
@@ -84,6 +90,19 @@ export interface UseOrganisation extends OrganisationState {
   openOffice: (draft: OfficeDraft) => Promise<Result<Office, OpenOfficeFailure>>;
   updateOffice: (id: Id, changes: OfficeChanges) => Promise<Result<Office, ChangeOfficeFailure>>;
   closeOffice: (id: Id) => Promise<Result<void, ChangeOfficeFailure>>;
+  addOfficeGuideline: (
+    officeId: Id,
+    text: string,
+  ) => Promise<Result<Office, OfficeGuidelineFailure>>;
+  reviseOfficeGuideline: (
+    officeId: Id,
+    guidelineId: Id,
+    text: string,
+  ) => Promise<Result<Office, OfficeGuidelineFailure>>;
+  removeOfficeGuideline: (
+    officeId: Id,
+    guidelineId: Id,
+  ) => Promise<Result<Office, OfficeGuidelineFailure>>;
   addBreakRoom: (slot: FloorSlot) => Promise<Result<BreakRoom, BreakRoomFailure>>;
   removeBreakRoom: () => Promise<Result<void, BreakRoomFailure>>;
   hireAgent: (
@@ -173,6 +192,19 @@ export function useOrganisation(): UseOrganisation {
     [session],
   );
   const closeOffice = useCallback((id: Id) => session.closeOffice(id), [session]);
+  const addOfficeGuideline = useCallback(
+    (officeId: Id, text: string) => session.addOfficeGuideline(officeId, text),
+    [session],
+  );
+  const reviseOfficeGuideline = useCallback(
+    (officeId: Id, guidelineId: Id, text: string) =>
+      session.reviseOfficeGuideline(officeId, guidelineId, text),
+    [session],
+  );
+  const removeOfficeGuideline = useCallback(
+    (officeId: Id, guidelineId: Id) => session.removeOfficeGuideline(officeId, guidelineId),
+    [session],
+  );
   const addBreakRoom = useCallback((slot: FloorSlot) => session.addBreakRoom(slot), [session]);
   const removeBreakRoom = useCallback(() => session.removeBreakRoom(), [session]);
   const hireAgent = useCallback(
@@ -245,6 +277,9 @@ export function useOrganisation(): UseOrganisation {
       openOffice,
       updateOffice,
       closeOffice,
+      addOfficeGuideline,
+      reviseOfficeGuideline,
+      removeOfficeGuideline,
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
@@ -273,6 +308,9 @@ export function useOrganisation(): UseOrganisation {
       openOffice,
       updateOffice,
       closeOffice,
+      addOfficeGuideline,
+      reviseOfficeGuideline,
+      removeOfficeGuideline,
       addBreakRoom,
       removeBreakRoom,
       hireAgent,

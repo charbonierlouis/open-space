@@ -32,17 +32,27 @@ export function panelReducer(current: OpenPanel, action: PanelAction): OpenPanel
 }
 
 /**
- * Garde des modifications non enregistrées de la fiche d'un agent : toute action qui ferait quitter
- * « Mon équipe » (fermer, ouvrir une autre fenêtre) est retenue (`warn`) tant que la fiche a des
- * modifications en attente ; sinon elle s'applique (`apply`).
+ * Garde des modifications non enregistrées (fiche d'un agent, consigne d'un bureau) : toute action qui
+ * ferait quitter « Mon équipe » ou « Mes bureaux » (fermer, ouvrir une autre fenêtre) est retenue
+ * (`warn`) tant qu'une saisie est en attente ; sinon elle s'applique (`apply`).
  */
 export function guardPanelAction(
   current: OpenPanel,
   action: PanelAction,
   hasPendingChanges: boolean,
 ): "apply" | "warn" {
-  const leavesTeam = current === "team" && panelReducer(current, action) !== current;
-  return hasPendingChanges && leavesTeam ? "warn" : "apply";
+  const holdsDraft = current === "team" || current === "offices";
+  const leaves = holdsDraft && panelReducer(current, action) !== current;
+  return hasPendingChanges && leaves ? "warn" : "apply";
+}
+
+/** La saisie en attente de la fenêtre ouverte : consigne d'un bureau ou fiche d'un agent. */
+export function holdsPendingDraft(
+  panel: OpenPanel,
+  drafts: { team: boolean; offices: boolean },
+): boolean {
+  if (panel === "offices") return drafts.offices;
+  return panel === "team" && drafts.team;
 }
 
 /** Titre, sous-titre et largeur de l'en-tête de chaque fenêtre (`wide` : plans et grilles de cartes). */

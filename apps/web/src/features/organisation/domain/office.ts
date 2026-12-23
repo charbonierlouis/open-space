@@ -8,6 +8,7 @@ import { ensureOfficeNotCeo } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { chooseSlot, floorSlot, type FloorSlot } from "./floor-slot";
+import type { OfficeGuideline } from "./office-guideline";
 import { err, ok, type Result } from "./result";
 import { INHERIT_TOOL_ACCESS, ensureAccessWithin, type ToolAccess } from "./tool-access";
 import { normalizeOptionalWorkingDirectory } from "./working-directory";
@@ -37,6 +38,8 @@ export type Office = Readonly<SharedOffice> &
     readonly ambiance: Ambiance;
     /** Outils du bureau (#116) : tous ceux de l'entreprise (`inherit`) ou une sélection incluse. */
     readonly toolAccess: ToolAccess;
+    /** Consignes que tous les agents du bureau suivent (#445), dans l'ordre de création. */
+    readonly guidelines: readonly OfficeGuideline[];
   };
 
 /**
@@ -198,6 +201,7 @@ export function openOffice(
     slot: slot.value,
     ambiance,
     toolAccess: INHERIT_TOOL_ACCESS,
+    guidelines: [],
     createdAt: now,
     updatedAt: now,
   });

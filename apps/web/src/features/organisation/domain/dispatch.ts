@@ -1,6 +1,6 @@
 import type { Id, SkillLevels, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
-import { renderAgentPrompt } from "./agent-prompt";
+import { protectOfficeGuidelines, renderSessionPrompt } from "./agent-prompt";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
@@ -167,13 +167,17 @@ export interface TaskAssignment {
 
 /**
  * Configuration de l'agent envoyée au bridge, seule construction pour une tâche comme pour une étape
- * de workflow : ses consignes y portent son nom courant (#271).
+ * de workflow : les consignes de son bureau (#445) précèdent les siennes, et portent son nom courant
+ * (#271).
  */
-export function toAssignedAgent(agent: Agent): TaskAssignment["agent"] {
+export function toAssignedAgent(
+  agent: Agent,
+  office: Pick<Office, "guidelines">,
+): TaskAssignment["agent"] {
   return {
     id: agent.id,
     name: agent.name,
-    systemPrompt: renderAgentPrompt(agent),
+    systemPrompt: renderSessionPrompt(agent, office.guidelines),
     allowedTools: [...agent.allowedTools],
     ...(agent.requestableTools !== undefined && {
       requestableTools: [...agent.requestableTools],
@@ -188,7 +192,7 @@ export function toAssignedAgent(agent: Agent): TaskAssignment["agent"] {
 export function toTaskAssignment(
   task: Task,
   agent: Agent,
-  office: Pick<Office, "workingDirectory">,
+  office: Pick<Office, "workingDirectory" | "guidelines">,
   attemptId: Id,
   tools: readonly ToolRef[],
   provenance?: TaskProvenance,
@@ -196,9 +200,9 @@ export function toTaskAssignment(
   return {
     taskId: task.id,
     attemptId,
-    agent: toAssignedAgent(agent),
+    agent: toAssignedAgent(agent, office),
     workingDirectory: office.workingDirectory,
-    prompt: taskPrompt(task, provenance),
+    prompt: protectOfficeGuidelines(taskPrompt(task, provenance), office.guidelines),
     tools: tools.map(copyTool),
   };
 }

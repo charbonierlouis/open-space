@@ -43,6 +43,18 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.setOfficeToolAccess(r, d, { officeId: ID }),
   ],
   [
+    "POST /api/offices/:id/guidelines",
+    "POST",
+    `/api/offices/${ID}/guidelines`,
+    (d, r) => handlers.addOfficeGuideline(r, d, { officeId: ID }),
+  ],
+  [
+    "PATCH /api/offices/:id/guidelines/:id",
+    "PATCH",
+    `/api/offices/${ID}/guidelines/${ID}`,
+    (d, r) => handlers.reviseOfficeGuideline(r, d, { officeId: ID, guidelineId: ID }),
+  ],
+  [
     "POST /api/agents/:id/duplicate",
     "POST",
     `/api/agents/${ID}/duplicate`,

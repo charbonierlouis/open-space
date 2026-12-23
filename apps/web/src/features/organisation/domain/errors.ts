@@ -33,7 +33,8 @@ export type ConflictCode =
   | "workflow_run_active"
   | "tool_exists"
   | "conversation_closed"
-  | "proposal_decided";
+  | "proposal_decided"
+  | "guideline_limit_reached";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

@@ -15,6 +15,7 @@ import type { Company } from "../../domain/company";
 import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { CustomProfile } from "../../domain/custom-profile";
 import type { Office } from "../../domain/office";
+import type { OfficeGuideline } from "../../domain/office-guideline";
 import {
   MISSED_POLICIES,
   ROUTINE_SKIP_REASONS,
@@ -93,6 +94,19 @@ const fromToolAccess = (access: ToolAccess): ToolAccess =>
     ? { mode: "inherit" }
     : { mode: "explicit", toolIds: [...access.toolIds] };
 
+/** Consignes lues en base (jsonb) : une autre forme est un défaut de données, jamais une liste vide. */
+function toGuidelines(raw: unknown): OfficeGuideline[] {
+  const guidelines = Array.isArray(raw) ? raw.map(toGuideline) : [null];
+  if (guidelines.every((guideline) => guideline !== null)) return guidelines;
+  throw new Error(`Consignes de bureau illisibles en base : ${JSON.stringify(raw)}.`);
+}
+
+function toGuideline(raw: unknown): OfficeGuideline | null {
+  if (typeof raw !== "object" || raw === null || Object.keys(raw).length !== 2) return null;
+  const { id, text } = raw as Partial<Record<"id" | "text", unknown>>;
+  return typeof id === "string" && typeof text === "string" ? { id, text } : null;
+}
+
 export const toOffice = (row: Row<typeof offices>): Office => ({
   id: row.id,
   kind: toKind(row.kind, ["standard", "ceo"], "bureau"),
@@ -102,6 +116,7 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
   slot: { x: row.slotX, y: row.slotY },
   ambiance: toAmbiance(row.ambiance),
   toolAccess: toToolAccess(row.toolAccess),
+  guidelines: toGuidelines(row.guidelines),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -116,6 +131,7 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
   slotY: office.slot.y,
   ambiance: office.ambiance,
   toolAccess: fromToolAccess(office.toolAccess),
+  guidelines: office.guidelines.map(({ id, text }) => ({ id, text })),
   createdAt: date(office.createdAt),
   updatedAt: date(office.updatedAt),
 });
