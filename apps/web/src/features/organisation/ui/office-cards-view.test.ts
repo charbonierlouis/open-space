@@ -169,3 +169,10 @@ describe("avatarBackground sous le thème sombre", () => {
     expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("toOfficeCards : consignes (#445)", () => {
+  it("compte les consignes du bureau", () => {
+    const [card] = toOfficeCards([officeFixture({ guidelines: [{ id: "g1", text: "TDD" }] })], {});
+    expect(card?.guidelineCount).toBe(1);
+  });
+});

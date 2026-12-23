@@ -224,6 +224,13 @@ describe("fenêtre « Mon équipe » (#374)", () => {
   });
 });
 
+describe("guardPanelAction protège la saisie d'une consigne de bureau (#445)", () => {
+  it("« Mes bureaux » avec une saisie modifiée : avertir au lieu de fermer", () => {
+    expect(guardPanelAction("offices", { type: "close" }, true)).toBe("warn");
+    expect(guardPanelAction("offices", { type: "close" }, false)).toBe("apply");
+  });
+});
+
 describe("constat 1 : guardPanelAction protège la saisie de la fiche", () => {
   it("sans modification en attente : l'action s'applique", () => {
     expect(guardPanelAction("team", { type: "close" }, false)).toBe("apply");
