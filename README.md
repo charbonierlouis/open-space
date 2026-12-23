@@ -271,29 +271,44 @@ pnpm dev
 
 ### Mettre le site en production
 
-Vercel déploie la branche `production`, jamais `main` : fusionner une PR ne change pas le site en ligne
-(décision, bascule, protection et retour arrière : [`docs/deploiement.md`](docs/deploiement.md)).
-Procédure provisoire, à la main, jusqu'à la commande de #237 :
+Le site en ligne suit la branche `production`, pas `main` (décision, bascule, protection et retour
+arrière : [`docs/deploiement.md`](docs/deploiement.md)). **Tant que la bascule Vercel décrite là-bas
+n'est pas faite, chaque fusion sur `main` part encore en production.** Procédure provisoire, à la main,
+jusqu'à la commande de #237 :
 
-1. Choisir un commit de `main` dont la CI est verte, et relire ce qui part :
+1. Choisir un commit de `main` dont la CI est verte. Contrôler, avant de toucher à la base, qu'il
+   descend de la version en ligne et qu'il est bien fusionné, puis relire ce qui part :
 
    ```bash
    git fetch origin
+   git merge-base --is-ancestor origin/production <sha> && git merge-base --is-ancestor <sha> origin/main && echo OK
    git log --oneline origin/production..<sha>
-   git diff --stat origin/production <sha> -- apps/web/drizzle   # migrations à appliquer
    ```
 
-2. S'il y a des migrations, les appliquer **avant** le code (`db:migrate`, depuis ce commit), sauf
-   consigne contraire ci-dessous. Si la migration échoue, s'arrêter là.
-3. Avancer la branche, sans jamais forcer (un refus signale que `<sha>` ne descend pas de la version en
-   ligne) :
+2. Lister les migrations en attente **d'après la base**, pas d'après git (une migration a pu être
+   reportée) : ce sont celles de `apps/web/drizzle/meta/_journal.json`, à ce commit, dont `when` dépasse
+   la valeur rendue par :
+
+   ```sql
+   select max(created_at) from drizzle.__drizzle_migrations;
+   ```
+
+3. Se placer sur ce commit et appliquer les migrations (`db:migrate`) **avant** le code, sauf celles
+   marquées « déployer d'abord » ci-dessous. Si une migration échoue, s'arrêter là.
+4. Avancer la branche, sans jamais forcer :
 
    ```bash
    git push origin <sha>:refs/heads/production
    ```
 
-4. Vérifier le déploiement « Production » dans Vercel, puis le site. Publier l'app de bureau
-   (`desktop-v*`) seulement ensuite.
+5. Vérifier dans Vercel que le déploiement « Production » porte bien ce commit, puis vérifier le site.
+6. Appliquer maintenant les migrations « déployer d'abord ». Publier l'app de bureau (`desktop-v*`)
+   seulement ensuite.
+
+**Ne jamais mélanger les deux sortes de migrations dans une mise en production** : `db:migrate` applique
+tout ce qui est en attente. S'il y a les deux, avancer en plusieurs fois, par des commits intermédiaires.
+Exemple, si la 0027 et les suivantes sont en attente : mettre d'abord en production `8c26ec2c` (#271,
+dernière migration 0025), puis migrer depuis un commit récent et le mettre en production.
 
 ### Ordre des migrations
 

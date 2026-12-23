@@ -461,8 +461,8 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   nouvelle version : un site v27 face à un bridge ≤ v25 affiche l'écran « mettre à jour
   l'assistant » (session de maintenance, `bridge.update` : l'app de bureau se met à jour toute
   seule) ; un onglet ancien face à un bridge v27 reçoit `protocol_mismatch` `outdated: "app"`
-  (bandeau « recharger »). Le site (Vercel) et l'app de bureau sont publiés ensemble (R6). Toutes
-  les constantes `…_PROTOCOL_VERSION` ≤ 27 sont désormais toujours atteintes ; le code qui les
+  (bandeau « recharger »). Le site (Vercel) et l'app de bureau sont publiés ensemble (R6 ; le site
+  d'abord, #238). Toutes les constantes `…_PROTOCOL_VERSION` ≤ 27 sont désormais toujours atteintes ; le code qui les
   teste peut être simplifié plus tard, sans urgence.
 - **v26 sautée** : jamais publiée sur `main`. La branche d'épopée non fusionnée
   `issue-223-ceo-propose-routine` parle déjà « v26 » avec un autre sens (proposition de routine) ;
@@ -1290,7 +1290,8 @@ status)`, `tasks(agent_id)`, `activity_entries(at DESC, id DESC)` et par `office
   Les contraintes SQL sont un filet ; les invariants vivent dans le domaine.
 - **Migrations** : `drizzle-kit generate` produit le SQL dans `apps/web/drizzle/`, commité ;
   appliqué par `drizzle-kit migrate` (`db:migrate`, sur `DATABASE_URL_UNPOOLED` : connexion
-  directe) ; jamais `push`, jamais de modification manuelle. Quand migrer en production : #6.
+  directe) ; jamais `push`, jamais de modification manuelle. Quand migrer en production :
+  README, « Mettre le site en production ».
 - **Tests d'intégration des dépôts : PGlite** (`@electric-sql/pglite`, Postgres en WASM dans le
   process) + `drizzle-orm/pglite`, **mêmes migrations** (`migrate` de
   `drizzle-orm/pglite/migrator` sur `apps/web/drizzle`) : un écart entre schéma et migrations casse

@@ -19,7 +19,12 @@ protocol_version() {
     sed -nE 's/^export const PROTOCOL_VERSION = ([0-9]+);[[:space:]]*$/\1/p'
 }
 
-git fetch --quiet --depth=1 origin "+refs/heads/production:refs/remotes/origin/production" ||
+# Un seul commit suffit en CI (clone superficiel) ; dans un clone complet, `--depth` tronquerait
+# l'historique local.
+depth=()
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then depth=(--depth=1); fi
+
+git fetch --quiet ${depth[@]+"${depth[@]}"} origin "+refs/heads/production:refs/remotes/origin/production" ||
   fail "Impossible de lire origin/production : créer la branche avant de publier (docs/deploiement.md)."
 
 production=$(protocol_version refs/remotes/origin/production)

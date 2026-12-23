@@ -33,15 +33,20 @@ production ».
    git push origin <sha>:refs/heads/production
    ```
 
-2. **Protéger la branche** (section suivante).
+2. **Protéger la branche** (section suivante) et vérifier que la base a déjà toutes les migrations de ce
+   commit (requête du README, « Mettre le site en production »).
 3. **Noter les variables** : Vercel → Settings → Environment Variables. Celles de « Production » sont
    rattachées à l'environnement ; vérifier qu'aucune variable « Preview » n'est limitée à une branche
    `production`.
 4. **Changer la branche de production** : Vercel → Settings → Environments → Production → Branch
    Tracking → `production`.
-5. **Contrôler** : la fusion suivante sur `main` ne crée qu'un aperçu ; une PR a toujours le sien ; la
-   première mise en production crée un déploiement « Production » qui répond correctement (connexion,
-   lecture de la base).
+5. **Contrôler** : la fusion suivante sur `main` ne crée qu'un aperçu ; une PR a toujours le sien.
+6. **Faire une première mise en production sans migration**, et vérifier qu'un déploiement
+   « Production » est bien créé pour ce commit et répond correctement (connexion, lecture de la base).
+   C'est le point incertain : Vercel a déjà construit ce commit en aperçu depuis `main`, et sa
+   documentation prévoit des cas où il réutilise un déploiement du même commit. Si rien ne part :
+   Deployments → aperçu de ce commit → « Promote to Production », et regarder dans les réglages
+   du projet si Vercel saute les projets non modifiés. Noter le résultat dans #237, qui en dépend.
 
 ## Protection de `production`
 
@@ -85,4 +90,5 @@ déploiement immédiatement précédent).
   production, ou `vercel promote`).
 - **La branche `production` ne recule pas** : elle ne reflète plus le site en ligne, et le garde-fou
   du protocole non plus. Ne pas publier d'app de bureau avant d'avoir repris.
-- Corriger ensuite par un `git revert` sur `main`, puis une mise en production normale.
+- Corriger ensuite par un `git revert` sur `main`, une mise en production, puis la promotion de ce
+  nouveau déploiement (sans elle, il ne prend pas le domaine).
