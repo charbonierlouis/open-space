@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ambientPoseOf } from "../domain/ambiance-schedule";
+import { ambientPoseOf } from "../domain/ambiance-state";
 import { computeFloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { AmbianceLife } from "./ambiance-life";
 

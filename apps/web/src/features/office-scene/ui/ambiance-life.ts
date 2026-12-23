@@ -1,13 +1,12 @@
 import type { AgentLiveState, SceneStatus } from "../domain/agent-bubble";
+import { stepAmbiance, type AmbianceWorld } from "../domain/ambiance-schedule";
 import {
   EMPTY_AMBIANCE,
   chattingPairs,
   nextAmbianceEventAt,
-  stepAmbiance,
   suspendAmbiance,
   type AmbianceState,
-  type AmbianceWorld,
-} from "../domain/ambiance-schedule";
+} from "../domain/ambiance-state";
 import { buildAmbianceWorld, freeAgentsOf, worldKey } from "../domain/ambiance-world";
 import { bodyAt } from "../domain/break-trip";
 import type { FloorPlan } from "../domain/floor-plan";

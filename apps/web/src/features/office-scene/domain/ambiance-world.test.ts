@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ROOM_AMBIANCES, furnitureFootprint, workstationFootprint } from "./ambiance-furniture";
-import {
-  EMPTY_AMBIANCE,
-  MAX_BREAKS_SCENE,
-  maxBreaksInRoom,
-  stepAmbiance,
-  type AmbianceState,
-} from "./ambiance-schedule";
+import { MAX_BREAKS_SCENE, maxBreaksInRoom, stepAmbiance } from "./ambiance-schedule";
+import { EMPTY_AMBIANCE, type AmbianceState } from "./ambiance-state";
 import { buildAmbianceWorld, freeAgentsOf, worldKey } from "./ambiance-world";
 import { bodyAt, type BreakPlace } from "./break-trip";
 import { DOOR_WIDTH, type Footprint } from "./building-grid";

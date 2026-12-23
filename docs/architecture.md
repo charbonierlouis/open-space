@@ -4647,7 +4647,7 @@ bridge**.
   réservées, retours immédiats, croisements), avec horloge et aléa injectés ; `coffee-corner.ts` place
   le coin café, `ambiance-world.ts` et `walk-route.ts` calculent les trajets, une fois par poste.
   `ui/ambiance-life.ts` n'a qu'un minuteur, réveillé au prochain événement : des images ne sont
-  demandées que pendant une marche ou un étirement. Un agent qui marche ne projette pas d'ombre.
+  demandées que pendant une marche ou un étirement. L'ombre d'un agent qui marche reste à son point de départ jusqu'à son arrivée. Seul un agent dont la pastille dit « Disponible » part en pause (`freeAgentsOf`).
   Réglage dans `features/settings` (navigateur), la préférence système « moins de mouvement » prime.
   La scène sait afficher la salle de pause (`breakRoomSlot`), que rien ne renseigne encore (#250).
 - **Horloge** : `useDayClock(pas)` (`useSyncExternalStore`) ne re-rend ses consommateurs que lorsque la

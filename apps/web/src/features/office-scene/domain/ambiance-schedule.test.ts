@@ -2,21 +2,23 @@ import { describe, expect, it } from "vitest";
 import {
   BREAK_DURATION_MS,
   BREAK_INTERVAL_MS,
-  EMPTY_AMBIANCE,
   MAX_BREAKS_SCENE,
   MIN_FREE_BEFORE_BREAK_MS,
   STRETCH_DURATION_MS,
   STRETCH_INTERVAL_MS,
+  maxBreaksInRoom,
+  stepAmbiance,
+  type AmbianceWorld,
+} from "./ambiance-schedule";
+import {
+  EMPTY_AMBIANCE,
   ambientPoseOf,
   chattingPairs,
   isAmbianceMoving,
-  maxBreaksInRoom,
   nextAmbianceEventAt,
-  stepAmbiance,
   suspendAmbiance,
   type AmbianceState,
-  type AmbianceWorld,
-} from "./ambiance-schedule";
+} from "./ambiance-state";
 import { bodyAt, endOf, progressAt, type BreakPlace, type Trip } from "./break-trip";
 import { createPath } from "./walk-route";
 

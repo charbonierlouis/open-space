@@ -5,7 +5,7 @@ import { BREAK_ROOM_PLACES } from "./break-room";
 import type { BreakPlace } from "./break-trip";
 import { DOOR_WIDTH, type Footprint } from "./building-grid";
 import { roomFurnitureOf } from "./ceo-office";
-import { CHAIR_OFFSET_Z, placeCharacters } from "./characters";
+import { CHAIR_OFFSET_Z } from "./characters";
 import type { FloorPlan, PlacedRoom, PlacedWorkstation } from "./floor-plan";
 import {
   BODY_RADIUS,

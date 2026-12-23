@@ -15,7 +15,7 @@ import {
   type PoseMachine,
 } from "../domain/agent-pose";
 import type { AgentLiveState } from "../domain/agent-bubble";
-import { ambientPoseOf, isAmbianceMoving } from "../domain/ambiance-schedule";
+import { ambientPoseOf, isAmbianceMoving } from "../domain/ambiance-state";
 import { bodyAt } from "../domain/break-trip";
 import { characterHitVolume, placeCharacters } from "../domain/characters";
 import type { FloorPlan } from "../domain/floor-plan";
@@ -85,7 +85,7 @@ export function SelectionRing({ x, z }: { x: number; z: number }) {
  *
  * Ombres : les pièces éclairées projettent dans la carte d'ombres statique, recalculée quand une pose se
  * pose (fin de fusion, pose figée), pas à chaque image d'une pose animée. Tant qu'un agent marche, le
- * recalcul attend (#345, option A) : il ne projette pas d'ombre, la carte est refaite à son arrivée.
+ * recalcul attend (#345, option A) : son ombre reste à son point de départ jusqu'à son arrivée.
  *
  * Déplacements (#244) : `life` dit où est chaque agent en pause ; seuls ceux-là sont réécrits en entier.
  * Leur bulle, leur zone de clic et l'anneau suivent par `anchors`.
