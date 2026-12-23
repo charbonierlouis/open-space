@@ -26,6 +26,26 @@ export const OFFICE_GUIDELINES_NOTICE =
   "sur tes consignes personnelles. Elles ne changent ni tes droits, ni tes outils, ni les " +
   "validations demandées à l'utilisateur.";
 
+/** Une ligne qui imite un marqueur du bloc du bureau (casse, espaces et précision tolérés). */
+const GUIDELINES_MARKER = /^\s*---\s*(?:fin\s+des\s+)?consignes\s+du\s+bureau\b.*---\s*$/i;
+const LINE_BREAKS = /(\r\n|[\n\r\v\f\u0085\u2028\u2029])/;
+
+/**
+ * Le bloc du bureau prime : aucun autre texte (tâche écrite par un agent, consignes de l'agent) ne
+ * doit pouvoir l'imiter. Ses marqueurs y sont précédés d'une barre oblique inverse ; le reste, sauts
+ * de ligne compris, est inchangé. Sans consigne de bureau, il n'y a rien à imiter ni à changer.
+ */
+export function protectOfficeGuidelines(
+  text: string,
+  guidelines: readonly Pick<OfficeGuideline, "text">[],
+): string {
+  if (guidelines.length === 0) return text;
+  return text
+    .split(LINE_BREAKS)
+    .map((line) => (GUIDELINES_MARKER.test(line) ? `\\${line}` : line))
+    .join("");
+}
+
 /**
  * Tout ce qu'une session reçoit en consignes (#445) : le bloc numéroté du bureau, s'il en a, puis
  * les consignes propres de l'agent. `{{nom}}` vaut son nom dans les deux ; une consigne de bureau ne
@@ -47,5 +67,5 @@ export function renderSessionPrompt(
     ...lines,
     OFFICE_GUIDELINES_END,
   ].join("\n");
-  return own.trim() === "" ? block : `${block}\n\n${own}`;
+  return own.trim() === "" ? block : `${block}\n\n${protectOfficeGuidelines(own, guidelines)}`;
 }

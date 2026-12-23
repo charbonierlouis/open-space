@@ -1,5 +1,6 @@
 import { taskActivity, type ActivityDraft } from "./activity";
 import type { Agent } from "./agent";
+import { protectOfficeGuidelines } from "./agent-prompt";
 import { toAssignedAgent, type TaskAssignment } from "./dispatch";
 import type { OrganisationError } from "./errors";
 import type { Office } from "./office";
@@ -203,14 +204,17 @@ export function stepAssignment(
     attemptId,
     agent: toAssignedAgent(agent, office),
     workingDirectory: office.workingDirectory,
-    prompt: stepPrompt({
-      task,
-      step,
-      previousWork: run.lastWork,
-      koComment: run.pendingKoComment,
-      provenance,
-      workflowProvenance,
-    }),
+    prompt: protectOfficeGuidelines(
+      stepPrompt({
+        task,
+        step,
+        previousWork: run.lastWork,
+        koComment: run.pendingKoComment,
+        provenance,
+        workflowProvenance,
+      }),
+      office.guidelines,
+    ),
     stepKind: step.type,
     tools: tools.map(copyTool),
   };

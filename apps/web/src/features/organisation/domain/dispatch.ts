@@ -1,6 +1,6 @@
 import type { Id, SkillLevels, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
-import { renderSessionPrompt } from "./agent-prompt";
+import { protectOfficeGuidelines, renderSessionPrompt } from "./agent-prompt";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
@@ -190,7 +190,7 @@ export function toTaskAssignment(
     attemptId,
     agent: toAssignedAgent(agent, office),
     workingDirectory: office.workingDirectory,
-    prompt: taskPrompt(task, provenance),
+    prompt: protectOfficeGuidelines(taskPrompt(task, provenance), office.guidelines),
     tools: tools.map(copyTool),
   };
 }
