@@ -432,6 +432,19 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/agents/:id/duplicate",
+      (d) =>
+        handlers.duplicateAgent(
+          request(`/api/agents/${UNKNOWN}/duplicate`, "POST", {
+            officeId: UNKNOWN,
+            name: "Alice",
+            color: "#3b82f6",
+          }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
       "POST /api/agents/:id/restriction",
       (d) =>
         handlers.restrictAgent(

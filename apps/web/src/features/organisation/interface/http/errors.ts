@@ -46,6 +46,8 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   ceo_locked: 409,
   agent_already_restricted: 409,
   agent_not_restricted: 409,
+  agent_not_duplicable: 409,
+  agent_name_taken: 409,
   task_not_with_ceo: 409,
   slot_not_adjacent: 422,
   floor_full: 409,

@@ -6,6 +6,7 @@ import { modelChoiceToModel } from "../domain/model-choice";
 import { RECRUITMENT_CATALOGUE } from "../domain/recruitment-catalogue";
 import { AlwaysAllowFromBrowser } from "./always-allow-from-browser";
 import { BreakRoomFromBrowser } from "./break-room-from-browser";
+import { DuplicateAgentFromBrowser } from "./duplicate-agent-from-browser";
 import { ChangeAgentModelFromBrowser } from "./change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "./change-office-from-browser";
 import { CloseOfficeFromBrowser } from "./close-office-from-browser";
@@ -40,6 +41,7 @@ const setup = (initial: ConstructorParameters<typeof FakeOrganisationApi>[0] = {
     new SetAgentPermissionsFromBrowser(api),
     new AlwaysAllowFromBrowser(api),
     new BreakRoomFromBrowser(api),
+    new DuplicateAgentFromBrowser(api),
   );
   return { api, session };
 };
@@ -270,6 +272,7 @@ describe("OrganisationSession — courses", () => {
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     return { api, session };
   };
@@ -624,6 +627,7 @@ describe("OrganisationSession — recrutement refusé : bureau supprimé côté 
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     await session.load();
     // Un autre onglet supprime le bureau « a » : le nôtre le croit encore ouvert.
@@ -661,6 +665,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -754,6 +759,7 @@ describe("OrganisationSession — recrutement et courses", () => {
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const loading = session.load();
     api.settleLoad(
@@ -880,6 +886,7 @@ describe("OrganisationSession — recrutement en cours (`hiring`)", () => {
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1073,6 +1080,7 @@ describe("OrganisationSession — modifier et fermer pendant une lecture (#44)",
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     return { api, session };
   };
@@ -1202,6 +1210,7 @@ describe("OrganisationSession — caméra sur un bureau construit pendant un cha
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1295,6 +1304,7 @@ describe("OrganisationSession — recrutement pendant une relecture silencieuse 
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A]);
@@ -1468,6 +1478,7 @@ describe("OrganisationSession — modifier et renvoyer un agent pendant une lect
       new SetAgentPermissionsFromBrowser(api),
       new AlwaysAllowFromBrowser(api),
       new BreakRoomFromBrowser(api),
+      new DuplicateAgentFromBrowser(api),
     );
     const first = session.load();
     api.settleLoad(0, [A], [ada, bob]);
@@ -1724,6 +1735,7 @@ describe("OrganisationSession — tableau des tâches (#10)", () => {
         new SetAgentPermissionsFromBrowser(api),
         new AlwaysAllowFromBrowser(api),
         new BreakRoomFromBrowser(api),
+        new DuplicateAgentFromBrowser(api),
       );
       const first = session.load();
       api.settleLoad(0, [A], [rose], []);

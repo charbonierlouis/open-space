@@ -161,7 +161,12 @@ export interface ColorChoice {
  * La palette, avec la couleur choisie cochée. Une couleur hors palette (agent ancien, créé par l'API)
  * est proposée en plus : elle ne se perd pas.
  */
-export function colorChoices(current: string, saved: string = current): ColorChoice[] {
+export function colorChoices(
+  current: string,
+  saved: string = current,
+  /** Nom de la couleur `saved` quand elle est hors palette. */
+  savedName: string = "Couleur actuelle",
+): ColorChoice[] {
   const wanted = current.toLowerCase();
   const choices: ColorChoice[] = AGENT_COLORS.map((color) => ({
     color,
@@ -174,7 +179,7 @@ export function colorChoices(current: string, saved: string = current): ColorCho
   );
   return [
     ...choices,
-    ...extras.map((color) => ({ color, name: "Couleur actuelle", selected: color === wanted })),
+    ...extras.map((color) => ({ color, name: savedName, selected: color === wanted })),
   ];
 }
 

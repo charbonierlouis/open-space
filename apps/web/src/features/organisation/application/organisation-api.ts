@@ -10,6 +10,7 @@ import type { FloorSlot } from "../domain/floor-slot";
 import type { ModelChoice } from "../domain/model-choice";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import type { Result } from "../domain/result";
+import type { ToolAccess } from "../domain/tool-access";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
@@ -24,6 +25,20 @@ export interface HireAgentRequest {
   readonly profileId: string;
   readonly officeId: Id;
   readonly model: string;
+}
+
+/**
+ * Duplication d'un agent (#444) : les seuls choix du navigateur. Rôle, consignes et droits sont
+ * copiés par le serveur, jamais envoyés.
+ */
+export interface DuplicateAgentRequest {
+  readonly officeId: Id;
+  readonly name: string;
+  readonly color: string;
+  /** Alias, `""` pour le modèle du compte ; absent : celui de la source. */
+  readonly model?: string;
+  /** Absent : l'accès de la source, réduit à ce que le bureau offre. */
+  readonly toolAccess?: ToolAccess;
 }
 
 /**
@@ -158,6 +173,14 @@ export interface OrganisationApi {
    * le nom unique dans le bureau : l'agent renvoyé porte le nom final, à afficher tel quel.
    */
   hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>>;
+  /**
+   * Copie un agent dans un bureau (#444). Refus : `not_found` (source renvoyée), `agent_name_taken`,
+   * `office_full`, `unknown_reference` (bureau disparu), `agent_not_restricted`, `invalid`.
+   */
+  duplicateAgent(
+    sourceId: Id,
+    request: DuplicateAgentRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>>;
   /**
    * Modifie un agent et, au besoin, le déplace (un seul appel, atomique). Refus : `not_found` (agent
    * renvoyé ailleurs), `unknown_reference` (bureau disparu), `office_full`, `agent_has_open_tasks`
