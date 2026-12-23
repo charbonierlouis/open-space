@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CEO_GESTURE_DURATION_MS,
   IDLE_CEO_STAGE,
-  ceoBubbleText,
   computeCeoPose,
   createCeoPose,
   ceoFrozenSeconds,
@@ -81,16 +80,6 @@ describe("machine d'états du CEO : idle → réfléchit → confie → idle", (
   it("le geste dure quelques secondes", () => {
     expect(CEO_GESTURE_DURATION_MS).toBeGreaterThanOrEqual(2000);
     expect(CEO_GESTURE_DURATION_MS).toBeLessThanOrEqual(5000);
-  });
-});
-
-describe("bulle du CEO", () => {
-  it("« Le CEO réfléchit… » pendant la réflexion, rien au repos", () => {
-    expect(ceoBubbleText({ mode: "thinking" })).toBe("Le CEO réfléchit…");
-    expect(ceoBubbleText({ mode: "delegating", agentId: "a", thinkingPending: false })).toBe(
-      "Tâche confiée !",
-    );
-    expect(ceoBubbleText(IDLE_CEO_STAGE)).toBeNull();
   });
 });
 

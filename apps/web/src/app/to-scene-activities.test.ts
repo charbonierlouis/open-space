@@ -175,12 +175,12 @@ describe("temps réel : l'activité reçue change la pose et la bulle de l'agent
         event.activity === "waiting_permission" ? [request("a1")] : [],
         0,
       );
-      seen.push([poseKindFor(scene.a1?.activity), agentBubbles(plan, scene)[0]?.label]);
+      seen.push([poseKindFor(scene.a1?.activity), agentBubbles(plan, scene)[0]?.text]);
     }
     expect(seen).toEqual([
-      ["reading", "📂 Lit README.md"],
-      ["typing", "⌨️ Édite src/app.ts"],
-      ["hand-raised", "✋ Attend votre accord"],
+      ["reading", "Lit README.md"],
+      ["typing", "Édite src/app.ts"],
+      ["hand-raised", "Attend votre accord"],
     ]);
     // La tâche finie : l'agent retourne au repos, sans bulle.
     live = applyToBoard(
@@ -190,7 +190,7 @@ describe("temps réel : l'activité reçue change la pose et la bulle de l'agent
     );
     const scene = toSceneActivities(live);
     expect(poseKindFor(scene.a1?.activity)).toBe("rest");
-    expect(agentBubbles(plan, scene)).toEqual([]);
+    expect(agentBubbles(plan, scene).map((b) => b.state)).toEqual(["idle"]);
   });
 });
 

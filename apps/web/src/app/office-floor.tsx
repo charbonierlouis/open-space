@@ -11,6 +11,11 @@ import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-bac
 import { browserDrivingAgentIds } from "@/features/agent-sessions/domain/browser-session";
 import { countDistributedToday } from "@/features/organisation/domain/ceo-activity";
 import { useAmbianceSetting } from "@/features/settings/ui/ambiance-provider";
+import { AgentStatusList } from "@/features/office-scene/ui/agent-status-list";
+import { agentBubbles } from "@/features/office-scene/domain/agent-bubble";
+import { computeFloorPlan } from "@/features/office-scene/domain/floor-plan";
+import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { isBridgeOffline, toAgentFlags } from "./to-scene-status";
 import { useDayClock } from "./my-day-provider";
 import { useCeoStage } from "./use-ceo-stage";
 import { useLiveWork } from "./live-work-provider";
@@ -73,7 +78,13 @@ export function OfficeFloor({
   const dayNow = useDayClock(5 * 60_000);
   const { offices, agentsByOffice, focusedOfficeId, focusOffice, tasks } = organisation;
   // Les agents qui pilotent un navigateur portent un indicateur d'écran partagé sur leur poste.
-  const { browsers, activities, permissions, ceo: ceoDecisions } = useLiveWork();
+  const { browsers, activities, permissions, ceo: ceoDecisions, usage } = useLiveWork();
+  const offline = isBridgeOffline(useSharedBridgeConnection().state);
+  const usagePaused = usage.state.pause !== null;
+  const agentFlags = useMemo(
+    () => toAgentFlags(tasks, offices, usagePaused),
+    [tasks, offices, usagePaused],
+  );
   // Le CEO du bureau d'honneur (#89) : il lit pendant qu'il décide, puis fait un geste vers l'agent choisi.
   const ceoStage = useCeoStage(ceoDecisions.requests);
   // L'horloge avance d'une minute à l'autre : le compteur repart de zéro à minuit.
@@ -97,6 +108,16 @@ export function OfficeFloor({
     () => toOfficeRooms(offices, agentsByOffice, sharing),
     [offices, agentsByOffice, sharing],
   );
+  // Le même calcul que la scène, pour les lecteurs d'écran (la vue 3D leur est masquée).
+  const statuses = useMemo(
+    () =>
+      agentBubbles(computeFloorPlan(rooms), sceneActivities, {
+        offline,
+        flags: agentFlags,
+        ceoStage: ceoStage.mode,
+      }),
+    [rooms, sceneActivities, offline, agentFlags, ceoStage.mode],
+  );
   // Cellules proposées autour du bâtiment : déduites des bureaux de l'état (aucun appel réseau).
   // Pas de bureau stocké (chargement, API indisponible) : aucune, la scène montre le bureau par défaut.
   const freeSlots = useMemo(
@@ -104,19 +125,24 @@ export function OfficeFloor({
     [offices],
   );
   return (
-    <OfficeSceneBackdrop
-      rooms={rooms}
-      focusedOfficeId={focusedOfficeId}
-      onSelectOffice={focusOffice}
-      freeSlots={freeSlots}
-      ambianceAnimations={ambianceAnimations}
-      onCreateAt={onCreateAt}
-      onSelectAgent={onSelectAgent}
-      activities={sceneActivities}
-      selectedAgentId={selectedAgentId}
-      cameraCommands={cameraCommands}
-      ceo={ceo}
-      now={dayNow}
-    />
+    <>
+      <AgentStatusList entries={statuses} />
+      <OfficeSceneBackdrop
+        rooms={rooms}
+        focusedOfficeId={focusedOfficeId}
+        onSelectOffice={focusOffice}
+        freeSlots={freeSlots}
+        ambianceAnimations={ambianceAnimations}
+        onCreateAt={onCreateAt}
+        onSelectAgent={onSelectAgent}
+        activities={sceneActivities}
+        selectedAgentId={selectedAgentId}
+        cameraCommands={cameraCommands}
+        ceo={ceo}
+        now={dayNow}
+        offline={offline}
+        agentFlags={agentFlags}
+      />
+    </>
   );
 }

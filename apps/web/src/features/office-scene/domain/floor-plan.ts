@@ -18,6 +18,8 @@ export type { RoomKind } from "./room";
 /** Agent assis à un poste : seul ce que la scène en affiche (identité et couleur du marqueur). */
 export interface RoomOccupant {
   id: string;
+  /** Prénom affiché sur sa pastille. */
+  name?: string;
   color: string;
   /** L'agent pilote un navigateur : un indicateur d'écran partagé est posé sur son poste. */
   sharingScreen?: boolean;

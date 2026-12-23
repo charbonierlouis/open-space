@@ -13,7 +13,8 @@ export function toOfficeRooms(
   agentsByOffice: Readonly<
     Record<
       string,
-      readonly (Pick<Agent, "id" | "appearance"> & Partial<Pick<Agent, "kind">>)[] | undefined
+      | readonly (Pick<Agent, "id" | "appearance"> & Partial<Pick<Agent, "kind" | "name">>)[]
+      | undefined
     >
   >,
   /** Agents qui pilotent un navigateur : leur poste porte l'indicateur d'écran partagé. */
@@ -28,6 +29,7 @@ export function toOfficeRooms(
     ambiance: office.ambiance,
     occupants: (agentsByOffice[office.id] ?? []).map((agent) => ({
       id: agent.id,
+      ...(agent.name === undefined ? {} : { name: agent.name }),
       color: agent.appearance.color,
       ...(agent.kind === "ceo" ? { ceo: true as const } : {}),
       ...(sharingScreen.has(agent.id) ? { sharingScreen: true } : {}),

@@ -6,7 +6,8 @@ import { STANDING_HIP_Y } from "../domain/break-trip";
 import { CELL_WIDTH } from "../domain/building-grid";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
-import type { AgentBubble, RoomBadge } from "../domain/agent-bubble";
+import { PASTILLE_RANK, type AgentBubble, type RoomBadge } from "../domain/agent-bubble";
+import { AgentPastille } from "./agent-pastille";
 import type { HitVolume } from "../domain/characters";
 import {
   ACTION_LABEL_SCALE,
@@ -16,7 +17,7 @@ import {
   roomLabelElevation,
 } from "../domain/room-label";
 import { SCREEN_SHARE_HEAD_CLEARANCE } from "../domain/screen-share";
-import { RoomLabel, type LabelStyle } from "./room-label";
+import { RoomLabel } from "./room-label";
 
 /** Texte du bouton posé sur un emplacement libre. */
 export const NEW_ROOM_LABEL = "+ Nouvelle pièce ici";
@@ -178,13 +179,9 @@ export function FreeCellView({
   );
 }
 
-/** Zone cliquable d'une bulle (volume invisible autour d'elle). */
-const BUBBLE_HIT = 0.8;
-
 /**
- * Bulle au-dessus de la tête d'un agent : l'indicateur d'écran partagé (#121) ou l'action courante
- * (#8), en texte complet ou réduite à son picto. Un clic sélectionne l'agent (ouvre son panneau). Elle
- * est à l'intérieur du volume cliquable de la pièce : `clickPriority` fait céder la pièce.
+ * Pastille d'un agent : un clic (ou un toucher) ouvre son panneau, donc la vue en direct quand il
+ * partage son écran.
  */
 export function AgentBubbleView({
   bubble,
@@ -197,24 +194,18 @@ export function AgentBubbleView({
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const clickable = useClickable(onSelect, () => invalidate());
-  const style: LabelStyle =
-    bubble.kind === "screen-share"
-      ? "action"
-      : mode === "icon"
-        ? `bubble-icon-${bubble.tone}`
-        : `bubble-${bubble.tone}`;
   return (
     <group
       position={[bubble.position.x, 0, bubble.position.z]}
       userData={{ clickPriority: true }}
       {...clickable}
     >
-      <mesh visible={false} position={[0, bubble.elevation, 0]}>
-        <boxGeometry args={[BUBBLE_HIT, BUBBLE_HIT, BUBBLE_HIT]} />
-      </mesh>
-      <RoomLabel
-        text={mode === "icon" && bubble.kind === "activity" ? bubble.icon : bubble.label}
-        style={style}
+      <AgentPastille
+        spec={{
+          state: bubble.state,
+          ...(mode === "full" ? { lines: { name: bubble.name, text: bubble.text } } : {}),
+        }}
+        priority={PASTILLE_RANK[bubble.state]}
         position={[0, bubble.elevation, 0]}
       />
     </group>
@@ -257,12 +248,9 @@ export function RoomBadgeView({ badge, onSelect }: { badge: RoomBadge; onSelect:
       userData={{ clickPriority: true }}
       {...clickable}
     >
-      <mesh visible={false} position={[0, badge.elevation, 0]}>
-        <boxGeometry args={[BUBBLE_HIT, BUBBLE_HIT, BUBBLE_HIT]} />
-      </mesh>
-      <RoomLabel
-        text={badge.label}
-        style={badge.count > 1 ? `bubble-${badge.tone}` : `bubble-icon-${badge.tone}`}
+      <AgentPastille
+        spec={{ state: badge.state, ...(badge.count > 1 ? { count: badge.count } : {}) }}
+        priority={PASTILLE_RANK[badge.state]}
         position={[0, badge.elevation, 0]}
       />
     </group>
