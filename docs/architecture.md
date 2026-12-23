@@ -5149,7 +5149,8 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
 - **Protocole** : `PROTOCOL_VERSION` 22, `SKILL_LEVELS_PROTOCOL_VERSION` ; `task.assign.agent.skillLevels?`
   (au plus `MAX_SKILL_LEVELS`). Le site n'envoie `skillLevels` et ne propose « Toujours autoriser » sur
   `Skill` qu'à un bridge v22 (`skillLevelsSupported`, dérivé de la version négociée) ; un bridge v21 répond
-  par un simple accord.
+  par un simple accord. Les étapes de workflow portent les mêmes niveaux qu'une tâche simple
+  (`toAssignedAgent`, #271).
 - **Pas de liste des skills côté site** : les skills dépendent du dossier de la tâche, pas de l'agent. La
   fiche de l'agent n'affiche que les skills **réglées** (clés de `skillLevels`), issues de « Toujours
   autoriser » ou déjà enregistrées. Une liste complète pourra faire l'objet d'une issue de suite.
