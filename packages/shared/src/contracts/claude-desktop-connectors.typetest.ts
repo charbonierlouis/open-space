@@ -50,7 +50,7 @@ type OtherEntry = Extract<ClaudeDesktopConnectorEntry, { transport: "other" }>;
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
 
 export type ClaudeDesktopConnectorsTypeTests = [
-  Expect<Equal<typeof PROTOCOL_VERSION, 31>>,
+  Expect<Equal<typeof PROTOCOL_VERSION, 32>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION, 29>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION, 29>>,

@@ -43,7 +43,13 @@ export class FinishSession {
     this.browsers?.end(session);
     for (const event of events) {
       // Journal des fins : rejouées à une connexion tardive (`bridge.snapshot`).
-      if (event.kind === "TaskCompleted" || event.kind === "TaskFailed") this.log.record(event);
+      if (
+        event.kind === "TaskCompleted" ||
+        event.kind === "TaskFailed" ||
+        event.kind === "TaskQuestionAsked"
+      ) {
+        this.log.record(event);
+      }
       this.publisher.publish(event);
     }
     return true;
@@ -103,6 +109,15 @@ export class FinishSession {
       activityChanged(session, "error"),
     ]);
     if (ended && reason === "not_signed_in") void this.authHealth?.rejected();
+  }
+
+  /** L'agent attend une réponse (#326) : fin de la tentative, ni succès ni échec, agent au repos. */
+  ask(session: AgentSession, question: string): boolean {
+    const { agentId, taskId, attemptId } = session;
+    return this.execute(session, [
+      { kind: "TaskQuestionAsked", taskId, agentId, attemptId, question },
+      { kind: "AgentActivityChanged", agentId, activity: "idle" },
+    ]);
   }
 
   interrupt(session: AgentSession): void {

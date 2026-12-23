@@ -99,7 +99,7 @@ export type ClaudeConnectorsContractTypeTests = [
   // Protocole v27, rupture assumée : la plage se réduit à [27, 27] (v26 réservée à l'épopée #223,
   // jamais publiée sur `main`). Un pair plus ancien est refusé proprement (`protocol_mismatch`).
   // v28 (#297) : ajout pur (autorisation automatique), le minimum reste 27.
-  Expect<Equal<typeof PROTOCOL_VERSION, 31>>,
+  Expect<Equal<typeof PROTOCOL_VERSION, 32>>,
   Expect<Equal<typeof MIN_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,
   Expect<Equal<typeof CONTRACT_CLAUDE_CONNECTORS_PROTOCOL_VERSION, 27>>,

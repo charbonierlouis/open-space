@@ -36,8 +36,11 @@ describe("AssignTask : question de l'agent à l'utilisateur (#326)", () => {
     ]);
     expect(h.publisher.labels().slice(-2)).toEqual(["TaskQuestionAsked", "activity:idle"]);
     expect(launch.signal.aborted).toBe(true);
+    // La boucle n'est pas encore arrêtée : l'agent compte comme « en arrêt », pas comme actif.
+    expect([h.core.activeCount, h.core.stoppingCount]).toEqual([0, 1]);
+    launch.push({ kind: "failed", reason: "execution_error", message: "aborted" });
     await vi.waitFor(() => expect(h.core.runningCount).toBe(0));
-    expect(h.core.activeCount).toBe(0);
+    expect(h.core.stoppingCount).toBe(0);
     expect(h.publisher.ofKind("TaskFailed")).toEqual([]);
     expect(h.publisher.ofKind("TaskCompleted")).toEqual([]);
   });

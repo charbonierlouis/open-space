@@ -17,6 +17,7 @@ import {
   BROWSER_MCP_SERVER_NAME,
   DELIVERABLE_MCP_SERVER_NAME,
   ORGANISATION_MCP_SERVER_NAME,
+  QUESTION_MCP_SERVER_NAME,
   WORKSPACE_SKILLS_PLUGIN_NAME,
   SKILL_TOOL_NAME,
   skillNameOfToolInput,
@@ -24,6 +25,7 @@ import {
   permittedTools,
 } from "@open-space/shared/domain";
 import { errorMessage } from "../../domain/errors";
+import { ASK_USER_INSTRUCTIONS } from "../../domain/sessions/agent-question";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
@@ -36,6 +38,7 @@ import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
 import { createBrowserServer } from "./browser-server";
 import { createDeliverableServer } from "./deliverable-server";
 import { createOrganisationServer } from "./organisation-server";
+import { createQuestionServer } from "./question-server";
 import { createVerdictServer } from "./verdict-server";
 import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./workspace-skills-plugin";
 
@@ -171,6 +174,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         systemPromptAddition(spec),
         unavailableToolsNotice(unavailableTools),
         skillNotice,
+        callbacks.askUser ? ASK_USER_INSTRUCTIONS : undefined,
         isCheck ? VERDICT_INSTRUCTIONS : undefined,
       ]
         .filter((part) => part !== undefined)
@@ -246,6 +250,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         ...(callbacks.organisation
           ? { organisation: createOrganisationServer(callbacks.organisation) }
           : {}),
+        ...(callbacks.askUser ? { questions: createQuestionServer(callbacks.askUser) } : {}),
       }),
       // `permissionMode: "default"` est fixé par `userMcpOptions` (omis, le SDK retomberait sur « auto »).
       // Voit tous les appels d'outils : confinement au dossier de la tâche (refus), puis `ask`
@@ -295,6 +300,7 @@ function mcpOptions(
     verdict?: McpServerConfig;
     browser?: McpServerConfig;
     organisation?: McpServerConfig;
+    questions?: McpServerConfig;
     deliverables: McpServerConfig;
   },
 ): Pick<Options, "mcpServers" | "mcpServersDelivery" | "plugins"> {
@@ -307,6 +313,8 @@ function mcpOptions(
       tool.id === DELIVERABLE_MCP_SERVER_NAME ||
       // Nom réservé au serveur d'organisation (#212) : un connecteur ne le prend pas.
       tool.id === ORGANISATION_MCP_SERVER_NAME ||
+      // Nom réservé au serveur des questions (#326).
+      tool.id === QUESTION_MCP_SERVER_NAME ||
       // Nom réservé au plugin des skills de l'espace de travail (#209) : un plugin relié ne le prend pas.
       tool.id === WORKSPACE_SKILLS_PLUGIN_NAME
     ) {
@@ -339,6 +347,7 @@ function mcpOptions(
   if (internal.verdict) servers[VERDICT_SERVER_NAME] = internal.verdict;
   if (internal.browser) servers[BROWSER_MCP_SERVER_NAME] = internal.browser;
   if (internal.organisation) servers[ORGANISATION_MCP_SERVER_NAME] = internal.organisation;
+  if (internal.questions) servers[QUESTION_MCP_SERVER_NAME] = internal.questions;
   servers[DELIVERABLE_MCP_SERVER_NAME] = internal.deliverables;
   return {
     ...(Object.keys(servers).length > 0

@@ -30,6 +30,7 @@ import type { DiscoverInstalledTools } from "../../application/discover-installe
 import { supportsAgentActions } from "../../domain/organisation/protocol-support";
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
+import { supportsAgentQuestions } from "../../domain/sessions/agent-question";
 import { supportsClaudeLogin } from "../../domain/sessions/claude-login-support";
 import type { StartClaudeLogin } from "../../application/start-claude-login";
 import type { CheckModels } from "../../application/check-models";
@@ -181,7 +182,11 @@ export class CommandDispatcher {
         this.dispatchCeoChat(command, reply, context);
         return;
       case "assign":
-        this.deps.assignTask.execute(command.command);
+        // Question à l'utilisateur (#326) : offerte seulement si cette connexion sait la recevoir.
+        this.deps.assignTask.execute({
+          ...command.command,
+          canAskUser: supportsAgentQuestions(context.protocolVersion ?? PROTOCOL_VERSION),
+        });
         return;
       case "interrupt":
         this.deps.interruptAgent.execute(command.agentId);

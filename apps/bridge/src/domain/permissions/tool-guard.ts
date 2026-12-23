@@ -17,6 +17,7 @@ import {
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import { parseBrowserToolName } from "../browser/tool-input";
+import { ASK_USER_TOOL_NAME } from "../sessions/agent-question";
 import { DECLARE_DELIVERABLE_TOOL_NAME } from "../sessions/deliverable-tool";
 import { VERDICT_TOOL_NAME } from "../sessions/step-verdict";
 import { isReservedMcpServerName, normalizeMcpServerName } from "../connectors/mcp-server-name";
@@ -67,6 +68,8 @@ export interface ToolPolicy {
    * et `start_workflow` s'exécutent alors sans demande. Sans lui, ils sont demandés comme avant.
    */
   organisationWorkflows?: boolean;
+  /** La session peut poser une question à l'utilisateur (#326) : `ask_user` s'exécute sans demande. */
+  questions?: boolean;
   /**
    * Connecteurs Claude Code chargés dans la session (#290, D2), par nom normalisé de
    * `mcp__<serveur>__<outil>` : seuls leurs outils peuvent passer sans demande (serveur ouvert pour la
@@ -173,6 +176,8 @@ export function decideToolUse(
   if (policy.stepKind === "check" && toolName === VERDICT_TOOL_NAME) return { decision: "none" };
   // Déclaration d'un livrable (#124) : enregistre un chemin validé, sans effet de bord ni accès au contenu.
   if (toolName === DECLARE_DELIVERABLE_TOOL_NAME) return { decision: "none" };
+  // Question à l'utilisateur (#326) : termine la tentative, sans autre effet ; seulement si elle est offerte.
+  if (policy.questions === true && toolName === ASK_USER_TOOL_NAME) return { decision: "none" };
   // Outils du navigateur : jugés par leur gestionnaire, qui sait ce que vise l'action (#120).
   if (policy.browser && parseBrowserToolName(toolName) !== undefined) return { decision: "none" };
   // Outils d'organisation (#212) : lecture du contexte et création d'une tâche, toujours sans
