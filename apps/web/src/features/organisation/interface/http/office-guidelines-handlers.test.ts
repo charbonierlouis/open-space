@@ -51,15 +51,18 @@ async function setup() {
       officeId: office,
       guidelineId,
     });
-  const read = async () =>
+  /** Bureaux de l'utilisateur connecté (le bureau du CEO, créé avec l'entreprise, compris). */
+  const offices = async (): Promise<{ id: Id; kind: string; guidelines: unknown[] }[]> =>
     (await json(await handlers.listOffices(call("/api/offices"), deps))).offices;
-  return { world, deps, officeId, add, revise, remove, read };
+  /** Consignes du bureau « Tech », relues par l'API. */
+  const read = async () => (await offices()).find((office) => office.id === officeId)?.guidelines;
+  return { world, deps, officeId, add, revise, remove, offices, read };
 }
 
 describe("consignes de bureau : routes", () => {
   it("un bureau neuf n'a aucune consigne", async () => {
     const { read } = await setup();
-    expect((await read())[0].guidelines).toEqual([]);
+    expect(await read()).toEqual([]);
   });
 
   it("ajoute (201), modifie et supprime (200) : chaque réponse est le bureau à jour", async () => {
@@ -71,7 +74,7 @@ describe("consignes de bureau : routes", () => {
     expect(office).toMatchObject({ id: officeId, name: "Tech" });
     const [guideline] = office.guidelines;
     expect(guideline.text).toBe("Développement en TDD et DDD obligatoire");
-    expect((await read())[0].guidelines).toEqual([guideline]);
+    expect(await read()).toEqual([guideline]);
 
     const revised = await revise(guideline.id, "TDD obligatoire");
     expect(revised.status).toBe(200);
@@ -82,7 +85,7 @@ describe("consignes de bureau : routes", () => {
     const removed = await remove(guideline.id);
     expect(removed.status).toBe(200);
     expect((await json(removed)).office.guidelines).toEqual([]);
-    expect((await read())[0].guidelines).toEqual([]);
+    expect(await read()).toEqual([]);
   });
 
   it("422 avec le champ sur un texte vide ou trop long, 400 sur une forme inattendue", async () => {
@@ -94,7 +97,7 @@ describe("consignes de bureau : routes", () => {
     }
     expect((await add(12)).status).toBe(400);
     expect((await add(undefined)).status).toBe(400);
-    expect((await read())[0].guidelines).toEqual([]);
+    expect(await read()).toEqual([]);
   });
 
   it("la 21e consigne est refusée (409)", async () => {
@@ -106,7 +109,7 @@ describe("consignes de bureau : routes", () => {
       code: "guideline_limit_reached",
       message: "Limite de 20 consignes atteinte. Supprimez-en une pour en ajouter.",
     });
-    expect((await read())[0].guidelines).toHaveLength(20);
+    expect(await read()).toHaveLength(20);
   });
 
   it("404 sur un bureau ou une consigne inconnus, identifiant illisible compris", async () => {
@@ -126,9 +129,9 @@ describe("consignes de bureau : routes", () => {
   });
 
   it("le bureau du CEO refuse l'ajout (409)", async () => {
-    const { world, add } = await setup();
-    const { office } = await world.seedCeo("user-test");
-    const response = await add("X", office.id);
+    const { add, offices } = await setup();
+    const ceo = (await offices()).find((office) => office.kind === "ceo");
+    const response = await add("X", ceo?.id);
     expect(response.status).toBe(409);
     expect((await json(response)).error.code).toBe("ceo_office_locked");
   });
@@ -146,9 +149,9 @@ describe("consignes de bureau : routes", () => {
       expect(response.status).toBe(404);
       expect(await response.text()).not.toContain("Secret maison");
     }
-    expect(await read()).toEqual([]);
+    expect(await read()).toBeUndefined();
     world.currentUser.signIn("user-test");
-    expect((await read())[0].guidelines).toEqual([guideline]);
+    expect(await read()).toEqual([guideline]);
   });
 
   it("les ajouts comptent dans la limite de débit des créations", async () => {
@@ -159,9 +162,8 @@ describe("consignes de bureau : routes", () => {
   });
 
   it("l'équipe présentée au CEO ne contient pas les consignes", async () => {
-    const { world, deps, officeId, add } = await setup();
+    const { deps, officeId, add } = await setup();
     await add("Secret maison");
-    await world.seedCeo("user-test");
     await handlers.createAgent(
       call("/api/agents", "POST", {
         name: "Ada",

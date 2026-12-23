@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { officeFixture, taskFixture, toolFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  officeFixture,
+  taskFixture,
+  toolFixture,
+} from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { MAX_OFFICE_GUIDELINES } from "../domain/office-guideline";
@@ -16,6 +21,7 @@ const setup = async (guidelines = existing) => {
   const world = createOrganisationWorld();
   await world.put({
     offices: [officeFixture({ guidelines })],
+    agents: [agentFixture()],
     tasks: [taskFixture({ status: "in_progress", attempt: { id: "a", claimedAt: 1 } })],
   });
   const stored = () => world.uow.snapshot().offices[0]?.guidelines;
