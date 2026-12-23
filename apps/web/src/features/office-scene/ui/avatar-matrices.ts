@@ -138,7 +138,10 @@ const SHAPE_ORDER: readonly Shape[] = ["box", "sphere", "hemisphere", "cylinder"
  * agents : au plus 5 groupes, donc 5 appels de dessin, que l'étage compte 1 ou 50 agents.
  */
 export function layoutAvatars(
-  characters: readonly Pick<PlacedCharacter, "color" | "hairColor" | "skinColor" | "accessory">[],
+  characters: readonly Pick<
+    PlacedCharacter,
+    "color" | "hairColor" | "skinColor" | "accessory" | "hairStyle"
+  >[],
 ): AvatarGroup[] {
   const groups = new Map<string, AvatarGroup>();
   characters.forEach((character, index) => {

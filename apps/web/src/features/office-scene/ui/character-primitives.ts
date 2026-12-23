@@ -1,6 +1,6 @@
 import { STANDING_HIP_Y } from "../domain/break-trip";
 import type { PlacedCharacter } from "../domain/characters";
-import type { LocalPart } from "./primitives";
+import { shade, type LocalPart } from "./primitives";
 
 const PANTS = "#2f3b52";
 const SKIN = "#f2c9a0";
@@ -20,7 +20,10 @@ export const AGENT_HIPS = {
 };
 
 /** Ce qui distingue un agent des autres : tenue, cheveux, teint, accessoire (#8). */
-export type AgentLook = Pick<PlacedCharacter, "color" | "hairColor" | "skinColor" | "accessory">;
+export type AgentLook = Pick<
+  PlacedCharacter,
+  "color" | "hairColor" | "skinColor" | "accessory" | "hairStyle"
+>;
 
 /** Pièces de l'accessoire, dans le repère de la tête (donc déplacées avec elle). */
 function accessoryParts(look: AgentLook): LocalPart[] {
@@ -29,22 +32,24 @@ function accessoryParts(look: AgentLook): LocalPart[] {
       return [];
     case "glasses":
       return [
-        {
-          part: "glasses-lens",
-          offset: [-0.075, 0.76, -0.155],
-          size: [0.1, 0.07, 0.02],
-          color: ACCESSORY_DARK,
-        },
-        {
-          part: "glasses-lens",
-          offset: [0.075, 0.76, -0.155],
-          size: [0.1, 0.07, 0.02],
-          color: ACCESSORY_DARK,
-        },
+        ...[-0.065, 0.065].flatMap((x): LocalPart[] => [
+          {
+            part: "glasses-lens",
+            offset: [x, 0.788, -0.178],
+            size: [0.095, 0.014, 0.012],
+            color: ACCESSORY_DARK,
+          },
+          {
+            part: "glasses-rim",
+            offset: [x, 0.724, -0.178],
+            size: [0.095, 0.014, 0.012],
+            color: ACCESSORY_DARK,
+          },
+        ]),
         {
           part: "glasses-bridge",
-          offset: [0, 0.765, -0.155],
-          size: [0.05, 0.015, 0.02],
+          offset: [0, 0.765, -0.178],
+          size: [0.04, 0.012, 0.012],
           color: ACCESSORY_DARK,
         },
       ];
@@ -171,8 +176,8 @@ function propParts(): AvatarPart[] {
     {
       part: "folder",
       offset: [0, 0.6, -0.5],
-      size: [0.34, 0.03, 0.26],
-      color: "#f2b43a",
+      size: [0.3, 0.02, 0.36],
+      color: "#f4f1e8",
       joint: "fixed",
       prop: "folder",
       rotation: { x: -0.5, y: 0 },
@@ -210,12 +215,22 @@ function propParts(): AvatarPart[] {
   ];
 }
 
-/** Les pièces qui suivent la tête : crâne, cheveux et accessoire. */
+const HEAD_PARTS = [
+  "head",
+  "hair",
+  "eye",
+  "pupil",
+  "brow",
+  "mouth",
+  "nose",
+  "ear",
+  "glasses",
+  "cap",
+];
+
+/** Les pièces qui suivent la tête : crâne, visage, cheveux et accessoire. */
 export const isHeadPart = (part: string): boolean =>
-  part === "head" ||
-  part === "hair" ||
-  part.startsWith("glasses") ||
-  part.startsWith("cap") ||
+  HEAD_PARTS.some((name) => part === name || part.startsWith(`${name}-`)) ||
   part.startsWith("headset");
 
 /** Côté du bras mobile (manche ou main) auquel appartient la pièce ; `null` pour le reste. */
@@ -246,6 +261,133 @@ export function avatarPartsOf(look: AgentLook): AvatarPart[] {
   return [...body, ...standingLegs(), ...propParts()];
 }
 
+/** Visage sur le devant de la tête (-Z) : yeux, sourcils, nez, bouche et oreilles. */
+function faceParts(skin: string, hairColor: string): LocalPart[] {
+  return [
+    ...[-0.062, 0.062].flatMap((x): LocalPart[] => [
+      {
+        part: "eye",
+        shape: "sphere",
+        offset: [x, 0.755, -0.146],
+        size: [0.056, 0.05, 0.03],
+        color: "#ffffff",
+      },
+      { part: "pupil", offset: [x, 0.753, -0.164], size: [0.024, 0.03, 0.01], color: "#171212" },
+      {
+        part: "brow",
+        offset: [x, 0.8, -0.156],
+        size: [0.062, 0.016, 0.014],
+        color: shade(hairColor, 0.8),
+      },
+    ]),
+    {
+      part: "nose",
+      shape: "sphere",
+      offset: [0, 0.715, -0.162],
+      size: [0.036, 0.044, 0.04],
+      color: shade(skin, 0.92),
+    },
+    { part: "mouth", offset: [0, 0.665, -0.143], size: [0.062, 0.014, 0.012], color: "#8b4a3f" },
+    ...[-0.152, 0.152].map((x): LocalPart => ({
+      part: "ear",
+      shape: "sphere",
+      offset: [x, 0.735, 0],
+      size: [0.04, 0.08, 0.06],
+      color: skin,
+    })),
+  ];
+}
+
+/** Calotte commune, puis ce qui fait la silhouette de la coiffure. */
+function hairParts(style: AgentLook["hairStyle"], color: string): LocalPart[] {
+  const tuft = (
+    part: string,
+    offset: [number, number, number],
+    size: [number, number, number],
+  ): LocalPart => ({ part, shape: "sphere", offset, size, color });
+  const cap: LocalPart = {
+    part: "hair",
+    shape: "hemisphere",
+    offset: [0, 0.855, 0.015],
+    size: [0.33, 0.17, 0.33],
+    color,
+  };
+  const nape = tuft("hair-nape", [0, 0.775, 0.065], [0.31, 0.22, 0.2]);
+  switch (style) {
+    case "short":
+      return [cap, nape];
+    case "curly":
+      return [
+        cap,
+        nape,
+        ...(
+          [
+            [-0.1, 0.9, -0.07],
+            [0.02, 0.93, -0.09],
+            [0.11, 0.89, -0.05],
+            [-0.11, 0.91, 0.07],
+            [0.09, 0.92, 0.08],
+            [0, 0.95, 0.02],
+          ] as const
+        ).map(([x, y, z]) => tuft("hair-curl", [x, y, z], [0.13, 0.12, 0.13])),
+      ];
+    case "bun":
+      return [cap, nape, tuft("hair-bun", [0, 0.97, 0.1], [0.15, 0.15, 0.15])];
+    case "long":
+      return [cap, nape, tuft("hair-long", [0, 0.64, 0.11], [0.32, 0.34, 0.13])];
+  }
+}
+
+/** Barre inclinée reliant deux points : un segment de bras. */
+function limb(
+  part: string,
+  from: [number, number, number],
+  to: [number, number, number],
+  thickness: number,
+  color: string,
+): LocalPart {
+  // Pièce orientée le long de Z, inclinée par Rx · Ry (l'ordre de `writePartMatrix`).
+  const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]] as const;
+  const length = Math.hypot(...d);
+  const sign = d[2] < 0 ? -1 : 1;
+  const [x, y, z] = [(sign * d[0]) / length, (sign * d[1]) / length, (sign * d[2]) / length];
+  return {
+    part,
+    offset: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2],
+    size: [thickness, thickness, length],
+    color,
+    rotation: { x: Math.atan2(-y, z), y: Math.asin(x) },
+  };
+}
+
+/** Bras coudé : épaule, bras, coude, avant-bras et main ; `side` : -1 à gauche, 1 à droite. */
+function armParts(side: -1 | 1, color: string, skin: string, thickness: number): LocalPart[] {
+  const name = side < 0 ? "arm-left" : "arm-right";
+  const shoulder: [number, number, number] = [side * 0.21, 0.45, 0.01];
+  const elbow: [number, number, number] = [side * 0.29, 0.25, -0.2];
+  const wrist: [number, number, number] = [side * 0.23, 0.31, -0.55];
+  const joint = (part: string, offset: [number, number, number]): LocalPart => ({
+    part,
+    shape: "sphere",
+    offset,
+    size: [thickness, thickness, thickness],
+    color,
+  });
+  return [
+    limb(name, shoulder, elbow, thickness, color),
+    joint(`${name}-shoulder`, shoulder),
+    joint(`${name}-elbow`, elbow),
+    limb(`${name}-forearm`, elbow, wrist, thickness * 0.9, shade(color, 1.08)),
+    {
+      part: `${name}-hand`,
+      shape: "sphere",
+      offset: [side * 0.22, 0.32, -0.6],
+      size: [0.095, 0.08, 0.11],
+      color: skin,
+    },
+  ];
+}
+
 /**
  * Modèle d'un personnage assis, dans le repère de son **pivot** (les hanches, sur l'assise) : avant =
  * -Z (vers l'écran), y vers le haut. Les pièces mobiles sont nommées : `head`, `hair` et l'accessoire
@@ -255,40 +397,43 @@ export function avatarPartsOf(look: AgentLook): AvatarPart[] {
 export function agentAvatarParts(look: AgentLook): LocalPart[] {
   const { color, hairColor, skinColor } = look;
   return [
-    { part: "torso", offset: [0, 0.3, 0], size: [0.42, 0.55, 0.26], color },
+    { part: "torso", shape: "sphere", offset: [0, 0.31, 0], size: [0.43, 0.62, 0.31], color },
+    { part: "hips", offset: [0, 0.1, 0], size: [0.34, 0.16, 0.26], color: shade(color, 0.85) },
+    ...[-0.045, 0.045].map((x): LocalPart => ({
+      part: "collar",
+      offset: [x, 0.53, -0.115],
+      size: [0.06, 0.07, 0.03],
+      color: "#f8fafc",
+    })),
+    {
+      part: "neck",
+      shape: "sphere",
+      offset: [0, 0.6, 0],
+      size: [0.11, 0.12, 0.11],
+      color: skinColor,
+    },
     {
       part: "head",
       shape: "sphere",
       offset: [0, 0.74, -0.01],
-      size: [0.3, 0.3, 0.3],
+      size: [0.3, 0.32, 0.3],
       color: skinColor,
     },
-    {
-      part: "hair",
-      shape: "hemisphere",
-      offset: [0, 0.845, 0.02],
-      size: [0.33, 0.17, 0.33],
-      color: hairColor,
-    },
+    ...faceParts(skinColor, hairColor),
+    ...hairParts(look.hairStyle, hairColor),
     ...accessoryParts(look),
-    { part: "arm-left", offset: [-0.27, 0.34, -0.29], size: [0.1, 0.1, 0.62], color },
-    {
-      part: "arm-left-hand",
-      offset: [-0.27, 0.34, -0.62],
-      size: [0.09, 0.09, 0.09],
-      color: skinColor,
-    },
-    { part: "arm-right", offset: [0.27, 0.34, -0.29], size: [0.1, 0.1, 0.62], color },
-    {
-      part: "arm-right-hand",
-      offset: [0.27, 0.34, -0.62],
-      size: [0.09, 0.09, 0.09],
-      color: skinColor,
-    },
+    ...armParts(-1, color, skinColor, 0.115),
+    ...armParts(1, color, skinColor, 0.115),
     { part: "leg", offset: [-0.1, 0.07, -0.2], size: [0.16, 0.14, 0.44], color: PANTS },
     { part: "leg", offset: [0.1, 0.07, -0.2], size: [0.16, 0.14, 0.44], color: PANTS },
     { part: "leg", offset: [-0.1, -0.22, -0.4], size: [0.14, 0.5, 0.14], color: PANTS },
     { part: "leg", offset: [0.1, -0.22, -0.4], size: [0.14, 0.5, 0.14], color: PANTS },
+    ...[-0.1, 0.1].map((x): LocalPart => ({
+      part: "shoe",
+      offset: [x, -0.49, -0.44],
+      size: [0.15, 0.08, 0.24],
+      color: "#16181d",
+    })),
   ];
 }
 
@@ -309,21 +454,20 @@ export const CEO_SHOULDERS = AGENT_SHOULDERS;
  */
 export function ceoCharacterParts(hairColor: string): LocalPart[] {
   return [
-    { part: "torso", offset: [0, 0.3, 0], size: [0.46, 0.58, 0.28], color: SUIT },
-    { part: "shirt", offset: [0, 0.38, -0.141], size: [0.14, 0.4, 0.01], color: SHIRT },
-    { part: "tie", offset: [0, 0.34, -0.148], size: [0.05, 0.34, 0.01], color: TIE },
-    { part: "head", shape: "sphere", offset: [0, 0.74, -0.01], size: [0.3, 0.3, 0.3], color: SKIN },
+    { part: "torso", shape: "sphere", offset: [0, 0.31, 0], size: [0.47, 0.66, 0.32], color: SUIT },
+    { part: "shirt", offset: [0, 0.4, -0.156], size: [0.14, 0.4, 0.01], color: SHIRT },
+    { part: "tie", offset: [0, 0.37, -0.164], size: [0.05, 0.34, 0.01], color: TIE },
     {
-      part: "hair",
-      shape: "hemisphere",
-      offset: [0, 0.845, 0.02],
-      size: [0.33, 0.17, 0.33],
-      color: hairColor,
+      part: "head",
+      shape: "sphere",
+      offset: [0, 0.74, -0.01],
+      size: [0.3, 0.32, 0.3],
+      color: SKIN,
     },
-    { part: "arm-left", offset: [-0.27, 0.34, -0.29], size: [0.11, 0.11, 0.62], color: SUIT },
-    { part: "arm-left-hand", offset: [-0.27, 0.34, -0.62], size: [0.09, 0.09, 0.09], color: SKIN },
-    { part: "arm-right", offset: [0.27, 0.34, -0.29], size: [0.11, 0.11, 0.62], color: SUIT },
-    { part: "arm-right-hand", offset: [0.27, 0.34, -0.62], size: [0.09, 0.09, 0.09], color: SKIN },
+    ...faceParts(SKIN, hairColor),
+    ...hairParts("short", hairColor),
+    ...armParts(-1, SUIT, SKIN, 0.125),
+    ...armParts(1, SUIT, SKIN, 0.125),
     { part: "leg", offset: [-0.1, 0.07, -0.2], size: [0.17, 0.14, 0.44], color: SUIT },
     { part: "leg", offset: [0.1, 0.07, -0.2], size: [0.17, 0.14, 0.44], color: SUIT },
     { part: "leg", offset: [-0.1, -0.22, -0.4], size: [0.15, 0.5, 0.15], color: SUIT },

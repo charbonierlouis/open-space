@@ -7,7 +7,9 @@ import {
   isHeadPart,
   armSideOf,
   avatarPartsOf,
+  ceoCharacterParts,
 } from "./character-primitives";
+import { HAIR_STYLES } from "../domain/agent-look";
 
 const character = (overrides: Partial<PlacedCharacter> = {}): PlacedCharacter => ({
   agentId: "a",
@@ -15,6 +17,7 @@ const character = (overrides: Partial<PlacedCharacter> = {}): PlacedCharacter =>
   hairColor: "#2b1d14",
   skinColor: "#f2c9a0",
   accessory: "none",
+  hairStyle: "short",
   pivot: { x: 4, y: 0.54, z: 5 },
   rotationY: 0,
   ...overrides,
@@ -46,7 +49,10 @@ describe("agentAvatarParts : personnage d'agent animé (#8)", () => {
       expect(arm).toHaveLength(1);
       expect(arm[0]!.color).toBe("#e11d48");
       expect(named(`arm-${side}-hand`)).toHaveLength(1);
-      expect(arm[0]!.offset[0]).toBeCloseTo(AGENT_SHOULDERS[side as "left" | "right"][0]);
+      // Le bras part de l'épaule : son milieu reste du même côté, tout près.
+      expect(
+        Math.abs(arm[0]!.offset[0] - AGENT_SHOULDERS[side as "left" | "right"][0]),
+      ).toBeLessThan(0.05);
     }
   });
 
@@ -148,5 +154,47 @@ describe("avatarPartsOf : toutes les pièces d'un avatar instancié, accessoires
     expect(frame.offset[0]).toBeGreaterThan(0.4);
     expect(frame.offset[2]).toBeLessThan(-0.6);
     expect(frame.rotation?.x).toBeLessThan(0);
+  });
+});
+
+describe("agent détaillé de la maquette (#391)", () => {
+  const parts = agentAvatarParts(character());
+  const names = new Set(parts.map((p) => p.part));
+
+  it("a un visage sur le devant de la tête, qui suit la tête", () => {
+    for (const name of ["eye", "pupil", "brow", "mouth", "nose", "ear"]) {
+      expect(names, name).toContain(name);
+      expect(isHeadPart(name), name).toBe(true);
+    }
+    for (const eye of parts.filter((p) => p.part === "eye")) {
+      expect(eye.offset[2]).toBeLessThan(-0.12);
+    }
+  });
+
+  it("a des bras coudés : bras, coude, avant-bras et main, attachés à la même épaule", () => {
+    for (const side of ["left", "right"]) {
+      for (const suffix of ["", "-elbow", "-forearm", "-hand"]) {
+        const name = `arm-${side}${suffix}`;
+        expect(names, name).toContain(name);
+        expect(armSideOf(name)).toBe(side);
+      }
+    }
+  });
+
+  it("chaque coiffure a sa silhouette, entièrement attachée à la tête", () => {
+    const signatures = HAIR_STYLES.map((hairStyle) => {
+      const hair = agentAvatarParts(character({ hairStyle })).filter((p) =>
+        p.part.startsWith("hair"),
+      );
+      expect(hair.every((p) => isHeadPart(p.part))).toBe(true);
+      return hair.map((p) => `${p.part}@${p.offset.join()}`).join();
+    });
+    expect(new Set(signatures).size).toBe(HAIR_STYLES.length);
+  });
+
+  it("le CEO a le même visage que les agents", () => {
+    const ceo = new Set(ceoCharacterParts("#777777").map((p) => p.part));
+    for (const name of ["eye", "pupil", "brow", "mouth", "nose", "ear"])
+      expect(ceo).toContain(name);
   });
 });

@@ -589,6 +589,7 @@ function Floor({
       <AgentAvatarLayer
         plan={plan}
         activities={activities}
+        flags={agentFlags}
         selectedAgentId={selectedAgentId}
         onSelectAgent={onSelectAgent}
         life={life}

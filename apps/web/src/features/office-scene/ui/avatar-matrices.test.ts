@@ -17,6 +17,7 @@ const character = (id: string, x = 4, z = 5, rotationY = 0.7): PlacedCharacter =
   hairColor: "#2b1d14",
   skinColor: "#f2c9a0",
   accessory: "glasses",
+  hairStyle: "short",
   pivot: { x, y: 0.54, z },
   rotationY,
 });
@@ -60,6 +61,7 @@ describe("writePartMatrix : pivot × cap × articulation × pose × pièce", () 
     hairColor: "#111111",
     skinColor: "#f2c9a0",
     accessory: "headset",
+    hairStyle: "short",
   } as const;
   const parts = avatarPartsOf(look);
   const poses = (["rest", "typing", "reading", "thinking", "hand-raised", "error"] as const).map(
