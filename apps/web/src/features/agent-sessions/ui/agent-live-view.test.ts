@@ -35,6 +35,21 @@ const view = (over: Partial<Parameters<typeof agentLiveView>[0]> = {}) =>
   });
 
 describe("agentLiveView", () => {
+  it("tâche en attente d'une réponse (#328) : statut en texte, rien à interrompre", () => {
+    const waiting = task({ awaitingAnswer: true });
+    const v = view({ tasks: [waiting], activity: undefined });
+    expect(v.status).toEqual({ label: "Attend votre réponse", live: false });
+    expect(v.current).toBeNull();
+    expect(v.free?.message).toBe("Camille reprendra sa tâche avec votre réponse.");
+    expect(v.free?.recent[0]?.statusLabel).toBe("attend votre réponse");
+    // Une autre tâche tourne : c'est elle que montre « En direct ».
+    const other = view({
+      tasks: [waiting, task({ id: "t2", title: "Autre" })],
+      activity: { agentId: "a1", taskId: "t2", activity: "thinking", since: 0 },
+    });
+    expect(other.current?.title).toBe("Autre");
+  });
+
   it("statut en direct et carte de la tâche en cours", () => {
     const v = view();
     expect(v.status).toEqual({ label: "Lance une commande…", live: true });

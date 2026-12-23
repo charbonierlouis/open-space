@@ -3,6 +3,7 @@ import type { Agent, AgentChanges } from "../domain/agent";
 import type { AlwaysAllowed } from "./always-allow-tool";
 import type { BreakRoom } from "../domain/break-room";
 import type { CeoTeamMember } from "../domain/ceo-team";
+import type { PendingQuestionItem } from "./list-pending-questions";
 import type { TaskAssignment } from "../domain/dispatch";
 import type { TaskDeliverable } from "../domain/deliverable";
 import type { FloorSlot } from "../domain/floor-slot";
@@ -68,6 +69,12 @@ export type TaskCreationRequest = TaskDraft & {
 export type TaskStatusChange =
   | { readonly action: "approve" | "reset" | "retry" }
   | { readonly action: "rework"; readonly feedback?: string };
+
+/** Réponse à la question d'un agent (#260) ; `attemptId` : celui de la question affichée. */
+export interface QuestionAnswerRequest {
+  readonly attemptId: Id;
+  readonly answer: string;
+}
 
 /**
  * Les tâches lues. `truncated` : l'adapter s'est arrêté avant la dernière page (plafond de pages) ;
@@ -275,10 +282,21 @@ export interface OrganisationApi {
     taskId: Id,
     change: TaskStatusChange,
   ): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /**
+   * Répond à la question d'un agent, ce qui relance la tâche ; refus `question_not_pending` (déjà
+   * répondue, ou remplacée par une autre), `invalid`, `not_found`.
+   */
+  answerQuestion(
+    taskId: Id,
+    request: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /** Toutes les questions en attente (#262), la plus ancienne d'abord. */
+  listPendingQuestions(): Promise<Result<readonly PendingQuestionItem[], OrganisationApiFailure>>;
   /** Supprime une tâche (pas en cours) ; refus `task_in_progress`, `task_claimed`, `not_found`. */
   deleteTask(taskId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /**
-   * Relaie au serveur un `task.*` reçu du bridge (`started`, `completed`, `failed`, `rejected`).
+   * Relaie au serveur un `task.*` reçu du bridge (`started`, `completed`, `failed`, `question`,
+   * `rejected`).
    * L'application est idempotente côté serveur : `ignored` pour un doublon ou une exécution ancienne.
    */
   relayLifecycleEvent(

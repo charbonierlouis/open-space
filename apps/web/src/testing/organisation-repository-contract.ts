@@ -533,6 +533,29 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve la question en attente et les échanges ; liste les questions ouvertes (#327, #262)", async () => {
+        const uow = await create();
+        const pendingQuestion = { text: "Quelle base ?", askedAt: 42, attemptId: uid("att") };
+        const task = taskFixture({
+          status: "in_progress",
+          pendingQuestion,
+          exchanges: [{ question: "q", answer: "r", askedAt: 1, answeredAt: 2 }],
+        });
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          await tasks.save(task);
+          await tasks.save(taskFixture({ id: uid("task-2"), status: "in_progress" }));
+        });
+        // Relue dans une autre transaction : la question survit à un rechargement.
+        await uow.run(async ({ tasks }) => {
+          expect(await tasks.get(uid("task-1"))).toEqual(task);
+          expect(await tasks.listAwaitingAnswer()).toEqual([task]);
+          await tasks.save({ ...task, pendingQuestion: null });
+          expect(await tasks.listAwaitingAnswer()).toEqual([]);
+        });
+      });
+
       it("conserve la décision du CEO (justification, consigne, date), l'efface avec null", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {

@@ -40,6 +40,7 @@ const LOOKS: Record<PastilleState, Look> = {
   offline: { ...outlined("hors-ligne", MUTED), dashed: true },
   error: filled("erreur", "#ff7a88", "#240508"),
   permission: filled("accord", "#ffc457", "#1a1000"),
+  question: filled("question", "#ffc457", "#1a1000"),
   paused: outlined("pause", MUTED),
   screen_share: outlined("ecran", "#8b7cff"),
   done: outlined("termine", ACCENT),

@@ -92,8 +92,18 @@ describe("CommandDispatcher", () => {
   it("aiguille task.assign vers AssignTask", () => {
     const { calls, replies, dispatch } = setup();
     dispatch({ kind: "assign", command: ASSIGN });
-    expect(calls).toEqual([["assign", ASSIGN]]);
+    expect(calls).toEqual([["assign", { ...ASSIGN, canAskUser: true }]]);
     expect(replies).toEqual([]);
+  });
+
+  it("n'offre la question à l'utilisateur qu'à une connexion v32 ou plus (#326)", () => {
+    const { calls, dispatcher } = setup();
+    dispatcher.dispatch({ ok: true, command: { kind: "assign", command: ASSIGN } }, () => {}, {
+      origin: "o",
+      connectionId: "c",
+      protocolVersion: 31,
+    });
+    expect(calls).toEqual([["assign", { ...ASSIGN, canAskUser: false }]]);
   });
 
   it("aiguille agent.interrupt vers InterruptAgent", () => {

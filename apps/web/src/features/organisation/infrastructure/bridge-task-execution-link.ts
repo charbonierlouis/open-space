@@ -150,10 +150,19 @@ function toFailed(m: Record<string, unknown>): FinishedEvent | null {
   };
 }
 
+/** Question de l'agent (#326) : texte seulement ; ses règles (vide, longueur) sont au serveur. */
+function toQuestion(m: Record<string, unknown>): FinishedEvent | null {
+  const ref = toRunning(m);
+  return ref && typeof m.question === "string"
+    ? { type: "question", ...ref, question: m.question }
+    : null;
+}
+
 function toFinished(entry: unknown): FinishedEvent | null {
   if (!isObject(entry)) return null;
   if (entry.type === "task.completed") return toCompleted(entry);
   if (entry.type === "task.failed") return toFailed(entry);
+  if (entry.type === "task.question") return toQuestion(entry);
   return null;
 }
 
@@ -184,6 +193,8 @@ export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
       return toCompleted(m);
     case "task.failed":
       return toFailed(m);
+    case "task.question":
+      return toQuestion(m);
     case "task.rejected": {
       const ref = toRunning(m);
       if (!ref || typeof m.message !== "string") return null;

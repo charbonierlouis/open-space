@@ -533,6 +533,8 @@ class Session {
               (b.routine?.dueAt as number) - (a.routine?.dueAt as number) || (a.id < b.id ? 1 : -1),
           )
           .slice(0, limit),
+      listAwaitingAnswer: async () =>
+        byCreation(this.view().tasks.values()).filter((t) => t.pendingQuestion !== null),
       findByAgentRequest: async (requestId) =>
         [...this.view().tasks.values()].find((t) => t.createdByAgent?.requestId === requestId) ??
         null,

@@ -155,6 +155,7 @@ describe("navigateur piloté via WebSocket (#120)", () => {
       await vi.waitFor(() => expect(captured).toHaveLength(1));
       expect(Object.keys(captured[0]!.mcpServers ?? {})).toEqual([
         "open_space_browser",
+        "open_space_questions",
         "open_space_deliverables",
       ]);
       // task.started voyage par le socket : il peut arriver après la capture des options.

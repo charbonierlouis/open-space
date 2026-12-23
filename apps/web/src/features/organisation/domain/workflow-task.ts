@@ -101,6 +101,8 @@ export function finishWorkflowTask(
     feedback: input.feedback,
     reviewedResult: null,
     reviewedResultTruncated: false,
+    // Workflow arrêté pendant une question (#327) : elle est abandonnée avec lui.
+    pendingQuestion: null,
     failure: null,
     attempt: null,
     updatedAt: now,

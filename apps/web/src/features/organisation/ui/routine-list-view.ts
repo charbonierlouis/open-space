@@ -87,6 +87,12 @@ const RESULTS: Record<
   validated: { text: "validée", short: "✓ Validé", tone: "good", skipped: false },
   to_validate: { text: "à valider", short: "À valider", tone: "waiting", skipped: false },
   running: { text: "en cours", short: "En cours", tone: "waiting", skipped: false },
+  waiting_answer: {
+    text: "en attente de votre réponse",
+    short: "Attend votre réponse",
+    tone: "warning",
+    skipped: false,
+  },
   failed: { text: "en échec", short: "En échec", tone: "bad", skipped: false },
   skipped_computer_off: {
     text: "Ignorée car l'ordinateur était éteint",
@@ -103,6 +109,12 @@ const RESULTS: Record<
   skipped_previous_paused: {
     text: "Sautée car le workflow attend votre action",
     short: "Sautée · workflow en pause",
+    tone: "warning",
+    skipped: true,
+  },
+  skipped_previous_question: {
+    text: "Sautée car l'agent attend votre réponse",
+    short: "Sautée · réponse attendue",
     tone: "warning",
     skipped: true,
   },

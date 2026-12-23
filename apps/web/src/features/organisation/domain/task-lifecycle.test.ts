@@ -30,6 +30,8 @@ const task = (override: Partial<Task> = {}): Task => ({
   feedback: null,
   reviewedResult: null,
   reviewedResultTruncated: false,
+  pendingQuestion: null,
+  exchanges: [],
   ceoDecision: null,
   routine: null,
   createdByAgent: null,

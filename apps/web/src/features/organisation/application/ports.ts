@@ -323,6 +323,8 @@ export interface TaskRepository {
   findByAgentRequest(requestId: string): Promise<Task | null>;
   /** Tâches créées par un agent depuis cette tâche source, toutes tentatives confondues (#212). */
   countCreatedFromSource(sourceTaskId: Id): Promise<number>;
+  /** Tâches dont une question attend une réponse (#262), dans l'ordre de création. */
+  listAwaitingAnswer(): Promise<Task[]>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;

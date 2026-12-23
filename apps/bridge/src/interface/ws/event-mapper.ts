@@ -53,8 +53,12 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         }),
         finished: event.finished.map((finished) => {
           const mapped = toBridgeEvent(finished);
-          // Les fins sont des événements de tâche : le mapper ne renvoie que ces deux types.
-          if (mapped.type !== "task.completed" && mapped.type !== "task.failed") {
+          // Les fins sont des événements de tâche : le mapper ne renvoie que ces trois types.
+          if (
+            mapped.type !== "task.completed" &&
+            mapped.type !== "task.failed" &&
+            mapped.type !== "task.question"
+          ) {
             throw new Error(`fin de tâche inattendue : ${mapped.type}`);
           }
           return mapped;
@@ -123,6 +127,15 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         reason: event.reason,
         message: truncate(event.message).value,
         ...(event.usage ? { usage: event.usage } : {}),
+      };
+    case "TaskQuestionAsked":
+      return {
+        type: "task.question",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+        // Déjà bornée et neutralisée par le domaine : jamais coupée ici.
+        question: event.question,
       };
     case "AgentActivityChanged": {
       const detail = event.waitingFor

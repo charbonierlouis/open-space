@@ -224,6 +224,19 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "GET /api/tasks/pending-questions",
+      (d) => handlers.listPendingQuestions(request("/api/tasks/pending-questions", "GET"), d),
+    ],
+    [
+      "POST /api/tasks/:id/answer",
+      (d) =>
+        handlers.answerTaskQuestion(
+          request(`/api/tasks/${UNKNOWN}/answer`, "POST", { attemptId: UNKNOWN, answer: "x" }),
+          d,
+          { taskId: UNKNOWN },
+        ),
+    ],
+    [
       "POST /api/tasks/:id/ceo-assignment",
       (d) =>
         handlers.assignTaskFromCeo(
@@ -672,6 +685,11 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
       await handlers.deleteTask(call(path, "DELETE"), deps, { taskId: task }),
       await handlers.transitionTask(
         call(`${path}/transitions`, "POST", { action: "retry" }),
+        deps,
+        { taskId: task },
+      ),
+      await handlers.answerTaskQuestion(
+        call(`${path}/answer`, "POST", { attemptId: task, answer: "x" }),
         deps,
         { taskId: task },
       ),

@@ -1,4 +1,5 @@
 import type { BoardActions } from "@/features/organisation/ui/task-board-actions";
+import type { QuestionAnswerRequest } from "@/features/organisation/application/organisation-api";
 import type { TaskChangeFailure } from "@/features/organisation/application/task-commands-from-browser";
 import type { Result } from "@/features/organisation/domain/result";
 import type { TaskView } from "@/features/organisation/domain/task";
@@ -6,6 +7,18 @@ import type { TaskView } from "@/features/organisation/domain/task";
 type Outcome<T = TaskView> = Promise<Result<T, TaskChangeFailure>>;
 
 export type { BoardActions };
+
+/** Réponse à un agent (#260) : acceptée, elle rend la tâche répartissable, donc relance aussitôt. */
+export function answeringThenDispatch(
+  answer: (taskId: string, request: QuestionAnswerRequest) => Outcome,
+  requestDispatch: () => void,
+): (taskId: string, request: QuestionAnswerRequest) => Outcome {
+  return async (taskId, request) => {
+    const result = await answer(taskId, request);
+    if (result.ok) requestDispatch();
+    return result;
+  };
+}
 
 /**
  * Composition : demande une répartition au travail en direct dès qu'une tâche est prête à partir
