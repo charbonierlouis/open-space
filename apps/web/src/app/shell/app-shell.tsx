@@ -95,6 +95,9 @@ function PanelContent({
   onBuildingChange,
   onOfficeActionChange,
   onGoTo,
+  onOfficeHeadingChange,
+  onOfficeDirtyChange,
+  closeAttempt,
   onHired,
   onClose,
   onOpenShop,
@@ -115,6 +118,10 @@ function PanelContent({
   onBuildingChange: (building: boolean) => void;
   onOfficeActionChange: (busy: boolean) => void;
   onGoTo: () => void;
+  /** Vue « Consignes » de « Mes bureaux » : titre de fenêtre et saisie non enregistrée. */
+  onOfficeHeadingChange: (heading: { title: string; subtitle: string } | null) => void;
+  onOfficeDirtyChange: (dirty: boolean) => void;
+  closeAttempt: number;
   onHired: (agent: Agent, officeId: string) => void;
   onClose: () => void;
   onOpenShop: () => void;
@@ -141,6 +148,9 @@ function PanelContent({
           onBuild={onBuild}
           onGoTo={onGoTo}
           onBusyChange={onOfficeActionChange}
+          onHeadingChange={onOfficeHeadingChange}
+          onDirtyChange={onOfficeDirtyChange}
+          closeAttempt={closeAttempt}
           projectCatalogue={projectCatalogue}
           linked={linked}
         />
@@ -258,13 +268,19 @@ export function AppShell() {
   // Modifications non enregistrées de la fiche ouverte dans « Mon équipe », et tentatives de fermeture retenues.
   const [teamPending, setTeamPending] = useState(false);
   const [closeAttempt, setCloseAttempt] = useState(0);
+  // « Mes bureaux » : la vue « Consignes » change le titre et peut avoir une saisie en attente.
+  const [officeHeading, setOfficeHeading] = useState<{ title: string; subtitle: string } | null>(
+    null,
+  );
+  const [officeDraft, setOfficeDraft] = useState(false);
   // Emplacement des demandes d'autorisation dans la fenêtre « Mon équipe ».
   const [permissionHost, setPermissionHost] = useState<HTMLDivElement | null>(null);
 
   // Garde unique : toute action qui ferait quitter « Mon équipe » passe ici ; avec des modifications en
   // attente, la fenêtre reste ouverte et la fiche affiche l'avertissement (comme Échap).
   const request = (action: PanelAction) => {
-    if (guardPanelAction(openPanel, action, teamPending) === "warn") {
+    const pending = openPanel === "offices" ? officeDraft : teamPending;
+    if (guardPanelAction(openPanel, action, pending) === "warn") {
       setCloseAttempt((count) => count + 1);
       return false;
     }
@@ -437,6 +453,7 @@ export function AppShell() {
   const viewportWidth = useViewportWidth();
   const wideBar = viewportWidth >= WIDE_BAR_MIN_WIDTH;
   const view = openPanel ? PANEL_VIEWS[openPanel] : null;
+  const heading = openPanel === "offices" && officeHeading ? officeHeading : view;
   const blockedReason = closeBlockedReason(openPanel, { hiring, building, officeAction });
   const active = activeTab(openPanel, chatOpen);
   const agentCount = countAgents(organisation.agentsByOffice);
@@ -539,11 +556,11 @@ export function AppShell() {
         host={permissionsPlacement(openPanel) === "window" ? permissionHost : null}
         tasksRef={tasksRef}
       />
-      {openPanel && view && (
+      {openPanel && view && heading && (
         <ModalWindow
           key={openPanel}
-          title={view.title}
-          subtitle={view.subtitle}
+          title={heading.title}
+          subtitle={heading.subtitle}
           onClose={() => {
             // « Mon équipe » peut retenir la fermeture (modifications non enregistrées).
             if (!request({ type: "close" })) return false;
@@ -571,6 +588,9 @@ export function AppShell() {
             onBuildingChange={setBuilding}
             onOfficeActionChange={setOfficeAction}
             onGoTo={goToOffice}
+            onOfficeHeadingChange={setOfficeHeading}
+            onOfficeDirtyChange={setOfficeDraft}
+            closeAttempt={closeAttempt}
             onHired={agentHired}
             onClose={() => dispatch({ type: "close" })}
             onOpenShop={() => dispatch({ type: "open", panel: "shop" })}

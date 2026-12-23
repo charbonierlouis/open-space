@@ -38,6 +38,8 @@ export interface OfficeCardView {
   readonly needsProject: boolean;
   /** Fermer est possible côté navigateur : aucun agent (les tâches ne sont connues que du serveur). */
   readonly canClose: boolean;
+  /** Consignes du bureau (#445). */
+  readonly guidelineCount: number;
 }
 
 /** « 2 / 4 postes ». */
@@ -93,6 +95,7 @@ export function toOfficeCards(
       // Règle du domaine ; les tâches ne sont connues que du serveur, qui reste l'autorité.
       editable: !isCeoOffice(office),
       badge: officeBadge(office),
+      guidelineCount: office.guidelines.length,
       needsProject: !isCeoOffice(office) && !hasProject(office),
       canClose:
         ensureOfficeNotCeo(office).ok &&

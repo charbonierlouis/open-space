@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import { BreakRoomSection } from "./break-room-section";
 import { OfficeCard } from "./office-card";
+import { OfficeGuidelinesPanel } from "./office-guidelines-panel";
+import { guidelinesHeading, vanishedOfficeMessage } from "./office-guidelines-view";
 import { routinesRemovedByOfficeClosure } from "../domain/routine-removal";
 import { removalNotice } from "./routine-removal-view";
 import { useRoutines } from "./use-routines";
@@ -22,6 +24,9 @@ export function OfficesWindow({
   onBusyChange,
   projectCatalogue = null,
   linked = false,
+  onHeadingChange,
+  onDirtyChange,
+  closeAttempt = 0,
 }: {
   /** Projets de l'ordinateur relié, pour « Choisir un projet » (#138). */
   projectCatalogue?: ProjectCatalogue | null;
@@ -32,6 +37,12 @@ export function OfficesWindow({
   onGoTo: () => void;
   /** Une carte enregistre une action : la fenêtre ne doit pas se fermer avant son résultat. */
   onBusyChange?: (busy: boolean) => void;
+  /** La vue « Consignes » (#445) donne son titre à la fenêtre ; `null` : celui de « Mes bureaux ». */
+  onHeadingChange?: (heading: { title: string; subtitle: string } | null) => void;
+  /** Une consigne saisie n'est pas enregistrée : la fermeture est à retenir. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Compteur des fermetures retenues. */
+  closeAttempt?: number;
 }) {
   const { status, offices, agentsByOffice, focusOffice, updateOffice, closeOffice, reload } =
     useOrganisation();
@@ -55,8 +66,60 @@ export function OfficesWindow({
     busyChange.current?.(busyCards.current.size > 0);
   }, []);
 
+  // Bureau dont la vue « Consignes » est ouverte, avec son nom (annoncé s'il disparaît).
+  const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
+  const viewed = viewing ? offices.find((office) => office.id === viewing.id) : undefined;
+  // Au retour à la liste : le bouton à focaliser.
+  const returnTo = useRef<{ officeId: string | null } | null>(null);
+  const root = useRef<HTMLElement>(null);
+  const [vanishedCount, setVanishedCount] = useState(0);
+  useEffect(() => {
+    if (vanishedCount > 0) newButton.current?.focus();
+  }, [vanishedCount]);
+  // Bureau fermé ailleurs pendant la vue : retour à la liste (ajustement pendant le rendu).
+  const vanished = viewing !== null && status === "ready" && !viewed;
+  if (vanished) {
+    setViewing(null);
+    setVanishedCount((count) => count + 1);
+    setActionFailure(vanishedOfficeMessage(viewing.name));
+  }
+  const viewedName = viewed?.name;
+  useEffect(() => {
+    if (viewedName === undefined) return;
+    onHeadingChange?.(guidelinesHeading(viewedName));
+    return () => onHeadingChange?.(null);
+  }, [viewedName, onHeadingChange]);
+  useEffect(() => {
+    if (viewing !== null) return;
+    const target = returnTo.current;
+    if (!target) return;
+    returnTo.current = null;
+    const button = [
+      ...(root.current?.querySelectorAll<HTMLElement>("[data-guidelines]") ?? []),
+    ].find((element) => element.dataset.guidelines === target.officeId);
+    (button ?? newButton.current)?.focus();
+  }, [viewing]);
+  const guidelinesBusy = useCallback((busy: boolean) => cardBusy("guidelines", busy), [cardBusy]);
+  const reportDirty = useCallback((dirty: boolean) => onDirtyChange?.(dirty), [onDirtyChange]);
+
+  if (viewed && status === "ready") {
+    return (
+      <OfficeGuidelinesPanel
+        key={viewed.id}
+        office={viewed}
+        closeAttempt={closeAttempt}
+        onBusyChange={guidelinesBusy}
+        onDirtyChange={reportDirty}
+        onBack={() => {
+          returnTo.current = { officeId: viewed.id };
+          setViewing(null);
+        }}
+      />
+    );
+  }
+
   return (
-    <section aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
+    <section ref={root} aria-label="Mes bureaux" className="flex flex-col gap-4 text-left">
       {actionFailure && (
         <p role="alert" className="text-sm font-medium text-danger">
           {actionFailure}
@@ -93,6 +156,10 @@ export function OfficesWindow({
                 onGoTo={() => {
                   focusOffice(card.id);
                   onGoTo();
+                }}
+                onOpenGuidelines={() => {
+                  setActionFailure(null);
+                  setViewing({ id: card.id, name: card.name });
                 }}
                 onUpdate={(changes) => updateOffice(card.id, changes)}
                 onClose={() => closeOffice(card.id)}

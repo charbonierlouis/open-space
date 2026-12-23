@@ -14,6 +14,7 @@ import { AmbiancePicker } from "./ambiance-picker";
 import type { ProjectCatalogue } from "../application/project-catalogue";
 import { CHOOSE_PROJECT_LABEL, chooseProjectView, type OfficeCardView } from "./office-cards-view";
 import { describeActionFailure, routeActionFailure } from "./office-errors-view";
+import { guidelinesButton, guidelinesRemovalNotice } from "./office-guidelines-view";
 import { ambianceLabel } from "./office-options-view";
 import { OfficePreview } from "./office-preview";
 import { OfficeToolsPanel } from "./office-tools-panel";
@@ -32,6 +33,7 @@ export function OfficeCard({
   card,
   occupantColors,
   onGoTo,
+  onOpenGuidelines,
   onUpdate,
   onClose,
   closeNotice = null,
@@ -49,6 +51,8 @@ export function OfficeCard({
   linked?: boolean;
   occupantColors: readonly string[];
   onGoTo: () => void;
+  /** Ouvre la vue « Consignes » du bureau (#445). */
+  onOpenGuidelines: () => void;
   onUpdate: (changes: OfficeChanges) => Promise<Result<unknown, ChangeOfficeFailure>>;
   onClose: () => Promise<Result<void, ChangeOfficeFailure>>;
   /** Le bureau est fermé : la carte disparaît, l'appelant rend le focus. */
@@ -74,6 +78,8 @@ export function OfficeCard({
   const [ambiance, setAmbiance] = useState<Ambiance>(card.ambiance);
   const [project, setProject] = useState("");
   const chooseProject = chooseProjectView({ linked });
+  const guidelines = guidelinesButton(card.name, card.guidelineCount);
+  const guidelinesNotice = guidelinesRemovalNotice(card.guidelineCount);
   const cardRef = useRef<HTMLElement>(null);
   // Bouton qui a ouvert le panneau : il reprend le focus à sa fermeture.
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -307,6 +313,16 @@ export function OfficeCard({
               </button>
               <button
                 type="button"
+                data-guidelines={card.id}
+                aria-label={guidelines.accessibleName}
+                disabled={pending}
+                onClick={onOpenGuidelines}
+                className={BUTTON.secondary}
+              >
+                {guidelines.label}
+              </button>
+              <button
+                type="button"
                 aria-label={`Fermer : ${card.name}`}
                 aria-disabled={!card.canClose}
                 aria-describedby={card.canClose ? undefined : `${uid}-close-help`}
@@ -446,6 +462,11 @@ export function OfficeCard({
                 {closeNotice && (
                   <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
                     {closeNotice}
+                  </p>
+                )}
+                {guidelinesNotice && (
+                  <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+                    {guidelinesNotice}
                   </p>
                 )}
                 <div className="flex gap-2">
