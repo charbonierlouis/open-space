@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
-import { STANDING_HIP_Y } from "../domain/break-trip";
 import { CELL_WIDTH } from "../domain/building-grid";
+import type { ChatBubble } from "../domain/chat-layout";
 import { hasPriorityTarget, isClickWithoutDrag } from "../domain/click";
 import type { FreeCell, PlacedRoom } from "../domain/floor-plan";
 import { PASTILLE_RANK, type AgentBubble, type RoomBadge } from "../domain/agent-bubble";
@@ -16,7 +16,6 @@ import {
   roomLabelDisplay,
   roomLabelElevation,
 } from "../domain/room-label";
-import { SCREEN_SHARE_HEAD_CLEARANCE } from "../domain/screen-share";
 import { RoomLabel } from "./room-label";
 
 /** Texte du bouton posé sur un emplacement libre. */
@@ -212,12 +211,9 @@ export function AgentBubbleView({
   );
 }
 
-/** Hauteur de la bulle de discussion : au-dessus de la tête des deux agents debout. */
-const CHAT_ELEVATION = STANDING_HIP_Y + SCREEN_SHARE_HEAD_CLEARANCE;
-
 /** Bulle d'icônes de deux agents qui discutent (#249) : décorative, sans texte ni clic. */
-export function ChatBubbleView({ x, z }: { x: number; z: number }) {
-  return <RoomLabel text="•••" style="chat" position={[x, CHAT_ELEVATION, z]} />;
+export function ChatBubbleView({ bubble: { x, z, elevation } }: { bubble: ChatBubble }) {
+  return <RoomLabel text="•••" style="chat" position={[x, elevation, z]} />;
 }
 
 /**

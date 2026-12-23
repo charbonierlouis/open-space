@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { AgentFlags, AgentLiveState } from "../domain/agent-bubble";
+import type { ChatSpot } from "../domain/chat-layout";
 import type { FloorPlan } from "../domain/floor-plan";
-import { AmbianceLife, NO_CHATS, type AmbianceRuntime, type ChatSpot } from "./ambiance-life";
+import { AmbianceLife, NO_CHATS, type AmbianceRuntime } from "./ambiance-life";
 
 const BROWSER: AmbianceRuntime = {
   now: () => performance.now(),

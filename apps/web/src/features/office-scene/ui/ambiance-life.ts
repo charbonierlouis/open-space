@@ -9,6 +9,7 @@ import {
 } from "../domain/ambiance-state";
 import { buildAmbianceWorld, freeAgentsOf, worldKey } from "../domain/ambiance-world";
 import { bodyAt } from "../domain/break-trip";
+import type { ChatSpot } from "../domain/chat-layout";
 import type { FloorPlan } from "../domain/floor-plan";
 
 /** Horloge, aléa et minuteur du navigateur, injectés (tests sans attente). */
@@ -18,13 +19,6 @@ export interface AmbianceRuntime {
   random(): number;
   /** Programme un réveil unique ; renvoie son annulation. */
   schedule(delayMs: number, run: () => void): () => void;
-}
-
-/** Bulle d'icônes d'une discussion (#249), entre les deux agents. */
-export interface ChatSpot {
-  readonly key: string;
-  readonly x: number;
-  readonly z: number;
 }
 
 export const NO_CHATS: readonly ChatSpot[] = [];
@@ -118,9 +112,11 @@ export class AmbianceLife {
 
   private updateChats(now: number): void {
     const chats = chattingPairs(this.current, now).map(([a, b]): ChatSpot => {
-      const one = bodyAt(this.current.trips.get(a)!, now);
-      const other = bodyAt(this.current.trips.get(b)!, now);
-      return { key: `${a}|${b}`, x: (one.x + other.x) / 2, z: (one.z + other.z) / 2 };
+      const standing = (agentId: string) => {
+        const { x, z } = bodyAt(this.current.trips.get(agentId)!, now);
+        return { agentId, x, z };
+      };
+      return { key: `${a}|${b}`, agents: [standing(a), standing(b)] };
     });
     const same =
       chats.length === this.currentChats.length &&

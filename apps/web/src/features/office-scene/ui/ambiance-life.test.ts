@@ -147,6 +147,7 @@ describe("AmbianceLife : relie le planificateur à la scène (#346)", () => {
     expect(life.chats).toEqual([]);
     advance(40_000);
     expect(life.chats).toHaveLength(1);
+    expect(life.chats[0]!.agents.map((agent) => agent.agentId)).toEqual(["ada", "bob"]);
     const chats = life.chats;
     advance(100);
     expect(life.chats).toBe(chats);

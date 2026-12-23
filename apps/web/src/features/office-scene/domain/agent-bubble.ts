@@ -300,6 +300,27 @@ export interface SinglePastille {
 
 /** Inclinaison de la caméra isométrique par rapport à la verticale. */
 const CAMERA_POLAR = Math.acos(1 / Math.sqrt(3));
+/** Vue de la scène : zoom en pixels par unité (caméra orthographique) et cap. */
+export interface SceneView {
+  readonly zoom: number;
+  readonly azimuth: number;
+}
+
+/** Point de la scène à l'écran (px), à une translation près : `x` vers la droite, `y` vers le haut. */
+export function toScreen(
+  { x, z }: { readonly x: number; readonly z: number },
+  elevation: number,
+  { zoom, azimuth }: SceneView,
+): { x: number; y: number } {
+  const sin = Math.sin(azimuth);
+  const cos = Math.cos(azimuth);
+  const depth = x * sin + z * cos;
+  return {
+    x: (x * cos - z * sin) * zoom,
+    y: (elevation * Math.sin(CAMERA_POLAR) - depth * Math.cos(CAMERA_POLAR)) * zoom,
+  };
+}
+
 /** Pas (px) de la grille de recherche des recouvrements. */
 const GRID_PX = 256;
 
@@ -331,10 +352,8 @@ function gridKeys(box: Box): string[] {
  */
 export function resolveOverlaps(
   items: readonly SinglePastille[],
-  view: { readonly zoom: number; readonly azimuth: number },
+  view: SceneView,
 ): SinglePastille[] {
-  const sin = Math.sin(view.azimuth);
-  const cos = Math.cos(view.azimuth);
   const grid = new Map<string, Box[]>();
   const resolved = [...items];
   const byPriority = items
@@ -342,10 +361,7 @@ export function resolveOverlaps(
     .sort((a, b) => PASTILLE_RANK[a.item.bubble.state] - PASTILLE_RANK[b.item.bubble.state]);
   for (const { item, index } of byPriority) {
     const { position, elevation } = item.bubble;
-    const x = (position.x * cos - position.z * sin) * view.zoom;
-    const depth = position.x * sin + position.z * cos;
-    const bottom =
-      (elevation * Math.sin(CAMERA_POLAR) - depth * Math.cos(CAMERA_POLAR)) * view.zoom;
+    const { x, y: bottom } = toScreen(position, elevation, view);
     const boxOf = (width: number): Box => ({ left: x - width / 2, right: x + width / 2, bottom });
     let box = boxOf(item.mode === "full" ? estimatePastilleWidthPx(item.bubble) : PICTO_SIZE_PX);
     if (

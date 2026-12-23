@@ -4648,6 +4648,7 @@ bridge**.
   le coin café, `ambiance-world.ts` et `walk-route.ts` calculent les trajets, une fois par poste.
   `ui/ambiance-life.ts` n'a qu'un minuteur, réveillé au prochain événement : des images ne sont
   demandées que pendant une marche ou un étirement. L'ombre d'un agent qui marche reste à son point de départ jusqu'à son arrivée. Seul un agent dont la pastille dit « Disponible » part en pause (`freeAgentsOf`).
+  Pendant une discussion, `chat-layout.ts` met les deux pastilles en Picto, côte à côte, et la bulle « ••• » au-dessus d'elles (écarts en pixels).
   Réglage dans `features/settings` (navigateur), la préférence système « moins de mouvement » prime.
   La scène sait afficher la salle de pause (`breakRoomSlot`), que rien ne renseigne encore (#250).
 - **Horloge** : `useDayClock(pas)` (`useSyncExternalStore`) ne re-rend ses consommateurs que lorsque la

@@ -25,6 +25,7 @@ import {
   type DayLighting,
 } from "../domain/day-lighting";
 import type { CellSlot } from "../domain/building-grid";
+import { layoutChats } from "../domain/chat-layout";
 import { computeFloorPlan, type FloorPlan, type OfficeRoomInput } from "../domain/floor-plan";
 import { computeFraming, framingAreaKey } from "../domain/floor-framing";
 import { zoomBucket, zoomOfBucket } from "../domain/room-label";
@@ -509,9 +510,19 @@ function Floor({
     return { modes: singles, grouped };
   }, [bubbles, focusedOfficeId, zoom]);
   // La rotation de la caméra change les recouvrements : suivie par seuils, comme le zoom, et
-  // seulement quand une pastille « Complet » peut être réduite.
-  const azimuth = useAzimuthThreshold(modes.some((item) => item.mode === "full"));
-  const singles = useMemo(() => resolveOverlaps(modes, { zoom, azimuth }), [modes, zoom, azimuth]);
+  // seulement quand une pastille « Complet » peut être réduite ou pendant une discussion.
+  const azimuth = useAzimuthThreshold(
+    chats.length > 0 || modes.some((item) => item.mode === "full"),
+  );
+  const { singles, chatBubbles } = useMemo(() => {
+    const view = { zoom, azimuth };
+    const layout = layoutChats(modes, chats, view);
+    return { singles: resolveOverlaps(layout.pastilles, view), chatBubbles: layout.bubbles };
+  }, [modes, chats, zoom, azimuth]);
+  const chatting = useMemo(
+    () => new Set(chats.flatMap((chat) => chat.agents.map((agent) => agent.agentId))),
+    [chats],
+  );
   const badges = useMemo(() => groupBubblesByRoom(grouped), [grouped]);
 
   return (
@@ -535,17 +546,25 @@ function Floor({
           />
         );
       })}
-      {singles.map(({ bubble, mode }) => (
-        <AgentAnchor key={bubble.agentId} anchors={anchors} agentId={bubble.agentId}>
+      {singles.map(({ bubble, mode }) => {
+        const view = (
           <AgentBubbleView
+            key={bubble.agentId}
             bubble={bubble}
             mode={mode}
             onSelect={() => onSelectAgent(bubble.agentId)}
           />
-        </AgentAnchor>
-      ))}
-      {chats.map((chat) => (
-        <ChatBubbleView key={chat.key} x={chat.x} z={chat.z} />
+        );
+        // En discussion, la pastille est déjà placée là où l'agent se tient (`layoutChats`).
+        if (chatting.has(bubble.agentId)) return view;
+        return (
+          <AgentAnchor key={bubble.agentId} anchors={anchors} agentId={bubble.agentId}>
+            {view}
+          </AgentAnchor>
+        );
+      })}
+      {chatBubbles.map((bubble) => (
+        <ChatBubbleView key={bubble.key} bubble={bubble} />
       ))}
       {badges.map((badge) => (
         <RoomBadgeView
