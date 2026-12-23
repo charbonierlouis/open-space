@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { isCeoAgent } from "./ceo";
 import type { Office } from "./office";
-import { isClaimLive, isRunningElsewhere, type Task } from "./task";
+import { isClaimLive, isRunningElsewhere, isWorkedOn, type Task } from "./task";
 
 /**
  * Agent parmi lesquels le CEO choisit (#88). Même forme que `CeoTeamMember` du protocole
@@ -43,7 +43,7 @@ export function buildCeoTeam(
   const busyAgents = new Set<Id>();
   for (const task of tasks) {
     const active =
-      task.status === "in_progress" ||
+      isWorkedOn(task) ||
       (task.status === "todo" && (isRunningElsewhere(task) || isClaimLive(task, now)));
     if (active && task.agentId !== null) busyAgents.add(task.agentId);
   }

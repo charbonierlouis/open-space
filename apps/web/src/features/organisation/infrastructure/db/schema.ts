@@ -26,7 +26,13 @@ import type { WorkflowStep } from "../../domain/workflow";
 import type { StepRecord } from "../../domain/workflow-run";
 import { MISSED_POLICIES, ROUTINE_SKIP_REASONS } from "../../domain/routine";
 import type { RoutineSchedule } from "../../domain/routine-schedule";
-import type { CeoDecisionSource, TaskCeoDecision, TaskFailure } from "../../domain/task";
+import type {
+  CeoDecisionSource,
+  PendingQuestion,
+  TaskCeoDecision,
+  TaskExchange,
+  TaskFailure,
+} from "../../domain/task";
 
 // Schéma Postgres du contexte Organisation (docs/architecture.md, « Organisation (#5) »). Les
 // contraintes SQL ne sont qu'un filet : les invariants vivent dans le domaine. Clés `uuid` fournies
@@ -411,6 +417,13 @@ export const tasks = pgTable(
     // Résultat que ce retour commente (copié au rework, car `result` est effacé au démarrage) ; nul sans retour.
     reviewedResult: text("reviewed_result"),
     reviewedResultTruncated: boolean("reviewed_result_truncated").notNull().default(false),
+    // Question de l'agent qui attend une réponse (#327) ; nul sinon, et toujours hors de « en cours ».
+    pendingQuestion: jsonb("pending_question").$type<PendingQuestion>(),
+    // Questions déjà répondues (#260), bornées par le domaine : lues et écrites d'un bloc.
+    exchanges: jsonb("exchanges")
+      .$type<TaskExchange[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     // Décision du CEO qui a confié la tâche à son agent (#88) ; nul si elle n'est pas passée par lui.
     ceoDecision: jsonb("ceo_decision").$type<StoredCeoDecision>(),
     // Routine (#122) qui a créé la tâche et échéance qu'elle matérialise : vont ensemble ; l'unicité
@@ -470,6 +483,10 @@ export const tasks = pgTable(
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,
+    ),
+    check(
+      "tasks_pending_question_check",
+      sql`${table.pendingQuestion} IS NULL OR ${table.status} = 'in_progress'`,
     ),
     index("tasks_company_id_idx").on(table.companyId),
     index("tasks_office_id_status_idx").on(table.officeId, table.status),

@@ -9,6 +9,7 @@ import type { TaskProvenance, WorkflowProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
 import { MAX_TASK_FEEDBACK_LENGTH, validateUsage, type Task } from "./task";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
+import { askQuestion } from "./task-question";
 import {
   TOO_MANY_LOOPS_MESSAGE,
   agentOfStep,
@@ -70,6 +71,21 @@ export function applyWorkflowEvent(input: {
       run: launched,
       task: { ...task, attempt: { id: event.attemptId, claimedAt: now }, updatedAt: now },
       entries: [],
+    });
+  }
+
+  // Question de l'agent (#327) : l'étape retourne en attente (comme une limite d'utilisation), et la
+  // question ouverte de la tâche empêche sa répartition jusqu'à la réponse.
+  if (event.type === "question") {
+    const requeued = stepRequeued(run, { attemptId: event.attemptId, agentId: event.agentId }, now);
+    if (requeued.outcome === "ignored") return ok(IGNORED);
+    const asked = askQuestion(task, event, now);
+    if (!asked.ok) return asked.error.code === "invalid_transition" ? ok(IGNORED) : asked;
+    return ok({
+      outcome: "applied",
+      run: requeued.run,
+      task: asked.value,
+      entries: [taskActivity("task.question", task, now, asked.value.pendingQuestion?.text)],
     });
   }
 

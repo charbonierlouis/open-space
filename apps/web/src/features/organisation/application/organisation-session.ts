@@ -15,6 +15,7 @@ import type { LoadOrganisation, OrganisationSnapshot } from "./load-organisation
 import type { OpenOfficeFailure, OpenOfficeFromBrowser } from "./open-office-from-browser";
 import type {
   AgentRevisionRequest,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskStatusChange,
 } from "./organisation-api";
@@ -165,6 +166,7 @@ const STALE_TASK_CODES: readonly string[] = [
   "task_in_progress",
   "task_not_editable",
   "invalid_transition",
+  "question_not_pending",
 ];
 const isStaleTaskChange = (failure: TaskChangeFailure): boolean =>
   failure.kind === "unavailable" ||
@@ -689,6 +691,14 @@ export class OrganisationSession {
     change: TaskStatusChange,
   ): Promise<Result<TaskView, TaskChangeFailure>> {
     return this.writeTask(() => this.taskCommands.changeStatus(taskId, change));
+  }
+
+  /** Répond à la question d'un agent (#260) : la tâche répondue remplace l'ancienne dans l'état. */
+  answerQuestion(
+    taskId: Id,
+    request: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.answer(taskId, request));
   }
 
   /** Supprime une tâche (pas en cours) : elle quitte l'état sans rechargement. */

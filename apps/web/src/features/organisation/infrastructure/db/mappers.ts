@@ -233,6 +233,8 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   feedback: row.feedback,
   reviewedResult: row.reviewedResult,
   reviewedResultTruncated: row.reviewedResultTruncated,
+  pendingQuestion: row.pendingQuestion,
+  exchanges: row.exchanges,
   ceoDecision: row.ceoDecision
     ? { ...row.ceoDecision, source: readCeoDecisionSource(row.ceoDecision) }
     : null,
@@ -249,6 +251,7 @@ export const fromTask = ({
   ...task
 }: Task): Row<typeof tasks> => ({
   ...task,
+  exchanges: [...task.exchanges],
   createdByAgentId: createdByAgent?.agentId ?? null,
   createdByAgentSourceTaskId: createdByAgent?.sourceTaskId ?? null,
   createdByAgentDepth: createdByAgent?.depth ?? null,

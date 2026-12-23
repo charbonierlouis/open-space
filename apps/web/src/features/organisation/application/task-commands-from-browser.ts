@@ -1,9 +1,11 @@
 import type { Id } from "@open-space/shared/domain";
 import { err, ok, type Result } from "../domain/result";
 import { validateFeedback, validateTaskDraft, type TaskDraft, type TaskView } from "../domain/task";
+import { validateAnswer } from "../domain/task-question";
 import type {
   OrganisationApi,
   OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskStatusChange,
 } from "./organisation-api";
@@ -73,6 +75,16 @@ export class TaskCommandsFromBrowser {
       action: "rework",
       ...(feedback.value === null ? {} : { feedback: feedback.value }),
     });
+  }
+
+  /** Répond à la question d'un agent (#260) : une réponse vide ou trop longue ne part pas. */
+  async answer(
+    taskId: Id,
+    { attemptId, answer }: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, TaskChangeFailure>> {
+    const checked = validateAnswer(answer);
+    if (!checked.ok) return err(invalid(checked.error));
+    return this.api.answerQuestion(taskId, { attemptId, answer: checked.value });
   }
 
   remove(taskId: Id): Promise<Result<void, TaskChangeFailure>> {
