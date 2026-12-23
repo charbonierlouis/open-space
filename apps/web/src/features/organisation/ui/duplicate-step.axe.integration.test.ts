@@ -128,7 +128,7 @@ async function stylesheet(): Promise<string> {
 
 interface World {
   api: {
-    agents: { id: string; name: string; officeId: string; systemPrompt: string }[];
+    agents: { id: string; name: string; officeId: string; profileId: string | null }[];
     duplicated: { request: Record<string, unknown> }[];
     duplicateFailure: unknown;
     readFailure: unknown;
@@ -330,8 +330,8 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
           expect(await create(page).isDisabled()).toBe(true);
           await name.fill(proposed);
           await page.evaluate((taken) => {
-            const { api, session } = (window as unknown as { __WORLD__: any }).__WORLD__;
-            api.agents.push({ ...api.agents[0], id: "autre", name: taken, profileId: null });
+            const { api, session } = (window as unknown as { __WORLD__: World }).__WORLD__;
+            api.agents.push({ ...api.agents[0]!, id: "autre", name: taken, profileId: null });
             // Relecture silencieuse, comme pendant le travail en direct.
             return session.refresh();
           }, proposed);
