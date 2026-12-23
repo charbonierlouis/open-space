@@ -527,7 +527,11 @@ describe.skipIf(!available)("consignes de bureau (#445) : Chromium réel", () =>
               return !!box && rect.height > 1 && rect.top >= box.top && rect.bottom <= box.bottom;
             });
           for (let attempt = 0; attempt < 2; attempt += 1) {
-            await page.locator("[data-modal-scroll]").evaluate((el) => el.scrollTo(0, 0));
+            await page.locator("[data-modal-scroll]").evaluate(
+              // Au bas de la liste (saisie à l'écran), puis en haut (saisie hors écran).
+              (el, bottom) => el.scrollTo(0, bottom ? el.scrollHeight : 0),
+              attempt === 0,
+            );
             await button(page, "Fermer").click();
             await warning.waitFor();
             await expect.poll(visible).toBe(true);
