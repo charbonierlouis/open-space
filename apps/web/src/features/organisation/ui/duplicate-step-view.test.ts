@@ -17,6 +17,8 @@ import {
   duplicateStepTitle,
   duplicationWarning,
   initialInk,
+  refusedName,
+  rememberUncertain,
   seatLine,
   toolsOriginLine,
   duplicationColor,
@@ -238,8 +240,8 @@ describe("droits copiés depuis la source (#444)", () => {
   });
 
   it("l'encart dit ce qui demande l'accord puis ce qui se fait sans demander", () => {
-    expect(duplicationWarning({ source, copyName: "Alma", pronoun: "elle" })).toBe(
-      "Alma lèvera la main avant de lancer une commande. Elle modifiera des fichiers et utilisera la skill deploy sans vous demander.",
+    expect(duplicationWarning({ source, copyName: "Alma" })).toBe(
+      "Alma lèvera la main avant de lancer une commande. Alma modifiera des fichiers et utilisera la skill deploy sans vous demander.",
     );
   });
 
@@ -249,11 +251,11 @@ describe("droits copiés depuis la source (#444)", () => {
       requestableTools: [],
       toolApproval: "ask_always",
     });
-    expect(duplicationWarning({ source: auto, copyName: "", pronoun: "il" })).toBe(
+    expect(duplicationWarning({ source: auto, copyName: "" })).toBe(
       "La copie lancera des commandes sans vous demander.",
     );
     const reader = agentFixture({ requestableTools: [] });
-    expect(duplicationWarning({ source: reader, copyName: "Tom", pronoun: "il" })).toBe(
+    expect(duplicationWarning({ source: reader, copyName: "Tom" })).toBe(
       "Tom ne peut que lire : tout le reste lui est interdit.",
     );
   });
@@ -306,11 +308,44 @@ describe("libellés et échecs (#444)", () => {
   });
 
   it("échec sans réponse mais copie présente à la relecture : on le dit", () => {
-    const known = new Set(["src"]);
+    const uncertain = rememberUncertain(null, "Alma", new Set(["src"]));
     const copy = agentFixture({ id: "new", name: "Alma" });
-    expect(createdCopyName([rose, copy], known, "Alma")).toBe("Alma");
-    expect(createdCopyName([rose], known, "Alma")).toBeNull();
-    expect(createdCopyName([copy], new Set(["new"]), "Alma")).toBeNull();
+    expect(createdCopyName([rose, copy], uncertain)).toBe("Alma");
+    expect(createdCopyName([rose], uncertain)).toBeNull();
+    expect(createdCopyName([copy], rememberUncertain(null, "Alma", new Set(["new"])))).toBeNull();
+    expect(createdCopyName([copy], null)).toBeNull();
+  });
+
+  it("les envois incertains se cumulent : ids du premier, noms de tous", () => {
+    const first = rememberUncertain(null, "Alma", new Set(["src"]));
+    // Au second envoi la copie est déjà connue, et le nom a changé.
+    const both = rememberUncertain(first, "Wendy", new Set(["src", "new"]));
+    expect(createdCopyName([rose, agentFixture({ id: "new", name: "Alma" })], both)).toBe("Alma");
+    expect(createdCopyName([agentFixture({ id: "w", name: "Wendy" })], both)).toBe("Wendy");
+  });
+
+  it("le refus « nom pris » du serveur tient jusqu'à la relecture suivante", () => {
+    const seen = {};
+    expect(refusedName(null, seen)).toBeNull();
+    expect(refusedName({ name: "Alma", seen: null }, seen)).toBe("Alma");
+    expect(refusedName({ name: "Alma", seen }, seen)).toBe("Alma");
+    // Nouvelle liste relue : c'est elle qui dit désormais si le nom est pris.
+    expect(refusedName({ name: "Alma", seen }, {})).toBeNull();
+  });
+
+  it("outil retiré pendant la saisie : message sans identifiant", () => {
+    expect(
+      describeDuplicateFailure({
+        kind: "rejected",
+        code: "invalid",
+        field: "toolIds",
+        message: "Outils absents de la sélection du niveau supérieur : « docs ».",
+      }),
+    ).toEqual({
+      target: "tools",
+      message:
+        "Les outils disponibles ont changé : la sélection a été mise à jour. Vérifiez-la, puis réessayez.",
+    });
   });
 
   it("sous-titre, ligne de bureau et initiale lisible sur toutes les couleurs", () => {

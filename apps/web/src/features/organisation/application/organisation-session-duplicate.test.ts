@@ -109,6 +109,18 @@ describe("OrganisationSession.duplicateAgent (#444)", () => {
     expect(namesIn(session, "b")).toEqual(["Alice"]);
   });
 
+  it("outil retiré du bureau pendant la saisie : refus et liste relue", async () => {
+    const { api, session } = await setup();
+    api.companyToolIds = ["docs"];
+    api.offices[1] = { ...api.offices[1]!, toolAccess: { mode: "explicit", toolIds: [] } };
+    const result = await session.duplicateAgent("src", {
+      ...choices,
+      toolAccess: { mode: "explicit", toolIds: ["docs"] },
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid", field: "toolIds" } });
+    expect(session.getState().offices[1]?.toolAccess).toEqual({ mode: "explicit", toolIds: [] });
+  });
+
   it("partage la file des recrutements : une création à la fois, drapeau « hiring »", async () => {
     const api = new ControllableOrganisationApi();
     const session = createTestSession(api);

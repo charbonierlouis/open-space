@@ -77,7 +77,7 @@ if (variant.has("hold")) {
   api.duplicateAgent = async (...args) => { await gate; return create(...args); };
 }
 export const session = createTestSession(api);
-window.__WORLD__ = { api, session, release: () => release() };
+window.__WORLD__ = { api, tools, session, release: () => release() };
 `;
 
 const COMPOSE: Record<string, string> = {
@@ -187,11 +187,14 @@ interface World {
       toolAccess: { mode: string; toolIds?: string[] };
     }[];
     duplicated: { request: Record<string, unknown> }[];
+    companyToolIds: string[];
+    duplicateAgent(...args: unknown[]): Promise<unknown>;
     duplicateFailure: unknown;
     duplicatedDespiteFailure: boolean;
     readFailure: unknown;
   };
   session: { refresh(): Promise<void> };
+  tools: { remove(toolId: string): Promise<unknown> };
 }
 
 describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chromium réel", () => {
@@ -534,6 +537,125 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
             .waitFor();
           expect(await page.getByText(/n'a pas pu être créée/).count()).toBe(0);
           expect(await create(page).isDisabled()).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      const loseResponse = async (page: Page) => {
+        await world(page, (w) => {
+          w.api.duplicateFailure = { kind: "unavailable" };
+          w.api.duplicatedDespiteFailure = true;
+          w.api.readFailure = { kind: "unavailable" };
+        });
+        await create(page).click();
+        await page.getByRole("alert").filter({ hasText: "n'a pas pu être créée" }).waitFor();
+      };
+      const already = (page: Page) =>
+        page.getByRole("alert").filter({ hasText: "Xavier est pourtant déjà dans votre équipe" });
+
+      it("réponse perdue puis réessai refusé pour nom pris : la copie est reconnue, pas de seconde", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await loseResponse(page);
+          // La base revient pendant le second envoi : refus « nom pris », relecture réussie.
+          await world(page, (w) => {
+            w.api.duplicateFailure = null;
+            const send = w.api.duplicateAgent.bind(w.api);
+            w.api.duplicateAgent = (...args) => {
+              w.api.readFailure = null;
+              return send(...args);
+            };
+          });
+          await create(page).click();
+          await already(page).waitFor();
+          expect(await page.getByText("Ce nom est déjà pris.").count()).toBe(0);
+          expect(await create(page).isDisabled()).toBe(true);
+          expect(await world(page, (w) => w.api.agents.length)).toBe(3);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("réponse perdue puis nom changé : la liste est relue avant de renvoyer, une seule copie", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await loseResponse(page);
+          await name.fill("Wendy");
+          await world(page, (w) => {
+            w.api.duplicateFailure = null;
+            w.api.readFailure = null;
+          });
+          await create(page).click();
+          await already(page).waitFor();
+          expect(await world(page, (w) => w.api.duplicated.length)).toBe(1);
+          expect(await world(page, (w) => w.api.agents.length)).toBe(3);
+          expect(await hired(page)).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("nom refusé puis libéré (agent renommé) : il redevient utilisable à la relecture", async () => {
+        const page = await open(width, height);
+        try {
+          const name = await duplicate(page);
+          await name.fill("Xavier");
+          await world(page, (w) => {
+            w.api.agents.push({
+              ...w.api.agents[0]!,
+              id: "autre",
+              name: "Xavier",
+              profileId: null,
+            });
+          });
+          await create(page).click();
+          await page.getByText("Ce nom est déjà pris.").waitFor();
+          await page.evaluate(() => {
+            const { api, session } = (window as unknown as { __WORLD__: World }).__WORLD__;
+            api.agents.find((agent) => agent.id === "autre")!.name = "Yann";
+            return session.refresh();
+          });
+          await page.getByText("Ce nom est déjà pris.").waitFor({ state: "detached" });
+          expect(await name.getAttribute("aria-invalid")).toBe("false");
+          expect(await create(page).isDisabled()).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("outil retiré pendant la saisie : message clair, sélection réduite, nouvel envoi accepté", async () => {
+        const page = await open(width, height);
+        try {
+          await duplicate(page);
+          // Un choix de l'utilisateur : la sélection part alors avec la demande.
+          const veille = page.getByRole("switch", { name: "Veille" });
+          await veille.click();
+          await veille.click();
+          await page.evaluate(() => {
+            const { api, tools } = (window as unknown as { __WORLD__: World }).__WORLD__;
+            api.companyToolIds = ["web"];
+            return tools.remove("docs");
+          });
+          await create(page).click();
+          const alert = page
+            .getByRole("alert")
+            .filter({ hasText: "Les outils disponibles ont changé" });
+          await alert.waitFor();
+          expect(await alert.textContent()).not.toContain("docs");
+          await page.getByRole("switch", { name: "Documentation" }).waitFor({ state: "detached" });
+          await create(page).click();
+          await page.waitForFunction(
+            () => (window as unknown as { __HIRED__: unknown[] }).__HIRED__.length > 0,
+          );
+          expect(await world(page, (w) => w.api.duplicated.at(-1)?.request.toolAccess)).toEqual({
+            mode: "explicit",
+            toolIds: ["web"],
+          });
         } finally {
           await page.close();
         }
