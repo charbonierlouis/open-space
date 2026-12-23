@@ -6,10 +6,23 @@ import type { AgentActivity } from "@open-space/shared/domain";
  * mobiles de l'avatar, comme pour le CEO (#89).
  */
 export type PoseKind =
-  "rest" | "typing" | "terminal" | "reading" | "thinking" | "hand-raised" | "done" | "error";
+  | "rest"
+  | "typing"
+  | "terminal"
+  | "reading"
+  | "thinking"
+  | "hand-raised"
+  | "done"
+  | "error"
+  | "paused";
 
-/** Une activité (ou son absence : agent sans tâche) → la pose de l'avatar ; huit activités, huit poses. */
-export function poseKindFor(activity: AgentActivity | undefined): PoseKind {
+/**
+ * Une activité (ou son absence : agent sans tâche) → la pose de l'avatar ; huit activités, huit poses.
+ * `paused` (limite d'usage atteinte) prime, sauf sur une erreur ou une demande d'accord, comme la
+ * pastille.
+ */
+export function poseKindFor(activity: AgentActivity | undefined, paused = false): PoseKind {
+  if (paused && activity !== "error" && activity !== "waiting_permission") return "paused";
   switch (activity) {
     case "editing":
       return "typing";
@@ -102,7 +115,7 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
     case "thinking":
       out.headPitch = -0.12;
       out.headYaw = 0.3;
-      out.armRightPitch = 1.3;
+      out.armRightPitch = 1.05;
       out.thoughts = true;
       break;
     case "hand-raised":
@@ -112,6 +125,12 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
       out.headPitch = -0.15;
       out.armLeftPitch = 2.7;
       out.armRightPitch = 2.7;
+      break;
+    case "paused":
+      // Mains derrière la tête, renversé sur sa chaise.
+      out.headPitch = -0.2;
+      out.armLeftPitch = 2.45;
+      out.armRightPitch = 2.45;
       break;
     case "error":
       out.headPitch = 0.6;
