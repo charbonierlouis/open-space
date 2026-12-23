@@ -31,6 +31,7 @@ describe("openCeoOffice", () => {
       slot: { x: 0, y: 0 },
       ambiance: "carpet",
       toolAccess: { mode: "inherit" },
+      guidelines: [],
       createdAt: 5_000,
       updatedAt: 5_000,
     });
