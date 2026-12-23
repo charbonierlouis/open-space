@@ -77,10 +77,10 @@ describe("task.assign : consignes du bureau très longues (#445)", () => {
     );
 
     await vi.waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.options?.systemPrompt).toEqual({
-      type: "preset",
-      preset: "claude_code",
-      append: systemPrompt,
-    });
+    // Le bridge peut ajouter ses propres mentions après ce texte, jamais le couper ni le précéder.
+    const sent = calls[0]?.options?.systemPrompt as { append?: string };
+    expect(sent).toMatchObject({ type: "preset", preset: "claude_code" });
+    expect(sent.append?.slice(0, systemPrompt.length)).toBe(systemPrompt);
+    expect(sent.append?.slice(systemPrompt.length)).toMatch(/^(\n\n|$)/);
   });
 });
