@@ -1,5 +1,6 @@
 import type { FloorPlan } from "../domain/floor-plan";
 import {
+  buildDeskRugPrimitives,
   buildFloorPrimitives,
   buildFreeCellPrimitives,
   buildWallPrimitives,
@@ -17,8 +18,9 @@ export function buildScenePrimitives(plan: FloorPlan, focusedOfficeId: string | 
   return [
     ...plan.rooms.flatMap((room) => [
       ...buildFloorPrimitives(room, room.officeId !== null && room.officeId === focusedOfficeId),
+      ...buildDeskRugPrimitives(room),
       ...buildFurniturePrimitives(room),
-      ...buildWorkstationPrimitives(room.workstations),
+      ...buildWorkstationPrimitives(room.workstations, room.ambiance),
     ]),
     ...buildWallPrimitives(plan),
     ...buildCeoDecorPrimitives(plan),

@@ -18,15 +18,15 @@ export { CEO_ROOM_SCALE };
  * grandes baies vitrées sur la ville, bureau design, coin salon, plantes et écran mural.
  */
 export const CEO_STYLE: AmbianceStyle = {
-  floor: { pattern: "planks", colors: ["#e8cfa3", "#dfc294"] },
-  wallColor: "#e9eef5",
-  baseboardColor: "#ffffff",
+  floor: { pattern: "planks", colors: ["#765540", "#6a4a38"] },
+  wallColor: "#8d97ad",
+  baseboardColor: "#e4ddcc",
   windows: false,
   wallNeon: null,
   glassBays: true,
 };
 
-/** Poste du CEO, relatif au centre de la pièce : son bureau design, face au mur du fond (les baies). */
+/** Poste du CEO, relatif au centre de la pièce : son bureau design, tourné comme les autres postes. */
 export const CEO_DESK = { x: 0, z: -4.4 } as const;
 
 /** Plateau du bureau design : partagé par le modèle 3D et l'emprise utilisée par les tests de mobilier. */
@@ -35,13 +35,16 @@ export const CEO_DESK_FOOTPRINT = { width: 3.2, depth: 1.3 } as const;
 /** Recul du fauteuil derrière le plateau (dossier compris) et marge pour s'y asseoir. */
 const CEO_CHAIR_REACH = 1.6;
 
-/** Emprise du poste du CEO (plateau et fauteuil), relative au centre de la pièce. */
+/**
+ * Emprise du poste du CEO (plateau et fauteuil), relative au centre de la pièce. Au cap des postes
+ * (`DESK_ROTATION`), la largeur du plateau court le long de Z et le fauteuil recule vers -X.
+ */
 export function ceoDeskFootprint(): Footprint {
   return {
-    minX: CEO_DESK.x - CEO_DESK_FOOTPRINT.width / 2,
-    maxX: CEO_DESK.x + CEO_DESK_FOOTPRINT.width / 2,
-    minZ: CEO_DESK.z - CEO_DESK_FOOTPRINT.depth / 2,
-    maxZ: CEO_DESK.z + CEO_CHAIR_REACH,
+    minX: CEO_DESK.x - CEO_CHAIR_REACH,
+    maxX: CEO_DESK.x + CEO_DESK_FOOTPRINT.depth / 2,
+    minZ: CEO_DESK.z - CEO_DESK_FOOTPRINT.width / 2,
+    maxZ: CEO_DESK.z + CEO_DESK_FOOTPRINT.width / 2,
   };
 }
 
@@ -80,8 +83,26 @@ const lamp = (x: number, z: number): FurnitureItem => ({
  * des portes (milieu des quatre côtés) et du bureau, vérifié par les tests.
  */
 const CEO_FURNITURE_WITHOUT_SCREEN: readonly FurnitureItem[] = [
-  { kind: "rug", x: 0, z: -3.6, width: 6.4, depth: 3.6, rotationY: 0, color: "#2f3e55" },
-  { kind: "rug", x: -5.6, z: 4.6, width: 5.4, depth: 4.6, rotationY: 0, color: "#d9dde5" },
+  {
+    kind: "rug",
+    x: 0,
+    z: -3.6,
+    width: 6.4,
+    depth: 3.6,
+    rotationY: 0,
+    color: "#c9a227",
+    accent: "#222e4f",
+  },
+  {
+    kind: "rug",
+    x: -5.6,
+    z: 4.6,
+    width: 5.4,
+    depth: 4.6,
+    rotationY: 0,
+    color: "#8d97ad",
+    accent: "#3d4763",
+  },
   // Canapé face à l'écran (vers -X), table basse au centre, fauteuils de part et d'autre.
   {
     kind: "sofa",
@@ -90,7 +111,7 @@ const CEO_FURNITURE_WITHOUT_SCREEN: readonly FurnitureItem[] = [
     width: 3.2,
     depth: 1,
     rotationY: -Math.PI / 2,
-    color: "#3d4a63",
+    color: "#7a4a30",
   },
   { kind: "coffee-table", x: -5.6, z: 4.6, width: 1, depth: 2, rotationY: 0 },
   {
@@ -100,9 +121,9 @@ const CEO_FURNITURE_WITHOUT_SCREEN: readonly FurnitureItem[] = [
     width: 1.1,
     depth: 1.1,
     rotationY: Math.PI,
-    color: "#c9a227",
+    color: "#8a5a3f",
   },
-  { kind: "armchair", x: -5.6, z: 2, width: 1.1, depth: 1.1, rotationY: 0, color: "#c9a227" },
+  { kind: "armchair", x: -5.6, z: 2, width: 1.1, depth: 1.1, rotationY: 0, color: "#8a5a3f" },
   plant(-9.8, -8),
   plant(9.8, -8),
   plant(9.8, 8),

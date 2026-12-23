@@ -1,4 +1,5 @@
 import { CELL_DEPTH, CELL_WIDTH, DOOR_WIDTH, WALL_HEIGHT } from "../domain/building-grid";
+import type { AmbianceStyle } from "../domain/ambiance-furniture";
 import { roomStyleOf } from "../domain/ceo-office";
 import { computeBuildingWalls } from "../domain/building-walls";
 import type { FloorPlan, FreeCell, PlacedRoom } from "../domain/floor-plan";
@@ -77,6 +78,116 @@ export function buildFloorPrimitives(room: PlacedRoom, focused: boolean): Primit
 }
 
 /**
+ * Boîte plaquée sur un mur du fond : `along` le long du mur (X au nord, Z à l'ouest), `depth` sa
+ * distance au parement `inner`, `size` en [longueur, hauteur, épaisseur].
+ */
+function onWall(
+  side: "north" | "west",
+  inner: number,
+  part: string,
+  [along, y, depth]: [number, number, number],
+  [length, height, thickness]: [number, number, number],
+  color: string,
+  emissive = false,
+): Primitive {
+  return side === "north"
+    ? box(part, [along, y, inner + depth], [length, height, thickness], color, emissive)
+    : box(part, [inner + depth, y, along], [thickness, height, length], color, emissive);
+}
+
+/** Fenêtre : cadre blanc, ciel, verdure en bas, meneau central et appui. */
+function windowPrimitives(side: "north" | "west", along: number, inner: number): Primitive[] {
+  return [
+    onWall(side, inner, "window-frame", [along, 1.75, 0.015], [2.5, 1.5, 0.03], "#f6f4ee"),
+    onWall(side, inner, "window-glass", [along, 1.9, 0.03], [2.26, 0.96, 0.02], "#a9d4ec", true),
+    onWall(side, inner, "window-garden", [along, 1.24, 0.03], [2.26, 0.36, 0.02], "#b9d6b0", true),
+    onWall(side, inner, "window-mullion", [along, 1.72, 0.045], [0.09, 1.34, 0.03], "#f6f4ee"),
+    onWall(side, inner, "window-sill", [along, 0.96, 0.08], [2.66, 0.08, 0.16], "#dcd8cf"),
+  ];
+}
+
+/** Horloge, tableaux et lierre d'une ambiance, sur les murs du fond qui existent. */
+function wallDecorPrimitives(
+  style: AmbianceStyle,
+  side: "north" | "west",
+  center: number,
+  inner: number,
+): Primitive[] {
+  return (style.wallDecor ?? [])
+    .filter((decor) => decor.side === side)
+    .flatMap((decor) => {
+      const along = center + decor.offset;
+      const on = (
+        part: string,
+        dx: number,
+        y: number,
+        depth: number,
+        size: [number, number, number],
+        color: string,
+      ) => onWall(side, inner, part, [along + dx, y, depth], size, color);
+      switch (decor.kind) {
+        case "clock":
+          return [
+            on("clock-rim", 0, 2.1, 0.02, [0.5, 0.5, 0.04], "#2a2e3a"),
+            on("clock-face", 0, 2.1, 0.045, [0.4, 0.4, 0.02], "#fbf9f4"),
+            on("clock-hand", 0, 2.18, 0.06, [0.03, 0.17, 0.01], "#2a2e3a"),
+            on("clock-hand", 0.06, 2.1, 0.06, [0.13, 0.03, 0.01], "#2a2e3a"),
+          ];
+        case "picture":
+          return [
+            on("picture-frame", 0, 1.95, 0.02, [0.86, 1, 0.04], "#2a2e3a"),
+            on("picture-paper", 0, 1.95, 0.045, [0.74, 0.88, 0.02], "#f4f1e8"),
+            on("picture-art", -0.1, 2.02, 0.06, [0.34, 0.5, 0.01], decor.color ?? "#3f6e8c"),
+            on(
+              "picture-art",
+              0.14,
+              1.86,
+              0.07,
+              [0.3, 0.42, 0.01],
+              shade(decor.color ?? "#3f6e8c", 1.35),
+            ),
+          ];
+        case "ivy":
+          return Array.from({ length: 11 }, (_, i): Primitive => ({
+            ...on(
+              "ivy",
+              (i - 5) * 0.2,
+              2.75 - Math.abs(Math.sin(i * 1.7)) * 0.45,
+              0.1,
+              [0.3, 0.22, 0.14],
+              i % 2 === 0 ? "#4d6b45" : "#63a36a",
+            ),
+            shape: "sphere",
+          }));
+      }
+    });
+}
+
+/** Marge du tapis autour des centres des postes (bureau et chaise compris). */
+const RUG_MARGIN = { x: 1.7, z: 1.3 };
+
+/** Tapis sous les postes d'une pièce ; le bureau du CEO a le sien dans son mobilier. */
+export function buildDeskRugPrimitives(room: PlacedRoom): Primitive[] {
+  const rug = roomStyleOf(room).deskRug;
+  if (!rug || room.workstations.length === 0) return [];
+  const xs = room.workstations.map((station) => station.position.x);
+  const zs = room.workstations.map((station) => station.position.z);
+  const center = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
+  const span = (values: number[], margin: number) =>
+    Math.max(...values) - Math.min(...values) + 2 * margin;
+  const x = center(xs) - 0.3;
+  const z = center(zs);
+  const width = span(xs, RUG_MARGIN.x);
+  const depth = span(zs, RUG_MARGIN.z);
+  return [
+    box("desk-rug-border", [x, 0.008, z], [width, 0.016, depth], rug.border),
+    box("desk-rug", [x, 0.012, z], [width - 0.36, 0.016, depth - 0.36], rug.color),
+    box("desk-rug-line", [x, 0.014, z], [width - 0.8, 0.016, depth - 0.8], rug.border),
+    box("desk-rug", [x, 0.016, z], [width - 0.92, 0.016, depth - 0.92], rug.color),
+  ];
+}
+
+/**
  * Murs du bâtiment (règles dans `computeBuildingWalls`) : murs du fond avec plinthes, fenêtres et
  * néons selon l'ambiance, cloisons basses à porte (cadre et paillassons) entre voisines.
  */
@@ -95,6 +206,7 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
     const style = roomStyleOf(room);
     const { x: cx, z: cz } = room.center;
     const { width: CW, depth: CD } = room.room;
+    const cap = shade(style.wallColor, 1.12);
     if (side === "north") {
       const west = hasWall(room, "west");
       const inner = cz - CD / 2 + T;
@@ -108,15 +220,12 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
         ),
       );
       if (style.windows) {
-        for (const dx of [-3.6, 3.6]) {
-          out.push(
-            box("window-frame", [cx + dx, 1.75, inner + 0.015], [2.5, 1.4, 0.03], "#ffffff"),
-          );
-          out.push(
-            box("window-glass", [cx + dx, 1.75, inner + 0.03], [2.2, 1.1, 0.02], "#cfeeff", true),
-          );
+        for (const dx of style.windowOffsets?.north ?? [-3.6, 3.6]) {
+          out.push(...windowPrimitives("north", cx + dx, inner));
         }
       }
+      out.push(...wallDecorPrimitives(style, "north", cx, inner));
+      out.push(box("wall-cap", [cx, H + 0.03, cz - CD / 2 + T / 2], [CW, 0.06, T + 0.06], cap));
       if (style.wallNeon) {
         out.push(
           box(
@@ -145,15 +254,14 @@ export function buildWallPrimitives(plan: FloorPlan): Primitive[] {
         ),
       );
       if (style.windows) {
-        for (const dz of [-2.6, 2.6]) {
-          out.push(
-            box("window-frame", [inner + 0.015, 1.75, cz + dz], [0.03, 1.4, 2.5], "#ffffff"),
-          );
-          out.push(
-            box("window-glass", [inner + 0.03, 1.75, cz + dz], [0.02, 1.1, 2.2], "#cfeeff", true),
-          );
+        for (const dz of style.windowOffsets?.west ?? [-2.6, 2.6]) {
+          out.push(...windowPrimitives("west", cz + dz, inner));
         }
       }
+      out.push(...wallDecorPrimitives(style, "west", cz, inner));
+      out.push(
+        box("wall-cap", [cx - CW / 2 + T / 2, H + 0.03, centerZ], [T + 0.06, 0.06, length], cap),
+      );
       if (style.wallNeon) {
         out.push(
           box(

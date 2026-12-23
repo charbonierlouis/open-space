@@ -12,6 +12,12 @@ const SPACING_Z = 3.6;
 const MARGIN = 2.2;
 const WALL_HEIGHT = 3;
 
+/**
+ * Cap des postes : l'agent fait face à +X (son avant est -Z local), donc au trois quarts face à la
+ * caméra, écran sur sa gauche : la composition de la maquette (#390).
+ */
+export const DESK_ROTATION = -Math.PI / 2;
+
 export interface Workstation {
   id: string;
   /** Position du centre du bureau, au sol (plan XZ). */
@@ -39,7 +45,7 @@ export function clampWorkstationCount(seats: number): number {
 
 /**
  * Disposition du bureau : postes en grille (1 rangée jusqu'à 3 postes, 2 rangées au-delà), chaque
- * rangée centrée sur l'origine, tous tournés vers le mur du fond ; pièce dérivée de la grille.
+ * rangée centrée sur l'origine, tous au même cap (`DESK_ROTATION`) ; pièce dérivée de la grille.
  */
 export function computeOfficeLayout(office: Pick<Office, "seats">): OfficeLayout {
   const count = clampWorkstationCount(office.seats);
@@ -57,7 +63,7 @@ export function computeOfficeLayout(office: Pick<Office, "seats">): OfficeLayout
         x: (column - (inRow - 1) / 2) * SPACING_X,
         z: (row - (rows - 1) / 2) * SPACING_Z,
       },
-      rotationY: 0,
+      rotationY: DESK_ROTATION,
     });
   }
 

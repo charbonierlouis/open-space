@@ -9,7 +9,12 @@ import { computeBuildingWalls } from "./building-walls";
 import { CEO_DESK, roomFurnitureOf } from "./ceo-office";
 import { findCoffeeCorner, type CoffeeCorner } from "./coffee-corner";
 import { DEFAULT_SEATS } from "./default-office";
-import { clampWorkstationCount, computeOfficeLayout, type Workstation } from "./office-layout";
+import {
+  clampWorkstationCount,
+  computeOfficeLayout,
+  DESK_ROTATION,
+  type Workstation,
+} from "./office-layout";
 import type { RoomDimensions, RoomKind } from "./room";
 
 export type { Footprint } from "./building-grid";
@@ -168,7 +173,7 @@ export function computeFloorPlan(
       // Le bureau du CEO n'a qu'un poste : son bureau design, occupé par le CEO.
       const stations: (Workstation & { design?: "ceo" })[] =
         kind === "ceo"
-          ? [{ id: "ceo-desk", position: { ...CEO_DESK }, rotationY: 0, design: "ceo" }]
+          ? [{ id: "ceo-desk", position: { ...CEO_DESK }, rotationY: DESK_ROTATION, design: "ceo" }]
           : kind === "break"
             ? []
             : layout.workstations;

@@ -63,6 +63,8 @@ interface UnsavedReply {
 
 export interface ProposalProgress {
   readonly busy: boolean;
+  /** L'appel en cours est un refus : rien ne se crée. */
+  readonly declining?: boolean;
   readonly error: string | null;
 }
 
@@ -634,7 +636,7 @@ export class CeoChat {
   /** « Non merci » ou « Refuser » : rien ne sera créé. */
   async decline(messageId: Id): Promise<void> {
     if (this.state.proposals[messageId]?.busy) return;
-    this.setProposal(messageId, { busy: true, error: null });
+    this.setProposal(messageId, { busy: true, declining: true, error: null });
     const result = await this.deps.conversation.decline(messageId);
     if (!result.ok) {
       this.setProposal(messageId, { busy: false, error: describe(result.error) });

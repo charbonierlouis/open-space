@@ -4,7 +4,16 @@ import { COUNTER_HEIGHT, WAITING_DEPTH } from "../domain/coffee-corner";
 import type { PlacedRoom } from "../domain/floor-plan";
 import { placeParts, shade, type LocalPart, type Primitive } from "./primitives";
 
-const BOOK_COLORS = ["#c0392b", "#2e86c1", "#d4ac0d", "#27ae60", "#8e44ad", "#e67e22", "#16a085"];
+const BOOK_COLORS = ["#b9534a", "#3f6e8c", "#d9a441", "#5b7f57", "#7a5a8c", "#e8e4da"];
+
+/** Feuillage : [x, y, z, largeur, hauteur, teinte] autour du pot. */
+const LEAVES: readonly [number, number, number, number, number, string][] = [
+  [0, 0.9, 0, 0.26, 0.82, "#3f7a54"],
+  [-0.2, 0.76, 0.06, 0.24, 0.52, "#63a36a"],
+  [0.2, 0.8, -0.04, 0.24, 0.6, "#4f8f5f"],
+  [0.06, 0.68, 0.2, 0.3, 0.36, "#63a36a"],
+  [-0.08, 0.98, -0.16, 0.2, 0.46, "#4f8f5f"],
+];
 
 const COFFEE_MACHINE = "#8a929c";
 const CREAM = "#fafafa";
@@ -12,50 +21,38 @@ const CREAM = "#fafafa";
 /** Modèle d'un meuble dans son repère (centre de l'emprise, face à +Z, y vers le haut). */
 const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
   plant: () => [
-    {
-      part: "plant-pot",
-      shape: "cylinder",
-      offset: [0, 0.18, 0],
-      size: [0.46, 0.36, 0.46],
-      color: "#b5653a",
-    },
-    {
+    { part: "plant-pot", offset: [0, 0.22, 0], size: [0.44, 0.44, 0.44], color: "#a35b41" },
+    { part: "plant-pot-rim", offset: [0, 0.47, 0], size: [0.54, 0.08, 0.54], color: "#b9674a" },
+    ...LEAVES.map(([x, y, z, width, height, color]): LocalPart => ({
       part: "plant-leaves",
       shape: "sphere",
-      offset: [0, 0.72, 0],
-      size: [0.75, 0.7, 0.75],
-      color: "#4fa05a",
-    },
-    {
-      part: "plant-leaves",
-      shape: "sphere",
-      offset: [0.12, 1.12, 0.05],
-      size: [0.44, 0.44, 0.44],
-      color: "#63b86a",
-    },
+      offset: [x, y, z],
+      size: [width, height, width],
+      color,
+    })),
   ],
   lamp: () => [
     {
       part: "lamp-base",
       shape: "cylinder",
-      offset: [0, 0.02, 0],
-      size: [0.3, 0.04, 0.3],
-      color: "#3f3f46",
+      offset: [0, 0.03, 0],
+      size: [0.38, 0.06, 0.38],
+      color: "#2b3040",
     },
     {
       part: "lamp-pole",
       shape: "cylinder",
-      offset: [0, 0.79, 0],
-      size: [0.05, 1.5, 0.05],
-      color: "#3f3f46",
+      offset: [0, 0.95, 0],
+      size: [0.05, 1.8, 0.05],
+      color: "#3a4052",
     },
     {
       part: "lamp-shade",
-      shape: "sphere",
+      shape: "cylinder",
       emissive: true,
-      offset: [0, 1.62, 0],
-      size: [0.4, 0.32, 0.4],
-      color: "#ffe9a8",
+      offset: [0, 1.98, 0],
+      size: [0.46, 0.34, 0.46],
+      color: "#f2d9a6",
     },
   ],
   arcade: ({ width, depth, color }) => [
@@ -63,13 +60,13 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       part: "arcade-body",
       offset: [0, 0.55, 0],
       size: [width * 0.9, 1.1, depth * 0.9],
-      color: "#26307a",
+      color: "#4e3563",
     },
     {
       part: "arcade-body",
       offset: [0, 1.5, -0.1],
       size: [width * 0.9, 0.8, depth * 0.62],
-      color: "#26307a",
+      color: "#4e3563",
     },
     {
       part: "arcade-screen",
@@ -83,7 +80,7 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       emissive: true,
       offset: [0, 1.98, -0.04],
       size: [width * 0.9, 0.2, depth * 0.6],
-      color: color ?? "#ff3df2",
+      color: color ?? "#8fc3c9",
     },
     {
       part: "arcade-panel",
@@ -140,13 +137,13 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       },
     ];
   },
-  rug: ({ width, depth, color }) => [
+  rug: ({ width, depth, color, accent }) => [
     { part: "rug", offset: [0, 0.015, 0], size: [width, 0.03, depth], color: color ?? "#c0664f" },
     {
       part: "rug-inner",
       offset: [0, 0.035, 0],
       size: [width - 0.5, 0.02, depth - 0.5],
-      color: shade(color ?? "#c0664f", 1.25),
+      color: accent ?? shade(color ?? "#c0664f", 1.25),
     },
   ],
   bench: ({ width, depth }) => [
@@ -201,6 +198,12 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
       size: [0.8, 0.05, 0.01],
       color: "#16a34a",
     },
+    ...["#f7d65c", "#f09bb0", "#9fd6a8", "#98c4ee"].map((color, i): LocalPart => ({
+      part: "whiteboard-note",
+      offset: [-width / 2 + 0.3 + i * 0.27, 1.82 - (i % 2) * 0.08, depth * 0.06 + 0.035],
+      size: [0.2, 0.22, 0.01],
+      color,
+    })),
     {
       part: "whiteboard-leg",
       offset: [-(width / 2 - 0.15), 0.38, 0],
@@ -381,20 +384,38 @@ const MODELS: Record<FurnitureKind, (item: FurnitureItem) => LocalPart[]> = {
     ];
   },
   bookshelf: ({ width, depth }) => {
-    const books: LocalPart[] = [];
-    for (const [row, y] of [0.5, 1.0, 1.5].entries()) {
-      for (let i = 0; i < 6; i += 1) {
-        books.push({
-          part: "bookshelf-book",
-          offset: [-width / 2 + 0.25 + i * ((width - 0.5) / 5), y, depth / 2 + 0.01],
-          size: [0.2, 0.32, 0.05],
-          color: BOOK_COLORS[(row * 2 + i) % BOOK_COLORS.length]!,
-        });
-      }
-    }
+    const shelves = [0.12, 0.72, 1.32];
+    const count = Math.floor((width - 0.2) / 0.16);
     return [
-      { part: "bookshelf-body", offset: [0, 0.95, 0], size: [width, 1.9, depth], color: "#8a5a33" },
-      ...books,
+      {
+        part: "bookshelf-body",
+        offset: [0, 0.98, 0],
+        size: [width, 1.96, depth],
+        color: "#633f29",
+      },
+      {
+        part: "bookshelf-top",
+        offset: [0, 1.99, 0],
+        size: [width + 0.08, 0.06, depth + 0.06],
+        color: "#8b6142",
+      },
+      ...shelves.flatMap((y, row): LocalPart[] => [
+        {
+          part: "bookshelf-shelf",
+          offset: [0, y, depth / 2 + 0.02],
+          size: [width - 0.1, 0.06, 0.06],
+          color: "#8b6142",
+        },
+        ...Array.from({ length: count }, (_, i): LocalPart => {
+          const height = 0.36 + ((i + row) % 3) * 0.05;
+          return {
+            part: "bookshelf-book",
+            offset: [-width / 2 + 0.18 + i * 0.16, y + 0.03 + height / 2, depth / 2 + 0.01],
+            size: [0.12, height, 0.04],
+            color: BOOK_COLORS[(row * 2 + i) % BOOK_COLORS.length]!,
+          };
+        }),
+      ]),
     ];
   },
 };

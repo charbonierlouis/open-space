@@ -1,74 +1,148 @@
+import {
+  AMBIANCE_STYLES,
+  DEFAULT_ROOM_AMBIANCE,
+  type DeskStyle,
+  type RoomAmbiance,
+} from "../domain/ambiance-furniture";
 import { CEO_DESK_FOOTPRINT } from "../domain/ceo-office";
 import { CHAIR_OFFSET_Z } from "../domain/characters";
 import type { Workstation } from "../domain/office-layout";
-import { placeParts, type LocalPart, type Primitive } from "./primitives";
+import { placeParts, shade, type LocalPart, type Primitive } from "./primitives";
 
-const CHAIR = "chair";
-const WOOD = "#c9a272";
-const DARK_WOOD = "#b48a5a";
 const METAL = "#6b7280";
-const DARK = "#1f2933";
+const DARK = "#2a2e3a";
+const PAPER = "#f4f1e8";
 
-/** Un poste de travail détaillé : bureau et caisson, écran, clavier, souris, mug, chaise à roulettes. */
-const PARTS: readonly LocalPart[] = [
-  { part: "desk-top", offset: [0, 0.76, 0], size: [1.8, 0.08, 0.9], color: WOOD },
-  { part: "desk-leg", offset: [-0.82, 0.36, -0.38], size: [0.08, 0.72, 0.08], color: METAL },
-  { part: "desk-leg", offset: [0.82, 0.36, -0.38], size: [0.08, 0.72, 0.08], color: METAL },
-  { part: "desk-leg", offset: [-0.82, 0.36, 0.38], size: [0.08, 0.72, 0.08], color: METAL },
-  { part: "desk-leg", offset: [0.82, 0.36, 0.38], size: [0.08, 0.72, 0.08], color: METAL },
-  { part: "desk-drawer", offset: [0.56, 0.4, 0], size: [0.46, 0.64, 0.7], color: DARK_WOOD },
-  { part: "monitor-foot", offset: [0, 0.815, -0.2], size: [0.32, 0.03, 0.2], color: DARK },
-  { part: "monitor-neck", offset: [0, 0.93, -0.2], size: [0.06, 0.2, 0.06], color: DARK },
-  { part: "monitor-frame", offset: [0, 1.22, -0.2], size: [0.84, 0.5, 0.04], color: DARK },
-  {
-    part: "monitor-screen",
-    emissive: true,
-    offset: [0, 1.22, -0.175],
-    size: [0.76, 0.42, 0.01],
-    color: "#8fd3f4",
-  },
-  { part: "keyboard", offset: [0, 0.81, 0.22], size: [0.5, 0.02, 0.18], color: "#d1d5db" },
-  { part: "mouse", offset: [0.42, 0.815, 0.22], size: [0.07, 0.03, 0.11], color: "#9ca3af" },
-  {
-    part: "mug",
-    shape: "cylinder",
-    offset: [-0.62, 0.86, 0.08],
-    size: [0.09, 0.11, 0.09],
-    color: "#f4f4f5",
-  },
-  { part: "chair-seat", offset: [0, 0.5, CHAIR_OFFSET_Z], size: [0.52, 0.08, 0.52], color: CHAIR },
-  { part: "chair-back", offset: [0, 0.86, 1.2], size: [0.52, 0.6, 0.07], color: CHAIR },
-  {
-    part: "chair-arm",
-    offset: [-0.3, 0.68, CHAIR_OFFSET_Z + 0.02],
-    size: [0.05, 0.04, 0.34],
-    color: METAL,
-  },
-  {
-    part: "chair-arm",
-    offset: [0.3, 0.68, CHAIR_OFFSET_Z + 0.02],
-    size: [0.05, 0.04, 0.34],
-    color: METAL,
-  },
-  { part: "chair-pole", offset: [0, 0.26, CHAIR_OFFSET_Z], size: [0.06, 0.4, 0.06], color: METAL },
-  { part: "chair-base", offset: [0, 0.05, CHAIR_OFFSET_Z], size: [0.6, 0.04, 0.08], color: METAL },
-  { part: "chair-base", offset: [0, 0.05, CHAIR_OFFSET_Z], size: [0.08, 0.04, 0.6], color: METAL },
-  ...[
-    [-0.3, 0],
-    [0.3, 0],
-    [0, -0.3],
-    [0, 0.3],
-  ].map(([x, z]): LocalPart => ({
-    part: "chair-wheel",
-    shape: "cylinder",
-    offset: [x!, 0.035, CHAIR_OFFSET_Z + z!],
-    size: [0.08, 0.07, 0.08],
-    color: DARK,
-  })),
-];
+/** Chaise à roulettes : assise, dossier, accoudoirs, vérin, piètement. */
+function chairParts(color: string): LocalPart[] {
+  return [
+    { part: "chair-seat", offset: [0, 0.48, CHAIR_OFFSET_Z], size: [0.56, 0.12, 0.54], color },
+    {
+      part: "chair-back",
+      offset: [0, 0.94, 1.22],
+      size: [0.58, 0.66, 0.1],
+      color: shade(color, 0.85),
+    },
+    { part: "chair-back-pad", offset: [0, 0.96, 1.16], size: [0.46, 0.52, 0.04], color },
+    { part: "chair-back-bar", offset: [0, 0.58, 1.22], size: [0.1, 0.16, 0.06], color: DARK },
+    ...[-0.31, 0.31].map((x): LocalPart => ({
+      part: "chair-arm",
+      offset: [x, 0.68, CHAIR_OFFSET_Z + 0.02],
+      size: [0.07, 0.05, 0.36],
+      color: DARK,
+    })),
+    {
+      part: "chair-pole",
+      offset: [0, 0.26, CHAIR_OFFSET_Z],
+      size: [0.08, 0.36, 0.08],
+      color: METAL,
+    },
+    {
+      part: "chair-base",
+      offset: [0, 0.09, CHAIR_OFFSET_Z],
+      size: [0.62, 0.05, 0.08],
+      color: DARK,
+    },
+    {
+      part: "chair-base",
+      offset: [0, 0.09, CHAIR_OFFSET_Z],
+      size: [0.08, 0.05, 0.62],
+      color: DARK,
+    },
+    ...[
+      [-0.3, 0],
+      [0.3, 0],
+      [0, -0.3],
+      [0, 0.3],
+    ].map(([x, z]): LocalPart => ({
+      part: "chair-wheel",
+      shape: "cylinder",
+      offset: [x!, 0.045, CHAIR_OFFSET_Z + z!],
+      size: [0.09, 0.09, 0.09],
+      color: DARK,
+    })),
+  ];
+}
 
-const WALNUT = "#5b3e2b";
-const LEATHER = "#262b36";
+/**
+ * Un poste de la maquette : plateau sur caisson à tiroirs et deux pieds, écran sombre posé sur la
+ * gauche (l'agent reste visible), clavier, souris, tasse de café, feuille et chaise à roulettes.
+ */
+function deskParts({ top, pedestal, chair, mug }: DeskStyle): LocalPart[] {
+  return [
+    { part: "desk-top", offset: [0, 0.76, 0], size: [1.8, 0.08, 0.9], color: top },
+    { part: "desk-edge", offset: [0, 0.71, 0], size: [1.78, 0.03, 0.88], color: shade(top, 0.8) },
+    ...[-0.38, 0.38].map((z): LocalPart => ({
+      part: "desk-leg",
+      offset: [-0.82, 0.35, z],
+      size: [0.08, 0.7, 0.08],
+      color: pedestal,
+    })),
+    { part: "desk-drawer", offset: [0.62, 0.35, 0], size: [0.46, 0.7, 0.8], color: pedestal },
+    ...[0.5, 0.26].map((y): LocalPart => ({
+      part: "desk-handle",
+      offset: [0.62, y, 0.41],
+      size: [0.24, 0.035, 0.02],
+      color: "#f3f1ec",
+    })),
+    { part: "monitor-foot", offset: [-0.55, 0.815, -0.18], size: [0.34, 0.03, 0.22], color: DARK },
+    { part: "monitor-neck", offset: [-0.55, 0.93, -0.22], size: [0.07, 0.22, 0.05], color: DARK },
+    { part: "monitor-frame", offset: [-0.55, 1.2, -0.2], size: [0.66, 0.44, 0.05], color: DARK },
+    {
+      part: "monitor-screen",
+      emissive: true,
+      offset: [-0.55, 1.2, -0.17],
+      size: [0.6, 0.38, 0.01],
+      color: "#8fd3f4",
+    },
+    {
+      part: "monitor-logo",
+      shape: "sphere",
+      offset: [-0.55, 1.2, -0.228],
+      size: [0.09, 0.09, 0.02],
+      color: "#424a5e",
+    },
+    { part: "keyboard", offset: [0, 0.81, 0.2], size: [0.54, 0.025, 0.2], color: "#d9dde6" },
+    ...[0.15, 0.2, 0.25].map((z): LocalPart => ({
+      part: "keyboard-keys",
+      offset: [0, 0.825, z],
+      size: [0.48, 0.008, 0.03],
+      color: "#9aa3b5",
+    })),
+    {
+      part: "mouse",
+      shape: "sphere",
+      offset: [0.38, 0.815, 0.22],
+      size: [0.08, 0.05, 0.12],
+      color: "#dfe3ea",
+    },
+    {
+      part: "mug",
+      shape: "cylinder",
+      offset: [-0.4, 0.87, 0.24],
+      size: [0.11, 0.14, 0.11],
+      color: mug,
+    },
+    {
+      part: "mug-coffee",
+      shape: "cylinder",
+      offset: [-0.4, 0.942, 0.24],
+      size: [0.085, 0.006, 0.085],
+      color: "#4a2f22",
+    },
+    { part: "paper", offset: [0.62, 0.805, 0.1], size: [0.3, 0.01, 0.4], color: PAPER },
+    ...[0, 0.08, 0.16].map((z): LocalPart => ({
+      part: "paper-line",
+      offset: [0.62, 0.812, z],
+      size: [0.22, 0.004, 0.015],
+      color: "#9aa3b5",
+    })),
+    ...chairParts(chair),
+  ];
+}
+
+const WALNUT = "#533a2a";
+const LEATHER = "#1e2028";
 const GOLD = "#c9a227";
 
 /**
@@ -159,20 +233,17 @@ export type OccupiedWorkstation = Workstation & {
   design?: "ceo";
 };
 
-const CHAIR_COLORS = ["#ef6f6c", "#5b8def", "#4fb286", "#f2b84b", "#9b72cf", "#e98a4b"];
-
-/** Pièces de tous les postes, dans le repère de la scène (rotation du poste appliquée). */
+/** Pièces de tous les postes d'une pièce, dans le repère de la scène (rotation du poste appliquée). */
 export function buildWorkstationPrimitives(
   workstations: readonly OccupiedWorkstation[],
+  ambiance: RoomAmbiance = DEFAULT_ROOM_AMBIANCE,
 ): Primitive[] {
-  return workstations.flatMap((workstation, index) => {
-    if (workstation.design === "ceo") {
-      return placeParts(workstation.position, workstation.rotationY, CEO_PARTS);
-    }
-    const chairColor = CHAIR_COLORS[index % CHAIR_COLORS.length]!;
-    const parts = PARTS.map((part) =>
-      part.color === CHAIR ? { ...part, color: chairColor } : part,
-    );
-    return placeParts(workstation.position, workstation.rotationY, parts);
-  });
+  const parts = deskParts(AMBIANCE_STYLES[ambiance].desk);
+  return workstations.flatMap((workstation) =>
+    placeParts(
+      workstation.position,
+      workstation.rotationY,
+      workstation.design === "ceo" ? CEO_PARTS : parts,
+    ),
+  );
 }
