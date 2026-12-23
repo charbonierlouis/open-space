@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { err, ok } from "@/features/organisation/domain/result";
 import { taskFixture } from "@/testing/organisation-fixtures";
-import { requestingDispatch, type BoardActions } from "./task-actions";
+import { answeringThenDispatch, requestingDispatch, type BoardActions } from "./task-actions";
 
 const view = (({ attempt: _attempt, ...rest }) => (void _attempt, rest))(taskFixture());
 
@@ -12,6 +12,23 @@ const base = (): BoardActions => ({
   unassignTask: vi.fn(async () => ok(view)),
   changeTaskStatus: vi.fn(async () => ok(view)),
   deleteTask: vi.fn(async () => ok(undefined)),
+});
+
+describe("answeringThenDispatch (#260)", () => {
+  const request = { attemptId: "x", answer: "Oui" };
+
+  it("une réponse acceptée relance aussitôt la répartition, un refus non", async () => {
+    const dispatch = vi.fn();
+    await answeringThenDispatch(async () => err({ kind: "unavailable" as const }), dispatch)(
+      "t",
+      request,
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await answeringThenDispatch(async () => ok(view), dispatch)("t", request)).toEqual(
+      ok(view),
+    );
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("requestingDispatch : la répartition est demandée après un travail confié", () => {

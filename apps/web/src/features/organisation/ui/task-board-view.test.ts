@@ -90,6 +90,27 @@ const running = (override = {}) =>
     ...override,
   });
 
+describe("carte d'une tâche dont l'agent attend une réponse (#328)", () => {
+  const pendingQuestion = { text: "Quelle couleur ?", askedAt: 1, attemptId: "x" };
+
+  it("montre la question et l'agent qui la pose, pas « Au travail »", () => {
+    expect(card([running({ pendingQuestion })], "run")).toMatchObject({
+      status: "in_progress",
+      line: { tone: "waiting", text: "Attend votre réponse" },
+      question: { agentId: "camille", title: "Question de Camille", text: "Quelle couleur ?" },
+    });
+    expect(card([running()], "run").question).toBeNull();
+  });
+
+  it("l'agent est libre pour ses autres tâches", () => {
+    const next = todo({ agentId: "camille", createdAt: 2 });
+    const cards = [running({ pendingQuestion }), next];
+    expect(card(cards, "todo", { live: live({ linked: true }) }).line?.text).toBe(
+      "Démarre dans un instant",
+    );
+  });
+});
+
 describe("taskBoardView : colonnes et nombres", () => {
   it("cinq colonnes dans l'ordre, avec leurs libellés grand public", () => {
     const { columns } = view([]);

@@ -3,6 +3,15 @@ import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 
 const task = (id: string, status: "todo" | "in_progress" | "done") => ({ id, status });
 
+it("une tâche qui attend une réponse n'a pas de session à perdre (#327)", () => {
+  const pendingQuestion = { text: "Quoi ?", askedAt: 1, attemptId: "x" };
+  expect(
+    tasksOnDisconnectedComputer("disconnected", [
+      { id: "t1", status: "in_progress", pendingQuestion },
+    ]),
+  ).toEqual([]);
+});
+
 describe("tasksOnDisconnectedComputer", () => {
   const tasks = [task("t1", "in_progress"), task("t2", "todo"), task("t3", "done")];
 

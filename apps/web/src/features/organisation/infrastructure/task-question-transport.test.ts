@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { taskFixture } from "../../../testing/organisation-fixtures";
-import { taskDto } from "../interface/http/dto";
+import { toTaskView } from "../../../testing/to-task-view";
 import { toExecutionNotice } from "./bridge-task-execution-link";
 import { HttpOrganisationApi, toTask } from "./http-organisation-api";
 
@@ -43,7 +43,7 @@ describe("question d'un agent : transport côté navigateur (#327, #260, #262)",
       pendingQuestion: { text: "Quoi ?", askedAt: 3, attemptId: "x1" },
       exchanges: [{ question: "q", answer: "r", askedAt: 1, answeredAt: 2 }],
     });
-    const dto = taskDto(task);
+    const dto = toTaskView(task);
     expect(toTask(dto)).toMatchObject({
       pendingQuestion: task.pendingQuestion,
       exchanges: task.exchanges,
