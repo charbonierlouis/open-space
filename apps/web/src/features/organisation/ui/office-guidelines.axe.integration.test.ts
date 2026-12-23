@@ -101,7 +101,7 @@ function App() {
   if (screen === "sheet") {
     const agent = { id: "a1", name: "Lina", kind: "hired", officeId: new URLSearchParams(location.search).get("office") };
     return (
-      <main><h1>Lina</h1><p id="opened">{opened}</p>
+      <main><h1>Open Space</h1><h2>Lina</h2><p id="opened">{opened}</p>
         <AgentOfficeGuidelines agent={agent} offices={window.__SCENARIO__.offices} onOpenOffices={() => setOpened("offices")} />
       </main>
     );
@@ -359,7 +359,7 @@ describe.skipIf(!available)("consignes de bureau (#445) : Chromium réel", () =>
           await button(page, "Modifier la consigne 1").click();
           await field(page).fill("Nouveau texte");
           await button(page, "Enregistrer").click();
-          await page.getByText("Nouveau texte").waitFor();
+          await page.getByText("1. Nouveau texte").waitFor();
           await expectFocus(page, "Modifier la consigne 1");
           await button(page, "Supprimer la consigne 2").click();
           await page
@@ -443,6 +443,9 @@ describe.skipIf(!available)("consignes de bureau (#445) : Chromium réel", () =>
           );
           await page.getByText("supprimée ailleurs").waitFor();
           expect(await field(page).inputValue()).toBe("Ma réécriture");
+          await expect
+            .poll(() => field(page).evaluate((el) => el === document.activeElement))
+            .toBe(true);
           await page.evaluate(() =>
             (window as unknown as { __REMOVE_OFFICE__: (id: string) => void }).__REMOVE_OFFICE__(
               "dev",
