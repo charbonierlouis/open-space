@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
-import { HandIcon, PlusIcon } from "@/shared/ui/icons";
+import { HandIcon } from "@/shared/ui/icons";
 import type { Agent } from "../domain/agent";
 import { INHERIT_TOOL_ACCESS, resolveToolIds, type ToolAccess } from "../domain/tool-access";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
@@ -28,6 +28,7 @@ import { ToolAccessField } from "./tool-access-field";
 import { submittableAccess } from "./tool-access-view";
 import { useCompanyTools } from "./use-company-tools";
 import { useModelAvailability } from "./model-availability-context";
+import { BackToShop, OfficeSeatCards, StepHeader, STEP_FOOTER, STEP_SUBMIT } from "./step-parts";
 import { ModelChoiceGroup } from "./model-choice-group";
 import { effectiveModelChoice } from "./model-choice-view";
 import type { ModelChoice } from "../domain/model-choice";
@@ -180,115 +181,35 @@ export function HireStep({
       className="flex flex-col gap-5 text-left"
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 border-0 p-0">
-        <div>
-          <button
-            type="button"
-            id={`${uid}-back`}
-            onClick={onBack}
-            className={`min-h-11 rounded-xl px-3 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
-          >
-            <span aria-hidden="true">← </span>Boutique
-          </button>
-        </div>
+        <BackToShop id={`${uid}-back`} onBack={onBack} />
 
-        <div className="flex items-center gap-4">
-          <span
-            aria-hidden="true"
-            className="flex size-16 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-night"
-            style={{ background: card.avatarBackground }}
-          >
-            {card.initial}
-          </span>
-          <div className="min-w-0">
-            <h3 id={titleId} tabIndex={-1} className="text-xl font-bold">
-              {hireStepTitle(name)}
-            </h3>
-            <p className="text-sm text-muted">{installsLine(profile.pronoun)}</p>
-          </div>
-        </div>
+        <StepHeader
+          initial={card.initial}
+          background={card.avatarBackground}
+          titleId={titleId}
+          title={hireStepTitle(name)}
+        >
+          {installsLine(profile.pronoun)}
+        </StepHeader>
 
         <div className="flex flex-col gap-2">
           <p className="text-sm text-ink sm:hidden">{card.description}</p>
           <CapabilityList sections={card.permissions} />
         </div>
 
-        <fieldset className="flex min-w-0 flex-col gap-3 border-0 p-0">
-          <legend className="sr-only">Bureau de {name}</legend>
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {choices.map((choice) => (
-              <li key={choice.id}>
-                <label
-                  className={`relative block h-full ${choice.full ? "cursor-not-allowed" : "cursor-pointer"}`}
-                >
-                  <input
-                    type="radio"
-                    name={`${uid}-office`}
-                    value={choice.id}
-                    checked={selected === choice.id}
-                    disabled={choice.full}
-                    onChange={() => {
-                      setPicked(choice.id);
-                      // Le bureau change : ses outils aussi, la sélection précédente ne vaut plus.
-                      setToolAccess(INHERIT_TOOL_ACCESS);
-                    }}
-                    className="peer sr-only"
-                  />
-                  <span
-                    className={`flex h-full min-h-14 flex-col gap-2 rounded-xl border-2 border-transparent p-4 shadow-[0_0_0_1px_var(--color-line)] peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:shadow-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus-halo peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus ${
-                      choice.full ? "bg-surface2 text-muted" : "bg-surface"
-                    }`}
-                  >
-                    <span className="flex items-start justify-between gap-2">
-                      <span className="min-w-0 text-base font-bold break-words">{choice.name}</span>
-                      {choice.full && (
-                        <span className="shrink-0 rounded-full bg-line px-2.5 py-0.5 text-xs font-bold text-night">
-                          Complet
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-[13px] break-words text-muted">{choice.projectLine}</span>
-                    <span className="flex items-center gap-2">
-                      <span aria-hidden="true" className="flex flex-wrap gap-1">
-                        {choice.seats.map((seat, index) =>
-                          seat.kind === "taken" ? (
-                            <span
-                              key={index}
-                              className="size-4 rounded-full"
-                              style={{ background: seat.color }}
-                            />
-                          ) : (
-                            <span
-                              key={index}
-                              className="size-4 rounded-full border-2 border-line-strong"
-                            />
-                          ),
-                        )}
-                      </span>
-                      {!choice.full && (
-                        <span className="text-xs text-muted">{choice.freeLabel}</span>
-                      )}
-                    </span>
-                  </span>
-                </label>
-              </li>
-            ))}
-            <li>
-              <button
-                type="button"
-                onClick={onBuild}
-                className={`flex h-full min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line p-4 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
-              >
-                <PlusIcon className="size-4" />
-                Ouvrir un nouveau bureau
-              </button>
-            </li>
-          </ul>
-          {notice !== null && (
-            <p role="status" className="text-sm font-medium text-warning">
-              {notice}
-            </p>
-          )}
-        </fieldset>
+        <OfficeSeatCards
+          legend={`Bureau de ${name}`}
+          group={`${uid}-office`}
+          choices={choices}
+          selected={selected}
+          onSelect={(officeId) => {
+            setPicked(officeId);
+            // Le bureau change : ses outils aussi, la sélection précédente ne vaut plus.
+            setToolAccess(INHERIT_TOOL_ACCESS);
+          }}
+          onBuild={onBuild}
+          notice={notice}
+        />
 
         <ModelChoiceGroup
           legend={`Modèle Claude de ${name}`}
@@ -337,12 +258,12 @@ export function HireStep({
           {error}
         </p>
 
-        <div className="flex flex-wrap justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-5 max-sm:py-3">
+        <div className={STEP_FOOTER}>
           <button
             type="submit"
             disabled={selected === null}
             aria-describedby={`${uid}-reminder`}
-            className={`min-h-11 rounded-xl bg-accent px-5 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+            className={STEP_SUBMIT}
           >
             {hired ? (
               "Continuer"

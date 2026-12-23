@@ -6,6 +6,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { HandIcon, PlusIcon } from "@/shared/ui/icons";
 import { RECRUITMENT_CATALOGUE, type RecruitmentProfile } from "../domain/recruitment-catalogue";
 import { CapabilityList } from "./capability-list";
+import type { DuplicationOffer } from "./duplicate-step-view";
 import {
   PERMISSION_LEGEND,
   SAFETY_FOOTNOTE,
@@ -33,7 +34,14 @@ export function ShopCatalogue({
   onRetryCustom,
   onCreate,
   createButtonId,
+  duplications,
+  onDuplicate,
+  duplicateButtonId,
 }: {
+  /** Par profil embauché (#444) : de quoi proposer « Dupliquer ». */
+  duplications: ReadonlyMap<string, DuplicationOffer>;
+  onDuplicate: (profileId: string) => void;
+  duplicateButtonId: (profileId: string) => string;
   /** Profils déjà embauchés (#300) : badge « Déjà embauché » et embauche désactivée. */
   hiredIds: ReadonlySet<string>;
   /** Profils créés par l'utilisateur (« Mes agents »). */
@@ -56,6 +64,14 @@ export function ShopCatalogue({
   const sections = splitSections(cards, filter);
   const shownCount = sections.mine.length + sections.catalogue.length;
   const showMine = showCreateCard(filter);
+  const itemProps = {
+    uid,
+    hireButtonId,
+    onHire,
+    duplications,
+    duplicateButtonId,
+    onDuplicate,
+  };
 
   return (
     <div className="flex flex-col gap-4 text-left">
@@ -122,13 +138,7 @@ export function ShopCatalogue({
               </button>
             </li>
             {sections.mine.map((card) => (
-              <ShopCardItem
-                key={card.id}
-                card={card}
-                uid={uid}
-                hireButtonId={hireButtonId}
-                onHire={onHire}
-              />
+              <ShopCardItem key={card.id} card={card} {...itemProps} />
             ))}
           </ul>
         </section>
@@ -142,13 +152,7 @@ export function ShopCatalogue({
           )}
           <ul className={GRID} aria-label={showMine ? undefined : "Le catalogue"}>
             {sections.catalogue.map((card) => (
-              <ShopCardItem
-                key={card.id}
-                card={card}
-                uid={uid}
-                hireButtonId={hireButtonId}
-                onHire={onHire}
-              />
+              <ShopCardItem key={card.id} card={card} {...itemProps} />
             ))}
           </ul>
         </section>
@@ -165,12 +169,39 @@ function ShopCardItem({
   uid,
   hireButtonId,
   onHire,
+  duplications,
+  duplicateButtonId,
+  onDuplicate,
 }: {
   card: ShopCard;
   uid: string;
   hireButtonId: (profileId: string) => string;
   onHire: (profileId: string) => void;
+  duplications: ReadonlyMap<string, DuplicationOffer>;
+  duplicateButtonId: (profileId: string) => string;
+  onDuplicate: (profileId: string) => void;
 }) {
+  const offer = card.hired ? duplications.get(card.id) : undefined;
+  const hireButton = (
+    // aria-disabled (et non disabled) : le bouton reste atteignable au clavier et sa raison est annoncée.
+    <button
+      type="button"
+      id={hireButtonId(card.id)}
+      aria-label={`Embaucher ${card.name}`}
+      aria-disabled={card.hired || undefined}
+      aria-describedby={card.hired ? `${uid}-${card.id}-hired` : undefined}
+      onClick={() => {
+        if (!card.hired) onHire(card.id);
+      }}
+      className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
+        card.hired
+          ? "cursor-not-allowed bg-line text-ink"
+          : "bg-accent text-on-accent hover:bg-accent-hover"
+      }`}
+    >
+      Embaucher<span className="max-sm:hidden"> {card.name}</span>
+    </button>
+  );
   return (
     <li>
       <article
@@ -191,7 +222,7 @@ function ShopCardItem({
             </p>
           )}
           {card.hired && (
-            <p className="mb-1 ml-1 inline-block rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-night first:ml-0">
+            <p className="mb-1 ml-1 inline-block rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-ink first:ml-0">
               Déjà embauché
             </p>
           )}
@@ -209,24 +240,37 @@ function ShopCardItem({
             {card.hiredReason}
           </p>
         )}
-        {/* aria-disabled (et non disabled) : le bouton reste atteignable au clavier et sa raison est annoncée. */}
-        <button
-          type="button"
-          id={hireButtonId(card.id)}
-          aria-label={`Embaucher ${card.name}`}
-          aria-disabled={card.hired || undefined}
-          aria-describedby={card.hired ? `${uid}-${card.id}-hired` : undefined}
-          onClick={() => {
-            if (!card.hired) onHire(card.id);
-          }}
-          className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
-            card.hired
-              ? "cursor-not-allowed bg-line text-ink"
-              : "bg-accent text-on-accent hover:bg-accent-hover"
-          }`}
-        >
-          Embaucher<span className="max-sm:hidden"> {card.name}</span>
-        </button>
+        {offer ? (
+          <div className="flex flex-col gap-2 max-sm:col-span-3">
+            <div className="flex flex-col gap-2 max-sm:flex-row max-sm:*:flex-1">
+              {hireButton}
+              <button
+                type="button"
+                id={duplicateButtonId(card.id)}
+                aria-label={`Dupliquer ${offer.sourceName}`}
+                aria-disabled={offer.blockedReason !== null || undefined}
+                aria-describedby={offer.blockedReason ? `${uid}-${card.id}-blocked` : undefined}
+                onClick={() => {
+                  if (offer.blockedReason === null) onDuplicate(card.id);
+                }}
+                className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
+                  offer.blockedReason === null
+                    ? "border-accent text-accent hover:bg-accent/10"
+                    : "cursor-not-allowed border-line-strong text-muted"
+                }`}
+              >
+                Dupliquer<span className="max-sm:hidden"> {offer.sourceName}</span>
+              </button>
+            </div>
+            {offer.blockedReason !== null && (
+              <p id={`${uid}-${card.id}-blocked`} className="text-sm text-warning">
+                {offer.blockedReason}
+              </p>
+            )}
+          </div>
+        ) : (
+          hireButton
+        )}
       </article>
     </li>
   );

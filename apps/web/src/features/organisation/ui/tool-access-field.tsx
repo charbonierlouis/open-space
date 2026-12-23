@@ -18,7 +18,10 @@ export function ToolAccessField({
   access,
   onChange,
   disabled,
+  title,
 }: {
+  /** Titre propre à l'appelant (« Outils d'Alice » d'une copie, #444). */
+  title?: string;
   level: "office" | "agent";
   subjectName: string;
   parent: "company" | "office";
@@ -31,7 +34,7 @@ export function ToolAccessField({
   const view = toolAccessView({ level, subjectName, parent, companyTools, offeredIds, access });
   return (
     <ToolAccessPicker
-      view={view}
+      view={title === undefined ? view : { ...view, title }}
       disabled={disabled}
       onSwitchAll={(all) => onChange(switchAllMode(access, all, offeredIds))}
       onToggle={(toolId) => onChange(toggleTool(access, toolId, offeredIds))}
