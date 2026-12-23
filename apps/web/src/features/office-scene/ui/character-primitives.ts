@@ -167,7 +167,7 @@ function propParts(): AvatarPart[] {
   return [
     {
       part: "arm-right-cup",
-      offset: [0.27, 0.43, -0.62],
+      offset: [0.22, 0.43, -0.62],
       size: [0.11, 0.13, 0.11],
       color: "#fafafa",
       joint: "armRight",
@@ -233,6 +233,9 @@ export const isHeadPart = (part: string): boolean =>
   HEAD_PARTS.some((name) => part === name || part.startsWith(`${name}-`)) ||
   part.startsWith("headset");
 
+/** Jambes pliées et leurs chaussures : remplacées par les jambes tendues quand l'agent est debout. */
+const isSeatedLeg = (part: string): boolean => part === "leg" || part === "shoe";
+
 /** Côté du bras mobile (manche ou main) auquel appartient la pièce ; `null` pour le reste. */
 export function armSideOf(part: string): "left" | "right" | null {
   if (part.startsWith("arm-left")) return "left";
@@ -256,7 +259,7 @@ export function avatarPartsOf(look: AgentLook): AvatarPart[] {
         : side === "right"
           ? "armRight"
           : "fixed";
-    return { ...part, joint, ...(part.part === "leg" ? { stance: "seated" as const } : {}) };
+    return { ...part, joint, ...(isSeatedLeg(part.part) ? { stance: "seated" as const } : {}) };
   });
   return [...body, ...standingLegs(), ...propParts()];
 }
