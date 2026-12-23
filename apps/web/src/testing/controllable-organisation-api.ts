@@ -279,6 +279,18 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
+  addOfficeGuideline(): Promise<Reply<Office>> {
+    throw new Error("addOfficeGuideline n'est pas utilisé par ce faux.");
+  }
+
+  reviseOfficeGuideline(): Promise<Reply<Office>> {
+    throw new Error("reviseOfficeGuideline n'est pas utilisé par ce faux.");
+  }
+
+  removeOfficeGuideline(): Promise<Reply<Office>> {
+    throw new Error("removeOfficeGuideline n'est pas utilisé par ce faux.");
+  }
+
   closeOffice(): Promise<Reply<void>> {
     const call = deferred<Reply<void>>();
     this.closings.push(call);

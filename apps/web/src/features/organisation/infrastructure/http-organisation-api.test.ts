@@ -70,6 +70,7 @@ describe("HttpOrganisationApi — lectures", () => {
           slot: { x: 1, y: -2 },
           ambiance: "garden",
           toolAccess: { mode: "explicit", toolIds: ["docs"] },
+          guidelines: [],
           createdAt: 10,
           updatedAt: 20,
         },
@@ -1946,5 +1947,77 @@ describe("HttpOrganisationApi : niveaux par skill (#209)", () => {
     expect(await new HttpOrganisationApi(fetchFn).alwaysAllow(AGENT, "Skill", "x")).toEqual(
       unavailable,
     );
+  });
+});
+
+describe("HttpOrganisationApi — consignes de bureau (#445)", () => {
+  const guideline = { id: "g-1", text: "TDD obligatoire" };
+  const withGuidelines = (guidelines: unknown) => ({ ...officeDto, guidelines });
+  const read = (dto: object) =>
+    new HttpOrganisationApi(fakeFetch(() => json(200, { offices: [dto] })).fetchFn).listOffices();
+
+  it("lit les consignes d'un bureau, champ par champ", async () => {
+    expect(await read(withGuidelines([{ ...guideline, extra: 1 }]))).toMatchObject({
+      ok: true,
+      value: [{ guidelines: [guideline] }],
+    });
+  });
+
+  it("un bureau reçu sans consignes (serveur plus ancien) n'en a aucune", async () => {
+    expect(await read(officeDto)).toMatchObject({ ok: true, value: [{ guidelines: [] }] });
+  });
+
+  it.each([null, "TDD", [null], [{ id: "g-1" }], [{ id: 1, text: "TDD" }]])(
+    "des consignes illisibles rendent la liste indisponible (%j)",
+    async (guidelines) => {
+      expect(await read(withGuidelines(guidelines))).toEqual(unavailable);
+    },
+  );
+
+  const base = `/api/offices/a%2Fb/guidelines`;
+  it.each([
+    [
+      "ajoute",
+      "POST",
+      base,
+      { text: "TDD" },
+      (api: HttpOrganisationApi) => api.addOfficeGuideline("a/b", "TDD"),
+    ],
+    [
+      "modifie",
+      "PATCH",
+      `${base}/g%2F1`,
+      { text: "TDD" },
+      (api: HttpOrganisationApi) => api.reviseOfficeGuideline("a/b", "g/1", "TDD"),
+    ],
+    [
+      "supprime",
+      "DELETE",
+      `${base}/g%2F1`,
+      undefined,
+      (api: HttpOrganisationApi) => api.removeOfficeGuideline("a/b", "g/1"),
+    ],
+  ])("%s une consigne et renvoie le bureau à jour", async (_label, method, url, body, write) => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { office: withGuidelines([guideline]) }));
+    const result = await write(new HttpOrganisationApi(fetchFn));
+    expect(calls[0]?.url).toBe(url);
+    expect(calls[0]?.init.method).toBe(method);
+    expect(calls[0]?.init.body).toBe(body === undefined ? undefined : JSON.stringify(body));
+    expect(result).toMatchObject({ ok: true, value: { guidelines: [guideline] } });
+  });
+
+  it("transmet le refus de l'API, et signale une réponse illisible ou une panne", async () => {
+    const error = { code: "guideline_limit_reached", message: "Limite atteinte." };
+    const call = (response: () => Response) =>
+      new HttpOrganisationApi(fakeFetch(response).fetchFn).addOfficeGuideline("a", "TDD");
+    expect(await call(() => json(409, { error }))).toEqual({
+      ok: false,
+      error: { kind: "rejected", ...error },
+    });
+    expect(await call(() => json(201, {}))).toEqual(unavailable);
+    expect(await call(() => json(500, {}))).toEqual(unavailable);
+    const api = new HttpOrganisationApi(fakeFetch(() => json(500, {})).fetchFn);
+    expect(await api.reviseOfficeGuideline("a", "g", "x")).toEqual(unavailable);
+    expect(await api.removeOfficeGuideline("a", "g")).toEqual(unavailable);
   });
 });
