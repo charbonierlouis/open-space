@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ACCESSORIES, SKIN_TONES, accessoryFor, skinToneFor } from "./agent-look";
+import {
+  ACCESSORIES,
+  SKIN_TONES,
+  accessoryFor,
+  skinToneFor,
+  HAIR_STYLES,
+  hairStyleFor,
+} from "./agent-look";
 import { hairColorFor, placeCharacters } from "./characters";
 
 const ids = Array.from({ length: 300 }, (_, i) => `agent-${i}-${(i * 7919).toString(16)}`);
@@ -44,5 +51,13 @@ describe("apparence d'un agent : accessoire et teint dérivés de l'identité (#
       skinColor: skinToneFor("agent-x"),
       accessory: accessoryFor("agent-x"),
     });
+  });
+});
+
+describe("coiffure (#391)", () => {
+  it("dérivée de l'identité, stable, et variée d'un agent à l'autre", () => {
+    expect(hairStyleFor("agent-1")).toBe(hairStyleFor("agent-1"));
+    const styles = new Set(Array.from({ length: 40 }, (_, i) => hairStyleFor(`agent-${i}`)));
+    expect(styles.size).toBe(HAIR_STYLES.length);
   });
 });

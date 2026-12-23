@@ -126,7 +126,7 @@ describe("bureau du CEO : taille et placement (#89)", () => {
     expect(desk!.occupant?.id).toBe("ceo-agent");
     expect(desk!.position.x).toBeCloseTo(ceo.center.x + CEO_DESK.x);
     expect(desk!.position.z).toBeCloseTo(ceo.center.z + CEO_DESK.z);
-    expect(desk!.rotationY).toBe(0);
+    expect(desk!.rotationY).toBeCloseTo(-Math.PI / 2);
     expect(ceo.seats).toBe(1);
     expect(ceo.occupied).toBe(1);
   });
@@ -222,9 +222,11 @@ describe("bureau design : emprise partagée (#89)", () => {
   it("3,2 × 1,3 m ; l'emprise avec le fauteuil englobe le plateau et le recul de la chaise", () => {
     expect(CEO_DESK_FOOTPRINT).toEqual({ width: 3.2, depth: 1.3 });
     const fp = ceoDeskFootprint();
-    expect(fp.maxX - fp.minX).toBeCloseTo(3.2);
-    expect(fp.minZ).toBeCloseTo(CEO_DESK.z - 0.65);
-    expect(fp.maxZ).toBeGreaterThan(CEO_DESK.z + 1.3);
+    expect(fp.maxZ - fp.minZ).toBeCloseTo(3.2);
+    // Tourné comme les autres postes : la largeur court le long de Z, le fauteuil recule vers -X.
+    expect(fp.maxX).toBeCloseTo(CEO_DESK.x + 0.65);
+    expect(fp.minZ).toBeCloseTo(CEO_DESK.z - 1.6);
+    expect(fp.minX).toBeLessThan(CEO_DESK.x - 1.3);
   });
 });
 

@@ -3,7 +3,12 @@ import { layoutCells, type CellSlot, type Footprint, WALL_HEIGHT } from "./build
 import { computeBuildingWalls } from "./building-walls";
 import { CEO_DESK } from "./ceo-office";
 import { DEFAULT_SEATS } from "./default-office";
-import { clampWorkstationCount, computeOfficeLayout, type Workstation } from "./office-layout";
+import {
+  clampWorkstationCount,
+  computeOfficeLayout,
+  DESK_ROTATION,
+  type Workstation,
+} from "./office-layout";
 import type { RoomDimensions, RoomKind } from "./room";
 
 export type { Footprint } from "./building-grid";
@@ -12,6 +17,8 @@ export type { RoomKind } from "./room";
 /** Agent assis à un poste : seul ce que la scène en affiche (identité et couleur du marqueur). */
 export interface RoomOccupant {
   id: string;
+  /** Prénom affiché sur sa pastille. */
+  name?: string;
   color: string;
   /** L'agent pilote un navigateur : un indicateur d'écran partagé est posé sur son poste. */
   sharingScreen?: boolean;
@@ -141,7 +148,7 @@ export function computeFloorPlan(
       // Le bureau du CEO n'a qu'un poste : son bureau design, occupé par le CEO.
       const stations: (Workstation & { design?: "ceo" })[] =
         kind === "ceo"
-          ? [{ id: "ceo-desk", position: { ...CEO_DESK }, rotationY: 0, design: "ceo" }]
+          ? [{ id: "ceo-desk", position: { ...CEO_DESK }, rotationY: DESK_ROTATION, design: "ceo" }]
           : layout.workstations;
       const workstations = stations.map((workstation, slotIndex) => ({
         ...workstation,

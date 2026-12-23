@@ -306,7 +306,8 @@ export function proposalCardView(
   now: number,
 ): ProposalCardView | null {
   if (!message.proposal) return null;
-  const { busy, error } = progress ?? IDLE;
+  const { busy, declining = false, error } = progress ?? IDLE;
+  const creating = busy && !declining;
   const open = message.proposal.decision.status === "pending" && !busy;
   if ("recruitment" in message.proposal) {
     const { recruitment, decision } = message.proposal;
@@ -330,7 +331,7 @@ export function proposalCardView(
       taskId: null,
       routineId: null,
       busy,
-      createLabel: busy ? "Recrutement…" : "Accepter",
+      createLabel: creating ? "Recrutement…" : "Accepter",
       declineLabel: "Refuser",
       error,
       actions: { create: open, edit: false, decline: open },
@@ -370,7 +371,7 @@ export function proposalCardView(
       taskId: null,
       routineId: decision.status === "accepted" ? decision.routineId : null,
       busy,
-      createLabel: busy ? "Création…" : "Créer la routine",
+      createLabel: creating ? "Création…" : "Créer la routine",
       declineLabel: "Non merci",
       error,
       actions: { create: open, edit: false, decline: open },
@@ -397,7 +398,7 @@ export function proposalCardView(
     taskId: decision.status === "accepted" ? decision.taskId : null,
     routineId: null,
     busy,
-    createLabel: busy ? "Création…" : "Créer la tâche",
+    createLabel: creating ? "Création…" : "Créer la tâche",
     declineLabel: "Non merci",
     error,
     actions: { create: open, edit: open, decline: open },

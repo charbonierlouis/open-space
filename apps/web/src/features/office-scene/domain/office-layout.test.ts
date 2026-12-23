@@ -5,6 +5,7 @@ import {
   MIN_WORKSTATIONS,
   clampWorkstationCount,
   computeOfficeLayout,
+  DESK_ROTATION,
 } from "./office-layout";
 
 describe("clampWorkstationCount (hors bornes : on borne, on ne lève pas)", () => {
@@ -47,7 +48,7 @@ describe("computeOfficeLayout", () => {
     expect(computeOfficeLayout({ seats: 1 }).workstations).toHaveLength(3);
   });
 
-  it("donne des identifiants stables et uniques, tous orientés vers le mur du fond", () => {
+  it("donne des identifiants stables et uniques, tous au même cap", () => {
     const { workstations } = computeOfficeLayout({ seats: 6 });
     expect(workstations.map((w) => w.id)).toEqual([
       "workstation-1",
@@ -57,7 +58,7 @@ describe("computeOfficeLayout", () => {
       "workstation-5",
       "workstation-6",
     ]);
-    expect(workstations.every((w) => w.rotationY === 0)).toBe(true);
+    expect(workstations.every((w) => w.rotationY === DESK_ROTATION)).toBe(true);
   });
 
   it("centre la grille sur l'origine et espace les postes régulièrement", () => {
@@ -110,5 +111,15 @@ describe("bornes alignées sur le domaine Organisation", () => {
   it("les postes affichables sont exactement les places d'un bureau", () => {
     expect(MIN_WORKSTATIONS).toBe(MIN_OFFICE_SEATS);
     expect(MAX_WORKSTATIONS).toBe(MAX_OFFICE_SEATS);
+  });
+});
+
+describe("orientation des postes (maquette, #390)", () => {
+  it("les agents font face à +X, donc au trois quarts face à la caméra", () => {
+    for (const station of computeOfficeLayout({ seats: 6 }).workstations) {
+      // L'avant d'un personnage est -Z local.
+      expect(-Math.sin(station.rotationY)).toBeCloseTo(1);
+      expect(-Math.cos(station.rotationY)).toBeCloseTo(0);
+    }
   });
 });

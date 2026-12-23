@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import type { DirectionalLight } from "three";
+import { Vector3, type DirectionalLight } from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, type OrbitControlsChangeEvent } from "@react-three/drei";
-import { orbitPosition } from "../domain/camera-bounds";
+import { ISOMETRIC_AZIMUTH, orbitPosition } from "../domain/camera-bounds";
 import type { CameraCommandChannel } from "../domain/camera-commands";
 import { stepZoom, zoomBase } from "../domain/camera-zoom";
 import { computeCameraClipping, MIN_CAMERA_DISTANCE } from "../domain/camera-clipping";
@@ -34,7 +34,10 @@ import {
   agentBubbles,
   bubbleMode,
   groupBubblesByRoom,
+  resolveOverlaps,
   type AgentBubble,
+  type AgentFlags,
+  type SinglePastille,
   type AgentLiveState,
 } from "../domain/agent-bubble";
 import { CeoStageLayer } from "./ceo-avatar";
@@ -53,6 +56,7 @@ export interface CeoSceneState {
   distributedToday: number;
 }
 const NO_CEO: CeoSceneState = { stage: IDLE_CEO_STAGE, distributedToday: 0 };
+const NO_FLAGS: Readonly<Record<string, AgentFlags>> = {};
 const NO_ACTIVITIES: Readonly<Record<string, AgentLiveState>> = {};
 
 export interface OfficeSceneProps {
@@ -66,6 +70,10 @@ export interface OfficeSceneProps {
   onSelectAgent?: (agentId: string) => void;
   /** Ce que fait chaque agent en ce moment (#8), par identifiant ; un agent absent est au repos. Mémoïsé par l'appelant. */
   activities?: Readonly<Record<string, AgentLiveState>>;
+  /** L'ordinateur qui exécute les agents n'est plus relié. */
+  offline?: boolean;
+  /** Ce que les tâches disent de chaque agent (en cours, à relire, en pause). Mémoïsé par l'appelant. */
+  agentFlags?: Readonly<Record<string, AgentFlags>>;
   /** Agent dont le panneau est ouvert : un anneau au sol sous lui. */
   selectedAgentId?: string | null;
   /** Emplacements libres autour du bâtiment, affichés en pointillés ; mémoïsé par l'appelant. */
@@ -382,6 +390,26 @@ function useAppliedLighting(lighting: DayLighting): DayLighting {
   return applied;
 }
 
+const AZIMUTH_STEP = Math.PI / 36;
+const VIEW_DIRECTION = new Vector3();
+
+/** Cap de la caméra, mis à jour en état React seulement par pas de `AZIMUTH_STEP`. */
+function useAzimuthThreshold(enabled: boolean): number {
+  const invalidate = useThree((state) => state.invalidate);
+  const [step, setStep] = useState(() => Math.round(ISOMETRIC_AZIMUTH / AZIMUTH_STEP));
+  // À la reprise du suivi, une image est demandée pour rattraper le cap.
+  useEffect(() => {
+    if (enabled) invalidate();
+  }, [enabled, invalidate]);
+  useFrame(({ camera }) => {
+    if (!enabled) return;
+    const direction = camera.getWorldDirection(VIEW_DIRECTION);
+    const next = Math.round(Math.atan2(-direction.x, -direction.z) / AZIMUTH_STEP);
+    if (next !== step) setStep(next);
+  });
+  return step * AZIMUTH_STEP;
+}
+
 /**
  * Zoom de la caméra, mis à jour en état React seulement quand il franchit un seuil (`zoomBucket`) :
  * les étiquettes et boutons se recomposent à ces seuils, pas à chaque image (rien alloué par image).
@@ -410,6 +438,8 @@ function Floor({
   cameraCommands,
   ceo,
   activities,
+  offline,
+  agentFlags,
   selectedAgentId,
   now,
 }: Required<Omit<OfficeSceneProps, "cameraCommands" | "now">> & {
@@ -433,10 +463,14 @@ function Floor({
   const ceoRoom = plan.rooms.find((room) => room.kind === "ceo");
   const ceoAgentId = ceoRoom?.workstations.find((station) => station.occupant?.ceo)?.occupant?.id;
   // Recalculées au changement d'activité ou de disposition seulement (l'état React ne bouge pas par image).
-  const bubbles = useMemo(() => agentBubbles(plan, activities), [plan, activities]);
+  const ceoMode = ceo.stage.mode;
+  const bubbles = useMemo(
+    () => agentBubbles(plan, activities, { offline, flags: agentFlags, ceoStage: ceoMode }),
+    [plan, activities, offline, agentFlags, ceoMode],
+  );
   // Texte, picto, ou regroupés par pièce quand tout est trop petit : décidé aux seuils de zoom seulement.
-  const { singles, badges } = useMemo(() => {
-    const singles: { bubble: AgentBubble; mode: "full" | "icon" }[] = [];
+  const { modes, grouped } = useMemo(() => {
+    const singles: SinglePastille[] = [];
     const grouped: AgentBubble[] = [];
     for (const bubble of bubbles) {
       const mode = bubbleMode(bubble, {
@@ -444,10 +478,15 @@ function Floor({
         zoom,
       });
       if (mode === "grouped") grouped.push(bubble);
-      else singles.push({ bubble, mode });
+      else if (mode !== "hidden") singles.push({ bubble, mode });
     }
-    return { singles, badges: groupBubblesByRoom(grouped) };
+    return { modes: singles, grouped };
   }, [bubbles, focusedOfficeId, zoom]);
+  // La rotation de la caméra change les recouvrements : suivie par seuils, comme le zoom, et
+  // seulement quand une pastille « Complet » peut être réduite.
+  const azimuth = useAzimuthThreshold(modes.some((item) => item.mode === "full"));
+  const singles = useMemo(() => resolveOverlaps(modes, { zoom, azimuth }), [modes, zoom, azimuth]);
+  const badges = useMemo(() => groupBubblesByRoom(grouped), [grouped]);
 
   return (
     <>
@@ -501,6 +540,7 @@ function Floor({
       <AgentAvatarLayer
         plan={plan}
         activities={activities}
+        flags={agentFlags}
         selectedAgentId={selectedAgentId}
         onSelectAgent={onSelectAgent}
       />
@@ -546,6 +586,8 @@ export function OfficeScene({
   cameraCommands,
   ceo = NO_CEO,
   activities = NO_ACTIVITIES,
+  offline = false,
+  agentFlags = NO_FLAGS,
   selectedAgentId = null,
   now,
 }: OfficeSceneProps) {
@@ -567,6 +609,8 @@ export function OfficeScene({
         cameraCommands={cameraCommands}
         ceo={ceo}
         activities={activities}
+        offline={offline}
+        agentFlags={agentFlags}
         selectedAgentId={selectedAgentId}
         now={now}
       />

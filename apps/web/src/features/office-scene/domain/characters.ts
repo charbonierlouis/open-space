@@ -1,4 +1,11 @@
-import { accessoryFor, skinToneFor, stableHash, type Accessory } from "./agent-look";
+import {
+  accessoryFor,
+  hairStyleFor,
+  skinToneFor,
+  stableHash,
+  type Accessory,
+  type HairStyle,
+} from "./agent-look";
 import type { PlacedWorkstation } from "./floor-plan";
 
 /** Décalage de la chaise derrière le bureau (repère du poste : +Z, côté opposé à l'écran). */
@@ -18,6 +25,8 @@ export interface PlacedCharacter {
   /** Teint et accessoire (#8) : dérivés de l'identité, stables. La tenue est `color`. */
   skinColor: string;
   accessory: Accessory;
+  /** Coiffure (#391), dérivée de l'identité comme le teint. */
+  hairStyle: HairStyle;
   pivot: { x: number; y: number; z: number };
   rotationY: number;
   /** Le CEO (#89) : tenue distinctive, dessiné et animé à part (`CeoStageLayer`) ; les autres agents sont instanciés (`AgentAvatarLayer`, #8). */
@@ -45,6 +54,7 @@ export function placeCharacters(workstations: readonly PlacedWorkstation[]): Pla
         hairColor: hairColorFor(occupant.id),
         skinColor: skinToneFor(occupant.id),
         accessory: accessoryFor(occupant.id),
+        hairStyle: hairStyleFor(occupant.id),
         pivot: {
           x: workstation.position.x + CHAIR_OFFSET_Z * Math.sin(rotationY),
           y: SEAT_TOP_Y,

@@ -2,17 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { AgentActivity } from "@open-space/shared/domain";
 import {
   BUBBLE_MAX_CHARS,
+  PASTILLE_RANK,
   activityBubble,
   agentBubbles,
-  bubbleLabel,
   bubbleMode,
   groupBubblesByRoom,
+  pastilleContent,
+  resolveOverlaps,
   shortenMiddle,
   type AgentLiveState,
+  type PastilleState,
 } from "./agent-bubble";
 import { placeCharacters } from "./characters";
 import { computeFloorPlan } from "./floor-plan";
-import { SCREEN_SHARE_HEAD_CLEARANCE, SCREEN_SHARE_LABEL } from "./screen-share";
+import { SCREEN_SHARE_HEAD_CLEARANCE } from "./screen-share";
 
 describe("shortenMiddle : coupe au milieu pour garder la fin (le nom du fichier)", () => {
   it("laisse intact un texte assez court", () => {
@@ -63,7 +66,7 @@ describe("activityBubble : picto, phrase et ton de chaque activité", () => {
       "Exécute : curl -H 'Authorization: Bearer sk-secret' https://x",
     );
     expect(bubble?.text).toBe("Lance une commande");
-    expect(bubbleLabel(bubble!)).not.toContain("secret");
+    expect(bubble?.text).not.toContain("secret");
   });
 
   it("n'affiche pas non plus le détail d'une réflexion ou d'une attente (texte libre)", () => {
@@ -88,32 +91,107 @@ describe("activityBubble : picto, phrase et ton de chaque activité", () => {
     expect(activityBubble("editing", "  \n ")?.text).toBe("Édite un fichier");
   });
 
-  it("chaque activité a son picto, tous différents, en tête du libellé", () => {
-    const activities: AgentActivity[] = [
-      "thinking",
-      "reading",
-      "editing",
-      "running_command",
-      "waiting_permission",
-      "done",
-      "error",
+  it("chaque activité désigne son état de pastille", () => {
+    const states: [AgentActivity, PastilleState][] = [
+      ["thinking", "thinking"],
+      ["reading", "reading"],
+      ["editing", "editing"],
+      ["running_command", "command"],
+      ["waiting_permission", "permission"],
+      ["done", "done"],
+      ["error", "error"],
     ];
-    const bubbles = activities.map((activity) => activityBubble(activity)!);
-    expect(new Set(bubbles.map((b) => b.icon)).size).toBe(activities.length);
-    for (const bubble of bubbles) expect(bubbleLabel(bubble)).toBe(`${bubble.icon} ${bubble.text}`);
+    for (const [activity, state] of states) expect(activityBubble(activity)?.state).toBe(state);
+  });
+});
+
+/** Tous les états vrais à la fois : chaque cas en retire pour vérifier le suivant. */
+const EVERYTHING = {
+  offline: true,
+  live: { activity: "error" },
+  flags: { paused: true, working: true, toReview: true },
+  sharing: true,
+  ceoStage: "delegating",
+} as const;
+
+describe("pastilleContent : une seule pastille, le plus petit rang l'emporte (Figma 54:630)", () => {
+  const shown = (input: Parameters<typeof pastilleContent>[0]) => {
+    const { state, text } = pastilleContent(input);
+    return [state, text];
+  };
+  const base = { offline: false, sharing: false } as const;
+
+  it("ordinateur déconnecté : remplace tout", () => {
+    expect(shown(EVERYTHING)).toEqual(["offline", "Ordinateur déconnecté"]);
   });
 
-  it("le ton signale ce qui demande l'attention de l'utilisateur", () => {
-    expect(activityBubble("waiting_permission")?.tone).toBe("attention");
-    expect(activityBubble("error")?.tone).toBe("error");
-    expect(activityBubble("done")?.tone).toBe("success");
-    expect(activityBubble("editing")?.tone).toBe("neutral");
+  it("erreur, puis accord, puis pause, puis écran partagé, puis terminé", () => {
+    const on = { ...EVERYTHING, offline: false };
+    expect(shown(on)).toEqual(["error", "Rencontre une erreur"]);
+    expect(shown({ ...on, live: { activity: "waiting_permission" } })).toEqual([
+      "permission",
+      "Attend votre accord",
+    ]);
+    expect(shown({ ...on, live: { activity: "done" } })).toEqual([
+      "paused",
+      "En pause · limite atteinte",
+    ]);
+    expect(shown({ ...on, live: { activity: "done" }, flags: {} })).toEqual([
+      "screen_share",
+      "Partage son écran · Voir",
+    ]);
+    expect(shown({ ...base, live: { activity: "done" }, ceoStage: "delegating" })).toEqual([
+      "done",
+      "Terminé",
+    ]);
+  });
+
+  it("tâche confiée (CEO) avant sa réflexion et son action", () => {
+    expect(shown({ ...base, ceoStage: "delegating", live: { activity: "editing" } })).toEqual([
+      "task_assigned",
+      "Tâche confiée !",
+    ]);
+    expect(shown({ ...base, ceoStage: "thinking" })).toEqual(["thinking", "Réfléchit…"]);
+  });
+
+  it("l'action précise avant « Travaille », lui-même avant « Travail à relire »", () => {
+    const flags = { working: true, toReview: true } as const;
+    expect(shown({ ...base, flags, live: { activity: "reading" } })[0]).toBe("reading");
+    expect(shown({ ...base, flags, live: { activity: "idle" } })).toEqual(["working", "Travaille"]);
+    expect(shown({ ...base, flags })).toEqual(["working", "Travaille"]);
+    expect(shown({ ...base, flags: { toReview: true } })).toEqual([
+      "to_review",
+      "Travail à relire",
+    ]);
+  });
+
+  it("rien à faire : « Disponible »", () => {
+    expect(shown(base)).toEqual(["idle", "Disponible"]);
+  });
+
+  it("les rangs suivent le tableau Figma", () => {
+    expect(PASTILLE_RANK).toEqual({
+      offline: 1,
+      error: 2,
+      permission: 3,
+      paused: 5,
+      screen_share: 6,
+      done: 7,
+      task_assigned: 8,
+      thinking: 9,
+      reading: 9,
+      editing: 9,
+      command: 9,
+      working: 10,
+      to_review: 11,
+      idle: 12,
+    });
   });
 });
 
 const room = (
   id: string,
-  occupants: { id: string; color: string; sharingScreen?: boolean; ceo?: true }[],
+  occupants: { id: string; name?: string; color: string; sharingScreen?: boolean; ceo?: true }[],
 ) => ({
   id,
   name: id,
@@ -123,187 +201,187 @@ const room = (
   occupants,
 });
 
-describe("agentBubbles : une seule bulle lisible par agent (priorité)", () => {
-  const plan = computeFloorPlan([
-    room("o1", [
-      { id: "a1", color: "#111111" },
-      { id: "a2", color: "#222222", sharingScreen: true },
-      { id: "a3", color: "#333333", sharingScreen: true },
-      { id: "a4", color: "#444444" },
-    ]),
-  ]);
-  const live: Record<string, AgentLiveState> = {
-    a1: { activity: "editing", detail: "Édite src/app.ts" },
-    a2: { activity: "running_command", detail: "Exécute : ls" },
-    a3: { activity: "waiting_permission" },
-  };
-  const bubbles = agentBubbles(plan, live);
-  const of = (id: string) => bubbles.filter((b) => b.agentId === id);
+const agent = (id: string, name = id) => ({ id, name, color: "#111111" });
 
-  it("jamais deux bulles pour un même agent", () => {
-    const owners = bubbles.map((b) => b.agentId);
-    expect(new Set(owners).size).toBe(owners.length);
-  });
+describe("agentBubbles : une pastille par agent", () => {
+  const plan = computeFloorPlan([room("o1", [agent("a1", "Lina"), agent("a2", "Sam")])]);
 
-  it("un agent au travail a une bulle d'activité, posée au-dessus de sa tête", () => {
-    const [bubble] = of("a1");
-    expect(bubble).toMatchObject({
-      kind: "activity",
-      officeId: "o1",
-      label: "⌨️ Édite src/app.ts",
+  it("nomme l'agent et se pose au-dessus de sa tête", () => {
+    const [bubble, other] = agentBubbles(plan, {
+      a1: { activity: "editing", detail: "Édite src/app.ts" },
     });
+    expect(bubble).toMatchObject({
+      agentId: "a1",
+      officeId: "o1",
+      name: "Lina",
+      state: "editing",
+      text: "Édite src/app.ts",
+    });
+    expect(other).toMatchObject({ name: "Sam", state: "idle" });
     const character = placeCharacters(plan.rooms[0]!.workstations)[0]!;
     expect(bubble!.position).toEqual({ x: character.pivot.x, z: character.pivot.z });
     expect(bubble!.elevation).toBeCloseTo(character.pivot.y + SCREEN_SHARE_HEAD_CLEARANCE);
   });
 
-  it("l'indicateur d'écran partagé l'emporte sur la bulle d'activité ordinaire", () => {
-    expect(of("a2")).toHaveLength(1);
-    expect(of("a2")[0]).toMatchObject({ kind: "screen-share", label: SCREEN_SHARE_LABEL });
-  });
-
-  it("…sauf une demande d'accord : elle réclame l'utilisateur, la bulle d'activité reprend la main", () => {
-    expect(of("a3")).toHaveLength(1);
-    expect(of("a3")[0]).toMatchObject({ kind: "activity", tone: "attention" });
-  });
-
-  it("un agent sans activité n'a pas de bulle, ni un agent au repos", () => {
-    expect(of("a4")).toEqual([]);
-    expect(
-      agentBubbles(plan, { a1: { activity: "idle" } }).filter((b) => b.agentId === "a1"),
-    ).toEqual([]);
-  });
-
-  it("un agent qui partage son écran au repos garde son indicateur", () => {
-    const sharing = agentBubbles(plan, { a2: { activity: "idle" } });
-    expect(sharing.map((b) => [b.agentId, b.kind])).toEqual([
-      ["a2", "screen-share"],
-      ["a3", "screen-share"],
+  it("applique les drapeaux de tâche, l'écran partagé et la coupure", () => {
+    const sharing = computeFloorPlan([
+      room("o1", [agent("a1"), { ...agent("a2"), sharingScreen: true }]),
     ]);
+    const states = (offline: boolean) =>
+      agentBubbles(sharing, {}, { offline, flags: { a1: { toReview: true } } }).map((b) => b.state);
+    expect(states(false)).toEqual(["to_review", "screen_share"]);
+    expect(states(true)).toEqual(["offline", "offline"]);
   });
 
-  it("le CEO a sa propre bulle (sa scène) : jamais de bulle d'activité en plus", () => {
+  it("le CEO a la même pastille, nourrie par sa scène", () => {
     const withCeo = computeFloorPlan([
-      {
-        ...room("ceo", [{ id: "boss", color: "#111111", ceo: true }]),
-        kind: "ceo",
-      },
+      { ...room("ceo", [{ ...agent("boss", "CEO"), ceo: true as const }]), kind: "ceo" as const },
     ]);
-    expect(agentBubbles(withCeo, { boss: { activity: "editing" } })).toEqual([]);
+    expect(agentBubbles(withCeo, {}, { ceoStage: "delegating" })).toMatchObject([
+      { agentId: "boss", state: "task_assigned" },
+    ]);
   });
 
   it("ignore les agents qui ne sont pas dans la scène", () => {
-    const quiet = computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]);
-    expect(agentBubbles(quiet, { inconnu: { activity: "editing" } })).toEqual([]);
+    expect(agentBubbles(plan, { inconnu: { activity: "editing" } }).map((b) => b.state)).toEqual([
+      "idle",
+      "idle",
+    ]);
   });
 });
 
-describe("bubbleMode : quand la bulle est lisible en entier", () => {
-  const bubble = (kind: "activity" | "screen-share" = "activity") =>
-    agentBubbles(
-      computeFloorPlan([
-        room("o1", [{ id: "a1", color: "#111111", sharingScreen: kind === "screen-share" }]),
-      ]),
-      { a1: { activity: "editing", detail: "Édite src/app.ts" } },
-    )[0]!;
+const only = (live?: AgentLiveState) =>
+  agentBubbles(computeFloorPlan([room("o1", [agent("a1", "Lina")])]), live ? { a1: live } : {})[0]!;
 
-  it("vue d'ensemble : seul le picto, pour ne pas surcharger l'étage", () => {
-    expect(bubbleMode(bubble(), { focused: false, zoom: 20 })).toBe("icon");
+describe("bubbleMode : Complet, Picto, badge de pièce", () => {
+  const editing = only({ activity: "editing" });
+
+  it("pièce ciblée ou zoom proche : Complet, y compris « Disponible »", () => {
+    expect(bubbleMode(editing, { focused: true, zoom: 12 })).toBe("full");
+    expect(bubbleMode(editing, { focused: false, zoom: 400 })).toBe("full");
+    expect(bubbleMode(only(), { focused: true, zoom: 12 })).toBe("full");
   });
 
-  it("vue d'ensemble très réduite (petit écran) : les pictos sont regroupés par pièce, pas empilés", () => {
-    expect(bubbleMode(bubble(), { focused: false, zoom: 6 })).toBe("grouped");
+  it("vue d'ensemble : Picto ; le partage d'écran aussi (il reste cliquable)", () => {
+    expect(bubbleMode(editing, { focused: false, zoom: 20 })).toBe("icon");
+    const sharing = { ...editing, state: "screen_share" as const };
+    expect(bubbleMode(sharing, { focused: false, zoom: 20 })).toBe("icon");
   });
 
-  it("…y compris une demande d'accord ou une erreur : le regroupement les met en avant", () => {
-    const plan = computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]);
-    for (const activity of ["waiting_permission", "error"] as const) {
-      const urgent = agentBubbles(plan, { a1: { activity } })[0]!;
-      expect(bubbleMode(urgent, { focused: false, zoom: 6 }), activity).toBe("grouped");
+  it("tous les agents changent de format au même zoom : un état urgent n'est jamais réduit avant un autre", () => {
+    const short = only({ activity: "done" });
+    const long = only({ activity: "waiting_permission" });
+    for (let zoom = 4; zoom <= 400; zoom += 4) {
+      const view = { focused: false, zoom };
+      expect(bubbleMode(long, view), `zoom ${zoom}`).toBe(bubbleMode(short, view));
     }
   });
 
-  it("pièce ciblée : le texte complet, quel que soit le zoom", () => {
-    expect(bubbleMode(bubble(), { focused: true, zoom: 12 })).toBe("full");
+  it("petit écran : regroupé par pièce", () => {
+    expect(bubbleMode(editing, { focused: false, zoom: 6 })).toBe("grouped");
   });
 
-  it("zoom rapproché : le texte complet", () => {
-    expect(bubbleMode(bubble(), { focused: false, zoom: 400 })).toBe("full");
-  });
-
-  it("l'attente d'accord suit la même règle que les autres activités", () => {
-    const needs = agentBubbles(computeFloorPlan([room("o1", [{ id: "a1", color: "#111111" }])]), {
-      a1: { activity: "waiting_permission" },
-    })[0]!;
-    expect(bubbleMode(needs, { focused: false, zoom: 20 })).toBe("icon");
-    expect(bubbleMode(needs, { focused: true, zoom: 12 })).toBe("full");
-  });
-
-  it("l'indicateur d'écran partagé (#121) garde son texte complet en toute circonstance", () => {
-    expect(bubbleMode(bubble("screen-share"), { focused: false, zoom: 12 })).toBe("full");
+  it("vue d'ensemble : pas de picto « Disponible »", () => {
+    expect(bubbleMode(only(), { focused: false, zoom: 20 })).toBe("hidden");
+    expect(bubbleMode(only(), { focused: false, zoom: 6 })).toBe("hidden");
   });
 });
 
-describe("groupBubblesByRoom : un seul badge par pièce quand tout est trop petit (#8)", () => {
-  const plan = computeFloorPlan([
-    room("o1", [
-      { id: "a1", color: "#111111" },
-      { id: "a2", color: "#222222" },
-      { id: "a3", color: "#333333" },
-    ]),
-    { ...room("o2", [{ id: "b1", color: "#444444" }]), slot: { x: 1, y: 0 } },
-  ]);
-  const bubbles = (live: Record<string, AgentLiveState>) => agentBubbles(plan, live);
+describe("resolveOverlaps : la plus prioritaire reste en Complet, l'autre passe en Picto", () => {
+  const at = (id: string, state: PastilleState, x: number, z = 0) => ({
+    bubble: { ...only({ activity: "editing" }), agentId: id, state, position: { x, z } },
+    mode: "full" as const,
+  });
+  const view = { zoom: 40, azimuth: Math.PI / 4 };
+  const modes = (items: ReturnType<typeof at>[]) =>
+    resolveOverlaps(items, view).map((i) => [i.bubble.agentId, i.mode]);
 
-  it("un badge par pièce qui a au moins une bulle, avec le nombre d'agents concernés", () => {
-    const badges = groupBubblesByRoom(
-      bubbles({
-        a1: { activity: "editing" },
-        a2: { activity: "reading" },
-        b1: { activity: "thinking" },
-      }),
-    );
-    expect(badges.map((b) => [b.officeId, b.count])).toEqual([
-      ["o1", 2],
-      ["o2", 1],
+  it("deux pastilles au même endroit : la moins prioritaire se réduit", () => {
+    expect(modes([at("a", "editing", 0), at("b", "error", 0.1)])).toEqual([
+      ["a", "icon"],
+      ["b", "full"],
     ]);
   });
 
-  it("l'urgence prime : erreur, puis accord demandé, puis le reste", () => {
-    const [badge] = groupBubblesByRoom(
-      bubbles({
+  it("un Picto réduit garde sa place : une pastille moins prioritaire ne le recouvre pas", () => {
+    const items = [at("a", "error", 0), at("b", "permission", 2.5), at("c", "idle", 4.5)];
+    expect(resolveOverlaps(items, { zoom: 40, azimuth: 0 }).map((i) => i.mode)).toEqual([
+      "full",
+      "icon",
+      "icon",
+    ]);
+  });
+
+  it("un Picto d'une autre pièce n'est pas recouvert par un Complet moins prioritaire", () => {
+    const items = [{ ...at("a", "permission", 0), mode: "icon" as const }, at("b", "idle", 0.5)];
+    expect(resolveOverlaps(items, view).map((i) => i.mode)).toEqual(["icon", "icon"]);
+  });
+
+  it("éloignées : les deux restent en Complet", () => {
+    expect(modes([at("a", "editing", 0), at("b", "error", 20, -20)])).toEqual([
+      ["a", "full"],
+      ["b", "full"],
+    ]);
+  });
+});
+
+describe("groupBubblesByRoom : un seul badge par pièce quand tout est trop petit", () => {
+  const plan = computeFloorPlan([
+    room("o1", [agent("a1"), agent("a2"), agent("a3")]),
+    { ...room("o2", [agent("b1")]), slot: { x: 1, y: 0 } },
+  ]);
+  const busy = (live: Record<string, AgentLiveState>) =>
+    agentBubbles(plan, live).filter((b) => b.state !== "idle");
+
+  it("compte les agents concernés et montre l'état le plus prioritaire", () => {
+    const badges = groupBubblesByRoom(
+      busy({
         a1: { activity: "editing" },
         a2: { activity: "waiting_permission" },
         a3: { activity: "error" },
+        b1: { activity: "thinking" },
       }),
     );
-    expect(badge).toMatchObject({ tone: "error", icon: "⚠️", count: 3 });
-    const [second] = groupBubblesByRoom(
-      bubbles({ a1: { activity: "editing" }, a2: { activity: "waiting_permission" } }),
-    );
-    expect(second).toMatchObject({ tone: "attention", icon: "✋" });
+    expect(badges.map((b) => [b.officeId, b.count, b.state])).toEqual([
+      ["o1", 3, "error"],
+      ["o2", 1, "thinking"],
+    ]);
   });
 
-  it("libellé : le picto seul pour un agent, le picto et le nombre au-delà", () => {
-    const [one] = groupBubblesByRoom(bubbles({ a1: { activity: "editing" } }));
-    expect(one!.label).toBe("⌨️");
-    const [many] = groupBubblesByRoom(
-      bubbles({ a1: { activity: "editing" }, a2: { activity: "editing" } }),
-    );
-    expect(many!.label).toBe("⌨️ 2");
-  });
-
-  it("se pose au-dessus des agents de la pièce, à la hauteur de leurs bulles", () => {
-    const list = bubbles({ a1: { activity: "editing" }, a2: { activity: "editing" } });
-    const [badge] = groupBubblesByRoom(list);
-    const xs = list.map((b) => b.position.x);
-    expect(badge!.position.x).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-9);
-    expect(badge!.position.x).toBeLessThanOrEqual(Math.max(...xs) + 1e-9);
-    expect(badge!.elevation).toBeCloseTo(Math.max(...list.map((b) => b.elevation)));
-  });
-
-  it("aucune bulle, aucun badge", () => {
+  it("aucune pastille, aucun badge", () => {
     expect(groupBubblesByRoom([])).toEqual([]);
+  });
+});
+
+describe("beaucoup d'agents", () => {
+  const plan = computeFloorPlan(
+    Array.from({ length: 30 }, (_, r) => ({
+      ...room(
+        `o${r}`,
+        Array.from({ length: 4 }, (_, i) => agent(`a${r}-${i}`)),
+      ),
+      slot: { x: r % 6, y: Math.floor(r / 6) },
+    })),
+  );
+  const live = Object.fromEntries(
+    plan.rooms.flatMap((r) =>
+      r.workstations.flatMap((w) =>
+        w.occupant ? [[w.occupant.id, { activity: "editing" as const }]] : [],
+      ),
+    ),
+  );
+
+  it("120 agents : au plus une pastille chacun, et aucun recouvrement entre Complets", () => {
+    const bubbles = agentBubbles(plan, live);
+    expect(new Set(bubbles.map((b) => b.agentId)).size).toBe(120);
+    const view = { zoom: 90, azimuth: Math.PI / 4 };
+    const resolved = resolveOverlaps(
+      bubbles.map((bubble) => ({ bubble, mode: "full" as const })),
+      view,
+    );
+    const full = resolved.filter((i) => i.mode === "full");
+    expect(full.length).toBeGreaterThan(0);
+    expect(resolveOverlaps(full, view).every((i) => i.mode === "full")).toBe(true);
   });
 });
 

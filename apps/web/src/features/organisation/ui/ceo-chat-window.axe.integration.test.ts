@@ -162,7 +162,8 @@ const directory = {
 function App() {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(scenario.minimized);
-  useEffect(() => { window.__setState = () => {}; }, []);
+  const [state, setState] = useState(scenario.state);
+  useEffect(() => { window.__setState = setState; }, []);
   return (
     <main className="p-6">
       <h1 className="text-xl font-bold">Open Space</h1>
@@ -170,7 +171,7 @@ function App() {
         className="rounded-xl bg-[#4F46E5] px-4 py-2 font-bold text-white">Messages</button>
       {open && (
         <CeoChatWindow
-          state={scenario.state}
+          state={state}
           actions={actions}
           directory={directory}
           now={${NOW}}
@@ -520,6 +521,79 @@ describe.skipIf(!available)("fenêtre de discussion avec le CEO : axe-core — C
           await page.close();
         }
       }, 60_000);
+
+      const RAISONS: [string, string][] = [
+        ["un mot très long", "a".repeat(120)],
+        [
+          "une adresse web",
+          "Voir https://github.com/charbonierlouis/open-space/commit/868b812b4f0e4d7a9c3b5e6f7a8b9c0d1e2f3a4b",
+        ],
+      ];
+      for (const [name, reason] of RAISONS) {
+        it(`carte de recrutement : une raison contenant ${name} ne déborde pas`, async () => {
+          const page = await open(width, height, {
+            ...BASE,
+            messages: [
+              message(1, "ceo", "", {
+                recruitment: recruitment("Relectrice de code", reason),
+                decision: { status: "pending" },
+              }),
+            ],
+          });
+          try {
+            await page.getByRole("button", { name: "Messages", exact: true }).click();
+            const card = page.getByRole("article", { name: /^Recrutement proposé/ });
+            await card.waitFor();
+            expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
+
+      const REPONSES: [string, unknown, string][] = [
+        [
+          "Accepter",
+          { status: "accepted", agentId: "rose", agentName: "Rose", at: NOW },
+          "Accepté : Rose a rejoint l'équipe",
+        ],
+        ["Refuser", { status: "declined", at: NOW }, "Refusé"],
+      ];
+      for (const [button, decision, result] of REPONSES) {
+        it(`carte de recrutement : après « ${button} », le focus va au résultat`, async () => {
+          const stateWith = (status: unknown, busy: boolean) => ({
+            ...BASE,
+            messages: [
+              message(1, "ceo", "", {
+                recruitment: recruitment("Relectrice de code"),
+                decision: status,
+              }),
+            ],
+            proposals: { "m-1": { busy, error: null } },
+          });
+          const page = await open(width, height, stateWith({ status: "pending" }, false));
+          const setState = (state: unknown) =>
+            page.evaluate(
+              (next) =>
+                (window as unknown as { __setState: (s: unknown) => void }).__setState(next),
+              state,
+            );
+          try {
+            await page.getByRole("button", { name: "Messages", exact: true }).click();
+            const card = page.getByRole("article", { name: /^Recrutement proposé/ });
+            await card.getByRole("button", { name: button }).focus();
+            await page.keyboard.press("Enter");
+            await setState(stateWith({ status: "pending" }, true));
+            await setState(stateWith(decision, false));
+            await card.getByText(result, { exact: true }).waitFor();
+            await expect
+              .poll(() => page.evaluate(() => document.activeElement?.textContent))
+              .toBe(result);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+      }
 
       it("Modifier : formulaire étiqueté, corrections envoyées, aucune violation", async () => {
         const page = await open(width, height, FULL);

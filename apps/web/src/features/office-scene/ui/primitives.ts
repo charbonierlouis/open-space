@@ -29,6 +29,8 @@ export interface LocalPart {
   offset: [number, number, number];
   size: [number, number, number];
   color: string;
+  /** Inclinaison propre (radians, X puis Y) : lue par les personnages seulement. */
+  rotation?: { x: number; y: number };
 }
 
 /** Décalage local → repère de la scène, rotation autour de Y comprise (sens de Three). */

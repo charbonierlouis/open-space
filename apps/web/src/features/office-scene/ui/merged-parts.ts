@@ -15,7 +15,7 @@ export type Offset = [number, number, number];
 function unitGeometry(shape: Shape): BufferGeometry {
   switch (shape) {
     case "sphere":
-      return new SphereGeometry(0.5, 14, 10);
+      return new SphereGeometry(0.5, 10, 8);
     case "hemisphere": {
       const geometry = new SphereGeometry(0.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
       geometry.translate(0, -0.25, 0);
@@ -38,6 +38,8 @@ export function mergeParts(parts: readonly LocalPart[], pivot: Offset): BufferGe
   const geometries = parts.map((part) => {
     const geometry = unitGeometry(part.shape ?? "box");
     geometry.scale(...part.size);
+    // Même ordre qu'un Euler XYZ de Three (Rx · Ry) : Y d'abord, puis X.
+    if (part.rotation) geometry.rotateY(part.rotation.y).rotateX(part.rotation.x);
     geometry.translate(
       part.offset[0] - pivot[0],
       part.offset[1] - pivot[1],

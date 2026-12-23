@@ -650,4 +650,13 @@ describe("proposalCardView : la carte « Recrutement proposé » (#304)", () => 
       actions: { create: false, edit: false, decline: false },
     });
   });
+
+  it("refus en cours : aucune action, et le bouton Accepter n'annonce pas de recrutement", () => {
+    const declining = { busy: true, declining: true, error: null };
+    expect(cardView(proposed({ status: "pending" }), declining, directory)).toMatchObject({
+      createLabel: "Accepter",
+      declineLabel: "Refuser",
+      actions: { create: false, edit: false, decline: false },
+    });
+  });
 });
