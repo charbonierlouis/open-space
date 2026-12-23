@@ -273,6 +273,11 @@ pnpm dev
   `ON DELETE SET NULL` et échoue pour un agent qui a des tâches. La fenêtre entre migration et
   déploiement n'affecte donc que le renvoi d'un agent.
 
+**Migration 0027 : déployer d'abord, migrer ensuite.** Elle remplace par `{{nom}}` le prénom écrit en
+dur dans les consignes des agents déjà recrutés (#272). Appliquez-la **après** le déploiement du code
+qui sait remplacer cette variable (#271) ; sinon ces agents recevraient « Tu es {{nom}} » tel quel.
+`db:migrate` applique aussi toute migration antérieure encore en attente.
+
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
 
@@ -332,7 +337,8 @@ Après un changement de `schema.ts` : `pnpm --filter @open-space/web db:generate
 SQL à commiter (jamais `drizzle-kit push`, jamais de modification manuelle d'une migration).
 Exceptions : `0005_companies.sql` (migration de données : rattachement des données existantes à
 l'entreprise héritée) et `0006_composite_company_foreign_keys.sql` (ordre des contraintes et
-vérification préalable des données) ont été complétées à la main ; leurs snapshots restent
+vérification préalable des données) ont été complétées à la main, et `0027_agent_name_variable.sql`
+(migration de données seule) est écrite à la main (`drizzle-kit generate --custom`) ; leurs snapshots restent
 cohérents avec `schema.ts` (`db:generate` ne produit rien).
 
 Les tests (`pnpm test`) n'ont besoin d'aucune base : PGlite (Postgres en WASM) rejoue les migrations.
