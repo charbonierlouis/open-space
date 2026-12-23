@@ -154,6 +154,11 @@ describe("couleurs", () => {
     expect(choices.every((choice) => choice.name.length > 0)).toBe(true);
   });
 
+  it("nomme la couleur hors palette quand on le précise (#444)", () => {
+    const choices = colorChoices("#3b82f6", "#aabbcc", "Couleur de Rose");
+    expect(choices.at(-1)).toEqual({ color: "#aabbcc", name: "Couleur de Rose", selected: false });
+  });
+
   it("chaque couleur de la palette a un nom, tous distincts", () => {
     for (const color of AGENT_COLORS) expect(COLOR_NAMES[color]).toBeTruthy();
     expect(new Set(AGENT_COLORS.map((color) => COLOR_NAMES[color])).size).toBe(AGENT_COLORS.length);

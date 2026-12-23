@@ -45,6 +45,7 @@ import {
   DEFAULT_ROUTINE_HISTORY_LIMIT,
   activityQuerySchema,
   agentCreateSchema,
+  agentDuplicationSchema,
   agentPermissionsSchema,
   alwaysAllowSchema,
   agentRestrictionSchema,
@@ -686,6 +687,28 @@ export const createAgent = (request: Request, deps: OrganisationHttpDeps) =>
           ? cases.hireProfile.execute(body.value)
           : cases.hireAgent.execute(body.value);
       return respond(await hire, (agent) =>
+        created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
+      );
+    },
+    "creation",
+  );
+
+/** Copie un agent (#444) : même garde, même limite et même réponse que l'embauche. */
+export const duplicateAgent = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { agentId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.agentId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, agentDuplicationSchema);
+      if (!body.ok) return body.response;
+      const copied = await cases.duplicateAgent.execute({ sourceId: id.value, ...body.value });
+      return respond(copied, (agent) =>
         created(`/api/agents/${agent.id}`, { agent: agentDto(agent) }),
       );
     },

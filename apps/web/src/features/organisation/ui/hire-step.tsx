@@ -28,6 +28,7 @@ import { ToolAccessField } from "./tool-access-field";
 import { submittableAccess } from "./tool-access-view";
 import { useCompanyTools } from "./use-company-tools";
 import { useModelAvailability } from "./model-availability-context";
+import { BackToShop, STEP_FOOTER, STEP_SUBMIT } from "./step-parts";
 import { ModelChoiceGroup } from "./model-choice-group";
 import { effectiveModelChoice } from "./model-choice-view";
 import type { ModelChoice } from "../domain/model-choice";
@@ -180,16 +181,7 @@ export function HireStep({
       className="flex flex-col gap-5 text-left"
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 border-0 p-0">
-        <div>
-          <button
-            type="button"
-            id={`${uid}-back`}
-            onClick={onBack}
-            className={`min-h-11 rounded-xl px-3 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50 ${FOCUS_RING}`}
-          >
-            <span aria-hidden="true">← </span>Boutique
-          </button>
-        </div>
+        <BackToShop id={`${uid}-back`} onBack={onBack} />
 
         <div className="flex items-center gap-4">
           <span
@@ -337,12 +329,12 @@ export function HireStep({
           {error}
         </p>
 
-        <div className="flex flex-wrap justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-5 max-sm:py-3">
+        <div className={STEP_FOOTER}>
           <button
             type="submit"
             disabled={selected === null}
             aria-describedby={`${uid}-reminder`}
-            className={`min-h-11 rounded-xl bg-accent px-5 py-2 text-sm font-bold text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 max-sm:w-full ${FOCUS_RING}`}
+            className={STEP_SUBMIT}
           >
             {hired ? (
               "Continuer"

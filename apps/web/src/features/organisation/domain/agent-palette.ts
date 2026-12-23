@@ -36,3 +36,16 @@ export const AGENT_COLORS: readonly string[] = [
   "#6366f1",
   "#78716c",
 ];
+
+/**
+ * Couleur proposée à la copie d'un agent (#444) : toujours différente de celle de la source (sans
+ * tenir compte de la casse), de préférence portée par aucun des agents donnés.
+ */
+export function proposeAgentColor(
+  sourceColor: string,
+  agents: readonly { readonly appearance: { readonly color: string } }[],
+): string {
+  const others = AGENT_COLORS.filter((color) => color !== sourceColor.toLowerCase());
+  const used = new Set(agents.map((agent) => agent.appearance.color.toLowerCase()));
+  return others.find((color) => !used.has(color)) ?? others[0]!;
+}

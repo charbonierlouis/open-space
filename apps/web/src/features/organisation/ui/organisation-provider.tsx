@@ -37,6 +37,10 @@ import type { TaskChangeFailure } from "../application/task-commands-from-browse
 import type { TaskDraft, TaskView } from "../domain/task";
 import type { AlwaysAllowed } from "../application/always-allow-tool";
 import type { AgentChangeFailure } from "../application/revise-agent-from-browser";
+import type {
+  AgentDuplicationChoices,
+  DuplicateAgentFailure,
+} from "../application/duplicate-agent-from-browser";
 import type { HireFromCatalogueFailure } from "../application/hire-from-catalogue";
 import type {
   ChangeOfficeFailure,
@@ -61,6 +65,8 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  *   `removeOfficeGuideline(officeId, guidelineId)` : consignes d'un bureau (#445) ; le bureau à jour
  *   remplace l'ancien.
  * - `breakRoom` : la salle de pause (#250) ou `null` ; `addBreakRoom(slot)` et `removeBreakRoom()`.
+ * - `duplicateAgent(sourceId, choices)` : copie un agent dans un bureau (#444) ; même file que les
+ *   recrutements.
  * - `hireAgent(profileId, officeId)` : recrute un profil du catalogue ; l'agent rejoint
  *   `agentsByOffice[officeId]` sans rechargement.
  * - `changeAgentModel(id, choice)` : change le modèle Claude d'un agent (prend effet à la prochaine tâche).
@@ -104,6 +110,10 @@ export interface UseOrganisation extends OrganisationState {
     officeId: Id,
     model?: ModelChoice,
   ) => Promise<Result<Agent, HireFromCatalogueFailure>>;
+  duplicateAgent: (
+    sourceId: Id,
+    choices: AgentDuplicationChoices,
+  ) => Promise<Result<Agent, DuplicateAgentFailure>>;
   changeAgentModel: (id: Id, choice: ModelChoice) => Promise<Result<Agent, AgentChangeFailure>>;
   restrictAgent: (
     id: Id,
@@ -143,6 +153,8 @@ export interface UseOrganisation extends OrganisationState {
   >;
   deleteTask: (id: Id) => Promise<Result<void, TaskChangeFailure>>;
   reload: () => void;
+  /** Relecture silencieuse (l'interface ne bouge pas) ; renvoie l'état qui en résulte. */
+  refresh: () => Promise<OrganisationState>;
 }
 
 const SessionContext = createContext<OrganisationSession | null>(null);
@@ -200,6 +212,10 @@ export function useOrganisation(): UseOrganisation {
       session.hireAgent(profileId, officeId, model),
     [session],
   );
+  const duplicateAgent = useCallback(
+    (sourceId: Id, choices: AgentDuplicationChoices) => session.duplicateAgent(sourceId, choices),
+    [session],
+  );
   const changeAgentModel = useCallback(
     (id: Id, choice: ModelChoice) => session.changeAgentModel(id, choice),
     [session],
@@ -247,6 +263,10 @@ export function useOrganisation(): UseOrganisation {
   const listPendingQuestions = useCallback(() => session.listPendingQuestions(), [session]);
   const deleteTask = useCallback((id: Id) => session.deleteTask(id), [session]);
   const reload = useCallback(() => void session.load(), [session]);
+  const refresh = useCallback(async () => {
+    await session.refresh();
+    return session.getState();
+  }, [session]);
 
   return useMemo(
     () => ({
@@ -263,6 +283,7 @@ export function useOrganisation(): UseOrganisation {
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
+      duplicateAgent,
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,
@@ -278,6 +299,7 @@ export function useOrganisation(): UseOrganisation {
       listPendingQuestions,
       deleteTask,
       reload,
+      refresh,
     }),
     [
       state,
@@ -292,6 +314,7 @@ export function useOrganisation(): UseOrganisation {
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
+      duplicateAgent,
       changeAgentModel,
       restrictAgent,
       setAgentPermissions,
@@ -307,6 +330,7 @@ export function useOrganisation(): UseOrganisation {
       listPendingQuestions,
       deleteTask,
       reload,
+      refresh,
     ],
   );
 }

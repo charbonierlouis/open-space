@@ -69,6 +69,13 @@ export const ToolsIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const WarningIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3 2 21h20z" />
+    <path d="M12 10v5M12 18h.01" />
+  </Icon>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

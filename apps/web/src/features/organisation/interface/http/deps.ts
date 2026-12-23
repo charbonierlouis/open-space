@@ -30,6 +30,7 @@ import { GetOffice } from "../../application/get-office";
 import { GetTask } from "../../application/get-task";
 import { HireAgent } from "../../application/hire-agent";
 import { HireProfile } from "../../application/hire-profile";
+import { DuplicateAgent } from "../../application/duplicate-agent";
 import { ListActivity } from "../../application/list-activity";
 import { ListDeliverables } from "../../application/list-deliverables";
 import { ListAgents } from "../../application/list-agents";
@@ -150,6 +151,8 @@ export interface OrganisationUseCases {
   readonly removeBreakRoom: RemoveBreakRoom;
   readonly hireAgent: HireAgent;
   readonly hireProfile: HireProfile;
+  /** Copie un agent dans un bureau (`POST /api/agents/:id/duplicate`, #444). */
+  readonly duplicateAgent: DuplicateAgent;
   readonly listAgents: ListAgents;
   readonly getAgent: GetAgent;
   readonly updateAgent: UpdateAgent;
@@ -271,6 +274,7 @@ function createUseCases(
     removeBreakRoom: new RemoveBreakRoom(uow),
     hireAgent: new HireAgent(uow, ids, clock),
     hireProfile: new HireProfile(uow, ids, clock),
+    duplicateAgent: new DuplicateAgent(uow, ids, clock),
     listAgents: new ListAgents(uow),
     getAgent: new GetAgent(uow),
     updateAgent: new UpdateAgent(uow, ids, clock),

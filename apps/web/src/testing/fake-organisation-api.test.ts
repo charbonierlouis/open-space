@@ -517,3 +517,45 @@ describe("FakeOrganisationApi.setAgentPermissions (fidèle à l'API)", () => {
     });
   });
 });
+
+describe("FakeOrganisationApi.duplicateAgent (fidèle à l'API, #444)", () => {
+  const make = () =>
+    new FakeOrganisationApi({
+      offices: [officeFixture({ id: "a", seats: 2 })],
+      agents: [
+        agentFixture({
+          id: "src",
+          officeId: "a",
+          name: "Rose",
+          profileId: "reviewer",
+          requestableTools: ["Bash"],
+        }),
+      ],
+    });
+  const request = { officeId: "a", name: "Alice", color: "#3b82f6" };
+
+  it("copie la source, puis refuse nom pris, bureau plein, source et bureau inconnus", async () => {
+    const api = make();
+    expect(await api.duplicateAgent("src", { ...request, name: "rose" })).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "agent_name_taken" },
+    });
+    expect(await api.duplicateAgent("parti", request)).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "not_found" },
+    });
+    expect(await api.duplicateAgent("src", { ...request, officeId: "zzz" })).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "unknown_reference" },
+    });
+    expect(await api.duplicateAgent("src", request)).toMatchObject({
+      ok: true,
+      value: { name: "Alice", profileId: null, officeId: "a" },
+    });
+    expect(await api.duplicateAgent("src", { ...request, name: "Bilal" })).toMatchObject({
+      ok: false,
+      error: { kind: "rejected", code: "office_full" },
+    });
+    expect(api.agents).toHaveLength(2);
+  });
+});

@@ -143,6 +143,17 @@ export const agentProfileHireSchema = z.strictObject({
 });
 export const agentCreateSchema = z.union([agentProfileHireSchema, agentCustomCreateSchema]);
 /**
+ * Duplication (#444) : les seuls choix du navigateur. Aucun champ de droits ni de fiche (clé
+ * inconnue : 400), le serveur les copie de la source.
+ */
+export const agentDuplicationSchema = z.strictObject({
+  officeId: id,
+  name: z.string(),
+  color: z.string(),
+  model: z.string().optional(),
+  toolAccess: toolAccessSchema.optional(),
+});
+/**
  * Modification : aucun outil (`allowedTools`, `requestableTools` : clé inconnue, 400). `toolApproval`
  * ne vaut que pour un agent non restreint, ou en valeur inchangée : règle du domaine (`updateAgent`).
  */

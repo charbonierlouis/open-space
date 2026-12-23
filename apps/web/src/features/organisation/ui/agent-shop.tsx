@@ -8,6 +8,8 @@ import type { Agent } from "../domain/agent";
 import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { BUTTON } from "@/shared/ui/button";
 import { CustomAgentDialog } from "./custom-agent-dialog";
+import { DuplicateStep } from "./duplicate-step";
+import { duplicationColor, duplicationOffers } from "./duplicate-step-view";
 import { HireStep } from "./hire-step";
 import { useOrganisation } from "./organisation-provider";
 import { agencyAvailability, shopScreen } from "./recruitment-view";
@@ -24,7 +26,8 @@ import { moveChoice } from "./task-assign-view";
 import { WorkflowsWindow } from "./workflows-window";
 
 /**
- * Contenu de la fenêtre « Boutique d'agents » : catalogue puis étape « Où va travailler X ? ».
+ * Contenu de la fenêtre « Boutique d'agents » : catalogue puis étape « Où va travailler X ? » ou
+ * « Dupliquer X » (#444).
  * Désactivé avec un message tant que les bureaux ne sont pas chargés (base arrêtée : pas d'embauche
  * possible, sans erreur bloquante).
  */
@@ -38,6 +41,13 @@ function AgentsTab({
   const { status, reload, hiring, agentsByOffice } = useOrganisation();
   const uid = useId();
   const [step, setStep] = useState<string | null>(null);
+  // Duplication ouverte (#444) : la source et les tirages sont figés à l'ouverture.
+  const [duplication, setDuplication] = useState<{
+    profileId: string;
+    source: Agent;
+    color: string;
+    draw: number;
+  } | null>(null);
   const [filter, setFilter] = useState<ShopFilter>("all");
   const [creating, setCreating] = useState(false);
   const custom = useCustomProfiles();
@@ -52,6 +62,18 @@ function AgentsTab({
   const createButtonId = `${uid}-create`;
   const buttonId = (profileId: string) => `${uid}-hire-${profileId}`;
   const titleId = `${uid}-hire-title`;
+  const duplicateButtonId = (profileId: string) => `${uid}-duplicate-${profileId}`;
+  const agents = Object.values(agentsByOffice).flat();
+  const duplications = duplicationOffers(agents);
+
+  const openDuplication = (profileId: string) => {
+    const sourceId = duplications.get(profileId)?.sourceId;
+    const source = agents.find((agent) => agent.id === sourceId);
+    if (!source) return;
+    const color = duplicationColor(source, agents);
+    flushSync(() => setDuplication({ profileId, source, color, draw: Math.random() }));
+    document.getElementById(titleId)?.focus();
+  };
 
   // Une embauche est en cours (ou a échoué) : l'étape reste montée (elle porte le résultat) même si la
   // base devient indisponible entre-temps.
@@ -70,7 +92,29 @@ function AgentsTab({
 
   return (
     <div>
-      {profile ? (
+      {duplication ? (
+        <DuplicateStep
+          key={duplication.source.id}
+          opened={duplication}
+          profiles={custom.profiles}
+          profilesLoaded={custom.loaded}
+          titleId={titleId}
+          onBack={() => {
+            flushSync(() => {
+              setDuplication(null);
+              setHireError(false);
+            });
+            // La source a pu être renvoyée : la carte redevient alors embauchable.
+            (
+              document.getElementById(duplicateButtonId(duplication.profileId)) ??
+              document.getElementById(buttonId(duplication.profileId))
+            )?.focus();
+          }}
+          onBuild={onBuild}
+          onHired={onHired}
+          onErrorChange={setHireError}
+        />
+      ) : profile ? (
         <HireStep
           key={profile.id}
           profile={profile}
@@ -92,7 +136,10 @@ function AgentsTab({
           onFilterChange={setFilter}
           hireButtonId={buttonId}
           customProfiles={custom.profiles}
-          hiredIds={hiredProfileIds(Object.values(agentsByOffice).flat())}
+          hiredIds={hiredProfileIds(agents)}
+          duplications={duplications}
+          duplicateButtonId={duplicateButtonId}
+          onDuplicate={openDuplication}
           customError={custom.list.status === "error" ? custom.list : null}
           onRetryCustom={custom.retry}
           createButtonId={createButtonId}

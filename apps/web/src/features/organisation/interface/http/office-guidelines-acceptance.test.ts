@@ -117,6 +117,12 @@ function openBrowser() {
       ).office.id,
     recruit: async (body: Record<string, unknown>): Promise<{ id: string; name: string }> =>
       (await post("/api/agents", body, handlers.createAgent)).agent,
+    duplicate: async (sourceId: string, body: Record<string, unknown>): Promise<{ id: string }> =>
+      (
+        await post(`/api/agents/${sourceId}/duplicate`, body, (r, d) =>
+          handlers.duplicateAgent(r, d, { agentId: sourceId }),
+        )
+      ).agent,
     createTask: (officeId: string, agentId: string) =>
       post(
         "/api/tasks",
@@ -209,6 +215,25 @@ describe(
         );
       },
     );
+
+    it("critère 20 : agent dupliqué (#444) vers un autre bureau, puis tâche lancée", async () => {
+      const browser = openBrowser();
+      const [from, to] = [await browser.createOffice("Tech"), await browser.createOffice("Design")];
+      value(await browser.api.addOfficeGuideline(from, "TDD obligatoire"));
+      value(await browser.api.addOfficeGuideline(to, "Maquette avant code"));
+      const source = await browser.recruit({ profileId: "reviewer", officeId: from });
+      const copy = await browser.duplicate(source.id, {
+        officeId: to,
+        name: "Zélie",
+        color: "#3b82f6",
+      });
+      await browser.createTask(to, copy.id);
+
+      const [sent] = await launch(browser);
+      expect(sent?.message.agent.id).toBe(copy.id);
+      expect(sent?.message.agent.systemPrompt).toContain("\n1. Maquette avant code\n");
+      expect(sent?.message.agent.systemPrompt).not.toContain("TDD obligatoire");
+    });
 
     it("critère 21 : 20 000 caractères propres et 20 consignes de 500 partent entiers", async () => {
       const browser = openBrowser();

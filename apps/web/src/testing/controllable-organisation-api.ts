@@ -4,6 +4,7 @@ import type {
   DeliverablePage,
   AgentRevisionRequest,
   HireAgentRequest,
+  DuplicateAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
   QuestionAnswerRequest,
@@ -312,6 +313,20 @@ export class ControllableOrganisationApi implements OrganisationApi {
     const call = deferred<Reply<Agent>>();
     this.hirings.push(call);
     return call.promise;
+  }
+
+  readonly duplicateRequests: { sourceId: string; request: DuplicateAgentRequest }[] = [];
+  readonly duplications: Deferred<Reply<Agent>>[] = [];
+
+  duplicateAgent(sourceId: string, request: DuplicateAgentRequest): Promise<Reply<Agent>> {
+    this.duplicateRequests.push({ sourceId, request });
+    const call = deferred<Reply<Agent>>();
+    this.duplications.push(call);
+    return call.promise;
+  }
+
+  settleDuplication(index: number, agent: Agent): void {
+    this.duplications[index]!.resolve(ok(agent));
   }
 
   reviseAgent(id: string, revision: AgentRevisionRequest): Promise<Reply<Agent>> {

@@ -27,6 +27,7 @@ import { RecordCeoReply } from "../../application/record-ceo-reply";
 import { RecordUserMessage } from "../../application/record-user-message";
 import { ApplyTaskLifecycleEvent } from "../../application/apply-task-lifecycle-event";
 import { CreateTask } from "../../application/create-task";
+import { DuplicateAgent } from "../../application/duplicate-agent";
 import { HireAgent } from "../../application/hire-agent";
 import { HireProfile } from "../../application/hire-profile";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
@@ -710,6 +711,26 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         ]);
         expect(codes(results)).toEqual(["office_full", "ok"]);
         expect(await headcount(officeId)).toBe(3);
+      }
+    });
+
+    it("deux DuplicateAgent du même nom dans deux bureaux : un seul passe (#444)", async () => {
+      const { hire, open, deps } = await setup();
+      const duplicate = new DuplicateAgent(...deps);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const first = await open(3, 0);
+        const second = await open(3, 0);
+        const hired = await hire.execute({ ...draft, officeId: first, profileId: `p-${round}` });
+        if (!hired.ok) throw new Error(hired.error.message);
+        const copy = (officeId: string) =>
+          duplicate.execute({
+            sourceId: hired.value.id,
+            officeId,
+            name: `Copie ${round}`,
+            color: "#3b82f6",
+          });
+        const results = await Promise.all([copy(first), copy(second)]);
+        expect(codes(results)).toEqual(["agent_name_taken", "ok"]);
       }
     });
 

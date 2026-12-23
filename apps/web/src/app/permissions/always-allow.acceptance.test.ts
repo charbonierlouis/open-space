@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AlwaysAllowFromBrowser } from "@/features/organisation/application/always-allow-from-browser";
 import { BreakRoomFromBrowser } from "@/features/organisation/application/break-room-from-browser";
+import { DuplicateAgentFromBrowser } from "@/features/organisation/application/duplicate-agent-from-browser";
 import { ChangeAgentModelFromBrowser } from "@/features/organisation/application/change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "@/features/organisation/application/change-office-from-browser";
 import { CloseOfficeFromBrowser } from "@/features/organisation/application/close-office-from-browser";
@@ -53,6 +54,7 @@ function setup() {
     new SetAgentPermissionsFromBrowser(api),
     new AlwaysAllowFromBrowser(api),
     new BreakRoomFromBrowser(api),
+    new DuplicateAgentFromBrowser(api),
   );
   const find = (id: string) =>
     session.getState().agentsByOffice["o"]!.find((agent) => agent.id === id)!;

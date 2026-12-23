@@ -150,6 +150,13 @@ export interface BreakRoomRepository {
 export interface AgentRepository {
   get(id: Id): Promise<Agent | null>;
   getForUpdate(id: Id): Promise<Agent | null>;
+  /**
+   * Sérialise les créations qui exigent un nom libre dans toute l'entreprise (#444) : verrou
+   * exclusif (clé propre à l'entreprise) tenu jusqu'à la fin de la transaction. « Aucun agent ne
+   * porte ce nom » se lit sur plusieurs bureaux : le verrou d'un bureau ne suffit pas. Ordre des
+   * verrous : noms, puis outils, puis lignes (bureau, agent).
+   */
+  lockNames(): Promise<void>;
   /** `officeId: null` = agents sans bureau ; absent = tous. */
   list(filter?: { officeId?: Id | null }): Promise<Agent[]>;
   countByOffice(officeId: Id): Promise<number>;

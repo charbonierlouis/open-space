@@ -21,6 +21,7 @@ import type {
   DeliverableFilters,
   DeliverablePage,
   HireAgentRequest,
+  DuplicateAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
   QuestionAnswerRequest,
@@ -807,6 +808,21 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async hireAgent(request: HireAgentRequest): Promise<Result<Agent, OrganisationApiFailure>> {
     const body = await this.send("POST", "/api/agents", request, "le recrutement a été refusé");
+    if (!body.ok) return body;
+    const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
+    return agent ? ok(agent) : err(UNAVAILABLE);
+  }
+
+  async duplicateAgent(
+    sourceId: Id,
+    request: DuplicateAgentRequest,
+  ): Promise<Result<Agent, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      `/api/agents/${encodeURIComponent(sourceId)}/duplicate`,
+      request,
+      "la duplication a été refusée",
+    );
     if (!body.ok) return body;
     const agent = isObject(body.value) ? toAgent(body.value.agent) : null;
     return agent ? ok(agent) : err(UNAVAILABLE);
