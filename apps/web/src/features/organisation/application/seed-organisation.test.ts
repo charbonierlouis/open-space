@@ -45,6 +45,14 @@ describe("SeedOrganisation", () => {
     expect(new Set(agents.map((agent) => agent.name)).size).toBe(3);
   });
 
+  it("présente chaque agent par {{nom}} : il suit un renommage (#271)", async () => {
+    const { world, seed } = seeder();
+    await seed.execute();
+    for (const agent of world.uow.snapshot().agents) {
+      expect(agent.systemPrompt).toMatch(/^Tu es {{nom}}, /);
+    }
+  });
+
   it("configure des agents prudents : modèle par défaut, outils en lecture seule, approbations variées", async () => {
     const { world, seed } = seeder();
     await seed.execute();

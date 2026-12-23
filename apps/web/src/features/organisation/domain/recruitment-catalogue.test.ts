@@ -73,6 +73,13 @@ describe("catalogue de recrutement", () => {
     }
   });
 
+  it("présente chaque profil par {{nom}}, jamais par son prénom en dur (#271)", () => {
+    for (const { draft } of RECRUITMENT_CATALOGUE) {
+      expect(draft.systemPrompt.startsWith("Tu es {{nom}}, ")).toBe(true);
+      expect(draft.systemPrompt).not.toMatch(new RegExp(`(?<!\\p{L})${draft.name}(?!\\p{L})`, "u"));
+    }
+  });
+
   it("n'utilise que le modèle par défaut (aucun identifiant de modèle inventé)", () => {
     for (const profile of RECRUITMENT_CATALOGUE) expect(profile.draft.model).toBe("");
   });
