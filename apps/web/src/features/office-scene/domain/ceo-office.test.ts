@@ -222,7 +222,7 @@ describe("bureau design : emprise partagée (#89)", () => {
   it("3,2 × 1,3 m ; l'emprise avec le fauteuil englobe le plateau et le recul de la chaise", () => {
     expect(CEO_DESK_FOOTPRINT).toEqual({ width: 3.2, depth: 1.3 });
     const fp = ceoDeskFootprint();
-    expect(fp.maxX - fp.minX).toBeCloseTo(3.2);
+    expect(fp.maxZ - fp.minZ).toBeCloseTo(3.2);
     // Tourné comme les autres postes : la largeur court le long de Z, le fauteuil recule vers -X.
     expect(fp.maxX).toBeCloseTo(CEO_DESK.x + 0.65);
     expect(fp.minZ).toBeCloseTo(CEO_DESK.z - 1.6);

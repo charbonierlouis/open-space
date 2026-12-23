@@ -36,7 +36,7 @@ const isFurniturePart = (part: string) =>
  * Formes (pavé, sphère, cylindre) × matériaux (éclairé, émissif) réellement utilisés. La demi-sphère
  * n'a servi qu'aux cheveux : les personnages sont animés à part depuis #8.
  */
-const GROUP_COUNT = 6;
+const GROUP_COUNT = 5;
 const ofPart = <T extends { part: string }>(parts: T[], name: string) =>
   parts.filter((p) => p.part === name);
 

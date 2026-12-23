@@ -32,10 +32,10 @@ export interface AmbianceOption {
  * de composition (`src/app/ambiance-colors.test.ts`) garantit qu'elles restent identiques.
  */
 export const AMBIANCE_OPTIONS: readonly AmbianceOption[] = [
-  { id: "light_wood", label: "Parquet clair", floor: "#d9b27c", wall: "#bcd9ee" },
-  { id: "gaming", label: "Salle gaming", floor: "#2c2548", wall: "#3b3560" },
-  { id: "garden", label: "Jardin", floor: "#e9f2df", wall: "#d4ecc9" },
-  { id: "carpet", label: "Moquette", floor: "#a9bad3", wall: "#f4ecd8" },
+  { id: "light_wood", label: "Parquet clair", floor: "#d9b47d", wall: "#bed2df" },
+  { id: "gaming", label: "Salle gaming", floor: "#34304a", wall: "#4f466b" },
+  { id: "garden", label: "Jardin", floor: "#e6e9d6", wall: "#c3d6b2" },
+  { id: "carpet", label: "Moquette", floor: "#a3b3cc", wall: "#ecdfc0" },
 ];
 
 /** Libellé français d'une ambiance. */

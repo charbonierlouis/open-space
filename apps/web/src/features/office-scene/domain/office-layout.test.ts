@@ -5,6 +5,7 @@ import {
   MIN_WORKSTATIONS,
   clampWorkstationCount,
   computeOfficeLayout,
+  DESK_ROTATION,
 } from "./office-layout";
 
 describe("clampWorkstationCount (hors bornes : on borne, on ne lève pas)", () => {
@@ -47,7 +48,7 @@ describe("computeOfficeLayout", () => {
     expect(computeOfficeLayout({ seats: 1 }).workstations).toHaveLength(3);
   });
 
-  it("donne des identifiants stables et uniques, tous orientés vers le mur du fond", () => {
+  it("donne des identifiants stables et uniques, tous au même cap", () => {
     const { workstations } = computeOfficeLayout({ seats: 6 });
     expect(workstations.map((w) => w.id)).toEqual([
       "workstation-1",
@@ -57,7 +58,7 @@ describe("computeOfficeLayout", () => {
       "workstation-5",
       "workstation-6",
     ]);
-    expect(workstations.every((w) => w.rotationY === 0)).toBe(true);
+    expect(workstations.every((w) => w.rotationY === DESK_ROTATION)).toBe(true);
   });
 
   it("centre la grille sur l'origine et espace les postes régulièrement", () => {

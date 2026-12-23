@@ -12,6 +12,23 @@ export const DEFAULT_ROOM_AMBIANCE: RoomAmbiance = "light_wood";
 /** Motif du sol : lames (parquet), un seul bloc (moquette), damier (carrelage, sol sombre). */
 export type FloorPattern = "planks" | "plain" | "tiles";
 
+/** Décor accroché à un mur du fond ; `offset` : décalage le long du mur depuis le centre de la pièce. */
+export interface WallDecor {
+  kind: "clock" | "picture" | "ivy";
+  side: "north" | "west";
+  offset: number;
+  /** Couleur dominante d'un tableau. */
+  color?: string;
+}
+
+/** Couleurs du poste de travail d'une ambiance (maquette, #390). */
+export interface DeskStyle {
+  top: string;
+  pedestal: string;
+  chair: string;
+  mug: string;
+}
+
 /** Habillage d'une ambiance : sol, murs, plinthes, fenêtres et néons de mur. Données pures. */
 export interface AmbianceStyle {
   floor: { pattern: FloorPattern; colors: readonly string[] };
@@ -21,40 +38,71 @@ export interface AmbianceStyle {
   windows: boolean;
   /** Bandeaux lumineux sur les murs du fond (couleur par mur) ; `null` : aucun. */
   wallNeon: { north: string; west: string } | null;
+  /** Position des fenêtres le long de chaque mur ; absent : deux par mur. */
+  windowOffsets?: { north: readonly number[]; west: readonly number[] };
+  /** Tapis posé sous l'ensemble des postes ; absent : aucun. */
+  deskRug?: { color: string; border: string };
+  wallDecor?: readonly WallDecor[];
+  /** Couleurs des postes ; absent : le poste dessiné à part (CEO). */
+  desk?: DeskStyle;
   /** Grandes baies vitrées sur les murs du fond, avec vue sur la ville (bureau du CEO, #89). */
   glassBays?: boolean;
 }
 
-export const AMBIANCE_STYLES: Record<RoomAmbiance, AmbianceStyle> = {
+export const AMBIANCE_STYLES = {
   light_wood: {
-    floor: { pattern: "planks", colors: ["#d9b27c", "#cfa56d"] },
-    wallColor: "#bcd9ee",
-    baseboardColor: "#ffffff",
+    floor: { pattern: "planks", colors: ["#d9b47d", "#c99c62"] },
+    wallColor: "#bed2df",
+    baseboardColor: "#f6f4ee",
     windows: true,
     wallNeon: null,
+    deskRug: { color: "#e6dccb", border: "#a87550" },
+    wallDecor: [
+      { kind: "clock", side: "west", offset: 0 },
+      { kind: "picture", side: "north", offset: -0.4, color: "#c8553d" },
+      { kind: "picture", side: "north", offset: 1.2, color: "#3f6e8c" },
+    ],
+    desk: { top: "#ecd3ab", pedestal: "#d4d2cd", chair: "#46607e", mug: "#c8553d" },
   },
   gaming: {
-    floor: { pattern: "tiles", colors: ["#2c2548", "#352c58"] },
-    wallColor: "#3b3560",
-    baseboardColor: "#1b1730",
+    floor: { pattern: "tiles", colors: ["#34304a", "#3b3654"] },
+    wallColor: "#4f466b",
+    baseboardColor: "#2a263c",
     windows: false,
-    wallNeon: { north: "#ff3df2", west: "#22e1ff" },
+    wallNeon: { north: "#b9a7d9", west: "#8fc3c9" },
+    deskRug: { color: "#2e2a41", border: "#8a7fb5" },
+    wallDecor: [
+      { kind: "picture", side: "north", offset: -0.8, color: "#8a3f57" },
+      { kind: "picture", side: "north", offset: 1, color: "#3f6e8c" },
+      { kind: "picture", side: "west", offset: 0, color: "#d9a441" },
+    ],
+    desk: { top: "#424a5e", pedestal: "#282f40", chair: "#79374d", mug: "#7fb7a6" },
   },
   garden: {
-    floor: { pattern: "tiles", colors: ["#e9f2df", "#cfe5c4"] },
-    wallColor: "#d4ecc9",
-    baseboardColor: "#f4f9ef",
+    floor: { pattern: "tiles", colors: ["#e6e9d6", "#cddcbc"] },
+    wallColor: "#c3d6b2",
+    baseboardColor: "#f4f7ee",
     windows: true,
     wallNeon: null,
+    deskRug: { color: "#cddcbc", border: "#7fa06f" },
+    wallDecor: [{ kind: "ivy", side: "north", offset: 0 }],
+    desk: { top: "#b18c5e", pedestal: "#8d6a45", chair: "#547956", mug: "#e2705f" },
   },
   carpet: {
-    floor: { pattern: "plain", colors: ["#a9bad3"] },
-    wallColor: "#f4ecd8",
-    baseboardColor: "#ffffff",
-    windows: false,
+    floor: { pattern: "plain", colors: ["#a3b3cc"] },
+    wallColor: "#ecdfc0",
+    baseboardColor: "#fbf9f4",
+    windows: true,
     wallNeon: null,
+    windowOffsets: { north: [], west: [1.8] },
+    deskRug: { color: "#c9a07a", border: "#8d5f45" },
+    wallDecor: [
+      { kind: "clock", side: "north", offset: 0.4 },
+      { kind: "picture", side: "west", offset: -1, color: "#5b7f57" },
+    ],
+    desk: { top: "#b98a5e", pedestal: "#4a4f5e", chair: "#414653", mug: "#3f6e8c" },
   },
-};
+} satisfies Record<RoomAmbiance, AmbianceStyle>;
 
 export type FurnitureKind =
   | "plant"
@@ -86,6 +134,8 @@ export interface FurnitureItem {
   rotationY: number;
   /** Couleur propre au meuble (néons, canapé…) ; sinon celle du modèle. */
   color?: string;
+  /** Seconde couleur (centre d'un tapis) ; sinon dérivée de la première. */
+  accent?: string;
 }
 
 const plant = (x: number, z: number): FurnitureItem => ({
@@ -156,8 +206,8 @@ export const FURNITURE_CATALOG: Record<RoomAmbiance, readonly FurnitureItem[]> =
     neonPost(6.4, -5.2, CYAN),
     neonPost(-6.4, 5.2, CYAN),
     neonPost(6.4, 5.2, PINK),
-    { kind: "sofa", x: -3.6, z: 4.7, width: 2.6, depth: 1, rotationY: Math.PI, color: "#6b4fbb" },
-    { kind: "rug", x: 3.9, z: 4.5, width: 3.6, depth: 1.8, rotationY: 0, color: "#7a2fd0" },
+    { kind: "sofa", x: -3.6, z: 4.7, width: 2.6, depth: 1, rotationY: Math.PI, color: "#525878" },
+    { kind: "rug", x: 3.9, z: 4.5, width: 3.6, depth: 1.8, rotationY: 0, color: "#624870" },
   ],
   garden: [
     plant(-6.3, -5.2),
@@ -182,7 +232,7 @@ export const FURNITURE_CATALOG: Record<RoomAmbiance, readonly FurnitureItem[]> =
     plant(-6.3, 5.2),
     plant(6.3, 5.2),
     plant(6.3, -5.2),
-    { kind: "rug", x: -3.8, z: 4.5, width: 4, depth: 1.8, rotationY: 0, color: "#d98a6c" },
+    { kind: "rug", x: -3.8, z: 4.5, width: 4, depth: 1.8, rotationY: 0, color: "#8d5f45" },
   ],
 };
 
