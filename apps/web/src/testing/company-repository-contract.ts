@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { CompanyUnitOfWork } from "@/features/organisation/application/ports";
+import type {
+  CompanyUnitOfWork,
+  OrganisationStore,
+} from "@/features/organisation/application/ports";
 import { createCompany, createLegacyCompany } from "@/features/organisation/domain/company";
 import type { Company } from "@/features/organisation/domain/company";
 
@@ -107,6 +110,34 @@ export function describeCompanyRepositoryContract(
       ).rejects.toThrow("échec");
       await uow.run(async ({ companies }) => {
         expect(await companies.findByOwner("user-a")).toBeNull();
+      });
+    });
+  });
+}
+
+/**
+ * Suite de contrat de la lecture de la limite d'agents (#409) : ce que la répartition d'une
+ * entreprise lit est ce que le réglage de CETTE entreprise a enregistré. Base vide au départ.
+ */
+export function describeAgentLimitContract(
+  name: string,
+  create: () => Promise<{ companies: CompanyUnitOfWork; store: OrganisationStore }>,
+): void {
+  describe(`contrat de la limite d'agents : ${name}`, () => {
+    it("vaut 3 par défaut, puis la valeur enregistrée, sans influencer une autre entreprise", async () => {
+      const { companies, store } = await create();
+      const [a, b] = [owned(1, "user-a"), owned(2, "user-b")];
+      const limitOf = (id: string) =>
+        store.forCompany(id).run(({ agentLimit }) => agentLimit.get());
+      await companies.run(async (tx) => {
+        await tx.companies.save(a);
+        await tx.companies.save(b);
+      });
+      expect([await limitOf(a.id), await limitOf(b.id)]).toEqual([3, 3]);
+      await companies.run((tx) => tx.companies.save({ ...a, maxConcurrentAgents: 8 }));
+      expect([await limitOf(a.id), await limitOf(b.id)]).toEqual([8, 3]);
+      expect(await companies.run((tx) => tx.companies.get(a.id))).toMatchObject({
+        maxConcurrentAgents: 8,
       });
     });
   });

@@ -12,7 +12,10 @@ import {
   describeRoutineIsolationContract,
   describeRoutineRepositoryContract,
 } from "../../../../testing/routine-repository-contract";
-import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeAgentLimitContract,
+  describeCompanyRepositoryContract,
+} from "../../../../testing/company-repository-contract";
 import {
   describeConversationIsolationContract,
   describeConversationRepositoryContract,
@@ -122,6 +125,14 @@ describeRateLimiterContract("Drizzle/PGlite", async () => {
 describeCompanyRepositoryContract("Drizzle/PGlite", async () => {
   await database.reset();
   return new DrizzleCompanyUnitOfWork(database.db);
+});
+
+describeAgentLimitContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return {
+    companies: new DrizzleCompanyUnitOfWork(database.db),
+    store: new DrizzleOrganisationStore(database.db),
+  };
 });
 
 describeCompanyIsolationContract("Drizzle/PGlite", async () => {

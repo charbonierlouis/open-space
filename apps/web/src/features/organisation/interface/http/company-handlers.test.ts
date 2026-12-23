@@ -42,6 +42,7 @@ describe("GET /api/company", () => {
         name: "Mon entreprise",
         claimedLegacy: false,
         ceoAutoAssign: false,
+        maxConcurrentAgents: 3,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
@@ -156,6 +157,44 @@ describe("PATCH /api/company", () => {
     const b = await json(await handlers.getCompany(call("GET"), world.deps));
     expect(b.company.ceoAutoAssign).toBe(false);
   });
+
+  it("nombre maximal d'agents : modifiable, relu ensuite, propre à chaque entreprise (#409)", async () => {
+    const world = createHttpWorld();
+    world.currentUser.signIn("user-a");
+    const updated = await handlers.updateCompany(
+      call("PATCH", { maxConcurrentAgents: 7 }),
+      world.deps,
+    );
+    expect(updated.status).toBe(200);
+    expect((await json(updated)).company.maxConcurrentAgents).toBe(7);
+    const read = await json(await handlers.getCompany(call("GET"), world.deps));
+    expect(read.company.maxConcurrentAgents).toBe(7);
+    world.currentUser.signIn("user-b");
+    const other = await json(await handlers.getCompany(call("GET"), world.deps));
+    expect(other.company.maxConcurrentAgents).toBe(3);
+  });
+
+  it.each([
+    [0, 422],
+    [11, 422],
+    [2.5, 422],
+    ["5", 400],
+    ["", 400],
+    [null, 400],
+  ])(
+    "nombre maximal d'agents %j : refusé (%i), l'ancienne valeur reste (#409)",
+    async (value, status) => {
+      const world = createHttpWorld();
+      await handlers.updateCompany(call("PATCH", { maxConcurrentAgents: 7 }), world.deps);
+      const refused = await handlers.updateCompany(
+        call("PATCH", { maxConcurrentAgents: value }),
+        world.deps,
+      );
+      expect(refused.status).toBe(status);
+      const read = await json(await handlers.getCompany(call("GET"), world.deps));
+      expect(read.company.maxConcurrentAgents).toBe(7);
+    },
+  );
 
   it("sans session : 401", async () => {
     const world = createHttpWorld();

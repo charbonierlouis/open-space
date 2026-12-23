@@ -27,6 +27,7 @@ describe("createCompany", () => {
       ownerUserId: "user-a",
       claimedLegacy: false,
       ceoAutoAssign: false,
+      maxConcurrentAgents: 3,
       createdAt: 1000,
       updatedAt: 1000,
     });
@@ -62,6 +63,7 @@ describe("createLegacyCompany", () => {
       ownerUserId: null,
       claimedLegacy: false,
       ceoAutoAssign: false,
+      maxConcurrentAgents: 3,
       createdAt: 1000,
       updatedAt: 1000,
     });
@@ -139,6 +141,20 @@ describe("updateCompany : réglages de l'entreprise (#88)", () => {
     expect(updateCompany(owned(), { name: " ", ceoAutoAssign: true }, 3000)).toMatchObject({
       ok: false,
       error: { code: "invalid", field: "name" },
+    });
+  });
+
+  it("règle le nombre maximal d'agents seul, sans toucher au reste (#409)", () => {
+    expect(updateCompany(owned(), { maxConcurrentAgents: 5 }, 3000)).toEqual({
+      ok: true,
+      value: { ...owned(), maxConcurrentAgents: 5, updatedAt: 3000 },
+    });
+  });
+
+  it("nombre maximal d'agents hors bornes : tout est refusé (#409)", () => {
+    expect(updateCompany(owned(), { name: "Acme", maxConcurrentAgents: 11 }, 3000)).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "maxConcurrentAgents" },
     });
   });
 

@@ -7,7 +7,10 @@ import {
   describeRoutineIsolationContract,
   describeRoutineRepositoryContract,
 } from "../../../../testing/routine-repository-contract";
-import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeAgentLimitContract,
+  describeCompanyRepositoryContract,
+} from "../../../../testing/company-repository-contract";
 import {
   describeConversationIsolationContract,
   describeConversationRepositoryContract,
@@ -539,6 +542,14 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     return new DrizzleCompanyUnitOfWork(drizzle(pool));
   });
 
+  describeAgentLimitContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    return {
+      companies: new DrizzleCompanyUnitOfWork(drizzle(pool)),
+      store: new DrizzleOrganisationStore(drizzle(pool)),
+    };
+  });
+
   describeCompanyIsolationContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     await insertCompany(pool, TEST_COMPANY_A);
@@ -857,6 +868,56 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         expect(row.rows[0].attempt_id).toBe(
           claimed.find((a) => a.taskId === task.value.id)?.attemptId,
         );
+      }
+    });
+
+    it("répartitions simultanées : chaque entreprise atteint sa limite sans jamais la dépasser (#409)", async () => {
+      const store = new DrizzleOrganisationStore(drizzle(pool));
+      const ids = new CryptoIdGenerator();
+      const clock = new SystemClock();
+      const limits = [
+        [TEST_COMPANY_A, 2],
+        [TEST_COMPANY_B, 4],
+      ] as const;
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        for (const [companyId, limit] of limits) {
+          await insertCompany(pool, companyId);
+          await pool.query("UPDATE companies SET max_concurrent_agents = $2 WHERE id = $1", [
+            companyId,
+            limit,
+          ]);
+          const deps = [store.forCompany(companyId), ids, clock] as const;
+          const office = await new OpenOffice(...deps).execute({
+            name: "Bureau",
+            workingDirectory: "dossier",
+            seats: 6,
+          });
+          if (!office.ok) throw new Error(office.error.message);
+          const officeId = office.value.id;
+          for (let n = 0; n < 6; n += 1) {
+            const agent = await new HireAgent(...deps).execute({ ...draft, officeId });
+            if (!agent.ok) throw new Error(agent.error.message);
+            const task = await new CreateTask(...deps).execute({
+              officeId,
+              title: `Tâche ${n}`,
+              description: "",
+              agentId: agent.value.id,
+            });
+            if (!task.ok) throw new Error(task.error.message);
+          }
+        }
+        const claims = limits.map(
+          ([companyId]) => new ClaimTasksForDispatch(store.forCompany(companyId), ids, clock),
+        );
+        await Promise.all([...claims, ...claims].map((claim) => claim.execute(64)));
+        for (const [companyId, limit] of limits) {
+          const { rows } = await pool.query(
+            "SELECT count(*)::int AS n FROM tasks WHERE company_id = $1 AND attempt_id IS NOT NULL",
+            [companyId],
+          );
+          expect(rows[0].n).toBe(limit);
+        }
       }
     });
 
