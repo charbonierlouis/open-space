@@ -122,6 +122,8 @@ export interface UseOrganisation extends OrganisationState {
   ) => Promise<Result<TaskView, TaskChangeFailure>>;
   deleteTask: (id: Id) => Promise<Result<void, TaskChangeFailure>>;
   reload: () => void;
+  /** Relecture silencieuse (l'interface ne bouge pas) ; renvoie l'état qui en résulte. */
+  refresh: () => Promise<OrganisationState>;
 }
 
 const SessionContext = createContext<OrganisationSession | null>(null);
@@ -212,6 +214,10 @@ export function useOrganisation(): UseOrganisation {
   );
   const deleteTask = useCallback((id: Id) => session.deleteTask(id), [session]);
   const reload = useCallback(() => void session.load(), [session]);
+  const refresh = useCallback(async () => {
+    await session.refresh();
+    return session.getState();
+  }, [session]);
 
   return useMemo(
     () => ({
@@ -239,6 +245,7 @@ export function useOrganisation(): UseOrganisation {
       changeTaskStatus,
       deleteTask,
       reload,
+      refresh,
     }),
     [
       state,
@@ -264,6 +271,7 @@ export function useOrganisation(): UseOrganisation {
       changeTaskStatus,
       deleteTask,
       reload,
+      refresh,
     ],
   );
 }

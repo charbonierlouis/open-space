@@ -365,7 +365,7 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!seat.ok) return err(refusal(seat.error));
     const free = ensureNameAvailable(
       copy.value.name,
-      reservedAgentNames(this.agents, mergeCatalogue(this.customProfiles)),
+      reservedAgentNames(this.agents, this.customProfiles.map(customProfileToRecruitment)),
     );
     if (!free.ok) return err(refusal(free.error));
     this.agents.push(copy.value);

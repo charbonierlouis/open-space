@@ -2,7 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import { agentActivity } from "../domain/activity";
 import { duplicateAgent, type Agent } from "../domain/agent";
 import { ensureNameAvailable, reservedAgentNames } from "../domain/agent-name-proposal";
-import { mergeCatalogue } from "../domain/custom-profile";
+import { customProfileToRecruitment } from "../domain/custom-profile";
 import { notFound, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { ensureSeatAvailable } from "../domain/staffing";
@@ -66,7 +66,8 @@ export class DuplicateAgent {
       if (!copy.ok) return copy;
       const seat = ensureSeatAvailable(office, await tx.agents.countByOffice(office.id));
       if (!seat.ok) return seat;
-      const profiles = mergeCatalogue(await tx.customProfiles.list());
+      // Le catalogue intégré est déjà réservé par `reservedAgentNames`.
+      const profiles = (await tx.customProfiles.list()).map(customProfileToRecruitment);
       const free = ensureNameAvailable(
         copy.value.name,
         reservedAgentNames(await tx.agents.list(), profiles),

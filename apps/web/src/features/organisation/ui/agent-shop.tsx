@@ -5,7 +5,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { flushSync } from "react-dom";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
-import { RECRUITMENT_CATALOGUE, findRecruitmentProfile } from "../domain/recruitment-catalogue";
+import { findRecruitmentProfile } from "../domain/recruitment-catalogue";
 import { BUTTON } from "@/shared/ui/button";
 import { CustomAgentDialog } from "./custom-agent-dialog";
 import { DuplicateStep } from "./duplicate-step";
@@ -96,11 +96,6 @@ function AgentsTab({
         <DuplicateStep
           key={duplication.source.id}
           opened={duplication}
-          pronoun={
-            [...RECRUITMENT_CATALOGUE, ...custom.profiles].find(
-              (candidate) => candidate.id === duplication.profileId,
-            )?.pronoun ?? "neutre"
-          }
           profiles={custom.profiles}
           profilesLoaded={custom.loaded}
           titleId={titleId}

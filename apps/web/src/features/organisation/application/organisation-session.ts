@@ -829,7 +829,10 @@ export class OrganisationSession {
       const { error } = copied;
       const stale =
         error.kind === "unavailable" ||
-        (error.kind === "rejected" && STALE_DUPLICATION_CODES.includes(error.code));
+        (error.kind === "rejected" &&
+          (STALE_DUPLICATION_CODES.includes(error.code) ||
+            // Un outil choisi n'est plus offert par le bureau (#444).
+            (error.code === "invalid" && error.field === "toolIds")));
       if (stale && this.getState().status === "ready") await this.reconcile();
       return copied;
     }

@@ -231,18 +231,8 @@ const UNASKED: Readonly<Partial<Record<AgentCapability, string>>> = {
   commands: "lancera des commandes",
 };
 
-const PRONOUNS: Readonly<Record<RecruitmentProfile["pronoun"], string>> = {
-  elle: "Elle",
-  il: "Il",
-  neutre: "Il ou elle",
-};
-
 /** L'encart : ce que la copie demandera, puis ce qu'elle fera sans demander. */
-export function duplicationWarning(input: {
-  source: Agent;
-  copyName: string;
-  pronoun: RecruitmentProfile["pronoun"];
-}): string {
+export function duplicationWarning(input: { source: Agent; copyName: string }): string {
   const copy = capitalized(copyNameOr(input.copyName));
   const ask = rightsAt(input.source, "ask");
   const auto = rightsAt(input.source, "auto");
@@ -259,10 +249,8 @@ export function duplicationWarning(input: {
   }
   const sentences: string[] = [];
   if (asked.length > 0) sentences.push(`${copy} lèvera la main avant ${asked.join(" ou ")}.`);
-  if (unasked.length > 0) {
-    const who = sentences.length > 0 ? PRONOUNS[input.pronoun] : copy;
-    sentences.push(`${who} ${enumerated(unasked)} sans vous demander.`);
-  }
+  // Le nom est répété : le pronom du profil de la source ne vaut pas pour le prénom de la copie.
+  if (unasked.length > 0) sentences.push(`${copy} ${enumerated(unasked)} sans vous demander.`);
   return sentences.join(" ");
 }
 
@@ -330,28 +318,64 @@ const CREATION_FAILED =
 
 export const SOURCE_GONE = "Cet agent n'existe plus. Rien n'a été créé : revenez à la boutique.";
 
+const TOOLS_CHANGED =
+  "Les outils disponibles ont changé : la sélection a été mise à jour. Vérifiez-la, puis réessayez.";
+
 export function describeDuplicateFailure(failure: DuplicateAgentFailure): {
-  /** Sous le champ Nom, en bas de l'étape, ou source disparue (création impossible). */
-  readonly target: "name" | "form" | "source";
+  /** Sous le champ Nom, en bas de l'étape, source disparue ou outils à relire. */
+  readonly target: "name" | "form" | "source" | "tools";
   readonly message: string;
 } {
   if (failure.kind !== "rejected") return { target: "form", message: CREATION_FAILED };
   if (failure.code === "agent_name_taken") return { target: "name", message: NAME_TAKEN };
   if (failure.code === "not_found") return { target: "source", message: SOURCE_GONE };
+  if (failure.code === "invalid" && failure.field === "toolIds") {
+    return { target: "tools", message: TOOLS_CHANGED };
+  }
   return { target: "form", message: failure.message };
 }
 
+/** Refus « nom pris » du serveur, avec la liste que l'on connaissait alors (`null` : pas encore notée). */
+export interface NameRefusal {
+  readonly name: string;
+  readonly seen: object | null;
+}
+
 /**
- * Après un échec sans réponse : la copie apparue à la relecture (agent nouveau, sans profil, au nom
- * envoyé), ou `null`.
+ * Le nom encore refusé : le refus vaut tant qu'aucune relecture n'a remplacé la liste ; ensuite c'est
+ * la liste relue qui dit si le nom est pris.
  */
+export const refusedName = (refusal: NameRefusal | null, roster: object): string | null =>
+  refusal && (refusal.seen === null || refusal.seen === roster) ? refusal.name : null;
+
+/** Envois restés sans réponse : la copie existe peut-être. */
+export interface UncertainAttempts {
+  /** Agents connus avant le PREMIER envoi incertain : la copie n'en fait pas partie. */
+  readonly knownIds: ReadonlySet<string>;
+  /** Noms de tous les envois incertains. */
+  readonly names: readonly string[];
+}
+
+export const rememberUncertain = (
+  previous: UncertainAttempts | null,
+  name: string,
+  knownIds: ReadonlySet<string>,
+): UncertainAttempts => ({
+  knownIds: previous?.knownIds ?? knownIds,
+  names: [...(previous?.names ?? []), name],
+});
+
+/** La copie apparue depuis (agent nouveau, sans profil, à un nom envoyé), ou `null`. */
 export function createdCopyName(
   agents: readonly Agent[],
-  knownIds: ReadonlySet<string>,
-  name: string,
+  uncertain: UncertainAttempts | null,
 ): string | null {
+  if (!uncertain) return null;
   const copy = agents.find(
-    (agent) => !knownIds.has(agent.id) && agent.profileId === null && agent.name === name,
+    (agent) =>
+      !uncertain.knownIds.has(agent.id) &&
+      agent.profileId === null &&
+      uncertain.names.includes(agent.name),
   );
   return copy?.name ?? null;
 }

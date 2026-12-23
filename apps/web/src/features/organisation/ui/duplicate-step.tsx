@@ -31,10 +31,14 @@ import {
   duplicationWarning,
   initialInk,
   proposedName,
+  refusedName,
+  rememberUncertain,
   sameColorWarning,
   seatLine,
   toolsOriginLine,
   toolsUnavailableCopyNote,
+  type NameRefusal,
+  type UncertainAttempts,
 } from "./duplicate-step-view";
 import {
   explicitChoice,
@@ -58,7 +62,6 @@ import { useCompanyTools } from "./use-company-tools";
  */
 export function DuplicateStep({
   opened,
-  pronoun,
   profiles,
   profilesLoaded,
   titleId,
@@ -69,8 +72,6 @@ export function DuplicateStep({
 }: {
   /** Figé à l'ouverture : la source (instantané), la couleur proposée et le tirage du prénom. */
   opened: { readonly source: Agent; readonly color: string; readonly draw: number };
-  /** Pronom du profil de la source. */
-  pronoun: RecruitmentProfile["pronoun"];
   /** Profils de « Mes agents » : leurs noms sont réservés. */
   profiles: readonly RecruitmentProfile[];
   profilesLoaded: boolean;
@@ -81,7 +82,8 @@ export function DuplicateStep({
   /** L'étape porte (ou non) un message d'échec : la boutique la garde montée tant qu'elle en porte un. */
   onErrorChange?: (failed: boolean) => void;
 }) {
-  const { status, offices, agentsByOffice, focusedOffice, duplicateAgent } = useOrganisation();
+  const { status, offices, agentsByOffice, focusedOffice, duplicateAgent, refresh } =
+    useOrganisation();
   const agents = Object.values(agentsByOffice).flat();
   // La source telle qu'elle est maintenant ; si elle disparaît, sa dernière version connue.
   const live = agents.find((agent) => agent.id === opened.source.id);
@@ -95,7 +97,10 @@ export function DuplicateStep({
     setProposal(proposedName({ agents, profiles, draw: opened.draw }));
   }
   const [typed, setTyped] = useState<string | null>(null);
-  const [rejectedName, setRejectedName] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<NameRefusal | null>(null);
+  // La liste du moment du refus est notée au premier rendu qui le suit (après la relecture).
+  if (refusal && refusal.seen === null) setRefusal({ ...refusal, seen: agentsByOffice });
+  const rejected = refusedName(refusal, agentsByOffice);
   const [color, setColor] = useState(opened.color);
   const [picked, setPicked] = useState<Id | null>(null);
   const [pickedModel, setPickedModel] = useState<ModelChoice | null>(null);
@@ -105,10 +110,8 @@ export function DuplicateStep({
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [sourceRefused, setSourceRefused] = useState(false);
-  // Échec sans réponse : de quoi reconnaître la copie si elle apparaît à la relecture.
-  const [attempted, setAttempted] = useState<{ name: string; known: ReadonlySet<string> } | null>(
-    null,
-  );
+  // Envois restés sans réponse, conservés d'un envoi à l'autre.
+  const [uncertain, setUncertain] = useState<UncertainAttempts | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -119,9 +122,9 @@ export function DuplicateStep({
     typed,
     proposal,
     reserved: reservedAgentNames(agents, profiles),
-    rejected: rejectedName,
+    rejected,
   });
-  const created = attempted ? createdCopyName(agents, attempted.known, attempted.name) : null;
+  const created = createdCopyName(agents, uncertain);
   // Pendant la création (ou après une réponse perdue), la copie est dans la liste : son propre nom
   // ne doit pas paraître « pris ».
   const quiet = pending || created !== null;
@@ -158,8 +161,8 @@ export function DuplicateStep({
     selected === null && choices.length > 0 ? seatNotice(choices, chosen, copyName) : null;
 
   useEffect(() => {
-    onErrorChange?.(alert !== null || rejectedName !== null);
-  }, [alert, rejectedName, onErrorChange]);
+    onErrorChange?.(alert !== null || rejected !== null);
+  }, [alert, rejected, onErrorChange]);
 
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -171,13 +174,24 @@ export function DuplicateStep({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submitting.current || selected === null || !nameState.usable || sourceGone) return;
+    if (created !== null) return;
     submitting.current = true;
     const name = nameState.value.trim();
     setPending(true);
     setError(null);
-    setAttempted(null);
-    const known = new Set(agents.map((agent) => agent.id));
     errorRef.current?.focus();
+    let known = agents;
+    if (uncertain) {
+      // La copie d'un envoi resté sans réponse existe peut-être : relire avant d'en demander une autre.
+      known = Object.values((await refresh()).agentsByOffice).flat();
+      if (createdCopyName(known, uncertain) !== null) {
+        submitting.current = false;
+        flushSync(() => setPending(false));
+        errorRef.current?.focus();
+        return;
+      }
+    }
+    const knownIds = new Set(known.map((agent) => agent.id));
     // Modèle et outils non modifiés : le serveur reprend ceux de la source au moment de la validation.
     const result = await attemptDuplicate(() =>
       duplicateAgent(source.id, {
@@ -194,14 +208,23 @@ export function DuplicateStep({
     }
     submitting.current = false;
     const failure = describeDuplicateFailure(result.error);
+    // La liste des outils a pu changer elle aussi : la sélection se réduira à ce qui reste offert.
+    if (failure.target === "tools") {
+      const listed = await companyTools.api.list();
+      if (listed.ok) companyTools.setTools(() => listed.value);
+    }
     flushSync(() => {
       setPending(false);
-      if (failure.target === "name") setRejectedName(name);
+      if (failure.target === "name") setRefusal({ name, seen: null });
       else if (failure.target === "source") setSourceRefused(true);
       else setError(failure.message);
-      if (result.error.kind === "unavailable") setAttempted({ name, known });
+      if (result.error.kind === "unavailable") {
+        setUncertain((previous) => rememberUncertain(previous, name, knownIds));
+      }
     });
-    (failure.target === "name" ? nameRef : errorRef).current?.focus();
+    // Une alerte affichée (dont « déjà dans votre équipe ») prime sur le champ Nom.
+    const alerted = errorRef.current?.textContent;
+    (failure.target === "name" && !alerted ? nameRef : errorRef).current?.focus();
   };
 
   return (
@@ -372,9 +395,7 @@ export function DuplicateStep({
 
         <div className="flex items-start gap-3 rounded-xl border border-warning p-3 text-sm text-warning">
           <WarningIcon className="size-5 shrink-0" />
-          <p id={`${uid}-warning`}>
-            {duplicationWarning({ source, copyName: nameState.value, pronoun })}
-          </p>
+          <p id={`${uid}-warning`}>{duplicationWarning({ source, copyName: nameState.value })}</p>
         </div>
 
         <div
