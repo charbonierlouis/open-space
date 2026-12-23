@@ -10,6 +10,7 @@ import { findDefaultWorkflow } from "./default-workflows";
 import { stepPrompt } from "./step-prompt";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
 import type { Task } from "./task";
+import { STEP_EXCHANGES_START, answerQuestion } from "./task-question";
 import { advanceWorkflowTask, beginWorkflowTask, claimWorkflowStep } from "./workflow-task";
 import { applyWorkflowEvent, stepAssignment, type WorkflowEventOutcome } from "./workflow-engine";
 import {
@@ -94,6 +95,18 @@ function world(workflow: Workflow = findDefaultWorkflow("dev-reviewed-tested") a
         run = result.value.run;
       }
       return result.value;
+    },
+    /** L'agent de l'étape pose une question, l'utilisateur répond : l'étape attend de repartir. */
+    askAndAnswer(question: string, answer: string) {
+      const { attemptId, agentId } = this.launch();
+      this.apply({ type: "question", taskId: "task-1", agentId, attemptId, question });
+      const answered = answerQuestion(
+        task,
+        { attemptId, answer, followsWorkflow: true },
+        (now += 1),
+      );
+      if (!answered.ok) throw new Error(answered.error.message);
+      task = answered.value;
     },
     complete(verdict?: StepVerdict, result = "Résultat", extra: Partial<TaskLifecycleEvent> = {}) {
       const { attemptId, agentId } = this.launch();
@@ -428,6 +441,58 @@ describe("stepAssignment : l'affectation envoyée au bridge", () => {
     );
     expect(assignment.prompt).toContain("Renommer.");
     expect(assignment.prompt).toContain("Code v1");
+  });
+
+  describe("questions déjà répondues (#260)", () => {
+    const RESUME = /Tu reprends cette tâche/;
+    const promptOf = (w: ReturnType<typeof world>) =>
+      stepAssignment(w.task, agents[0] as (typeof agents)[0], officeFixture(), "att-9", w.run, [])
+        .prompt;
+
+    it("l'étape qui a posé la question reprend son travail avec la réponse", () => {
+      const w = world();
+      w.askAndAnswer("Quelle base ?", "Postgres.");
+      expect(promptOf(w)).toContain("Réponse de l'utilisateur : Postgres.");
+      expect(promptOf(w)).toMatch(RESUME);
+    });
+
+    it("l'étape suivante lit l'échange sans croire qu'elle l'a posé ni qu'elle reprend", () => {
+      const w = world();
+      w.askAndAnswer("Quelle base ?", "Postgres.");
+      w.complete(undefined, "Code v1");
+      const prompt = promptOf(w);
+      expect(w.run.currentStepId).toBe("review");
+      expect(prompt).toContain("Réponse de l'utilisateur : Postgres.");
+      expect(prompt).not.toMatch(RESUME);
+      expect(prompt).not.toMatch(/Tes questions|Déclare de nouveau/);
+      expect(prompt).toContain(STEP_EXCHANGES_START);
+    });
+
+    it("l'étape suivante qui pose à son tour une question reprend son propre travail", () => {
+      const w = world();
+      w.askAndAnswer("Quelle base ?", "Postgres.");
+      w.complete(undefined, "Code v1");
+      w.askAndAnswer("Relire les tests aussi ?", "Oui.");
+      expect(promptOf(w)).toMatch(RESUME);
+      expect(promptOf(w)).not.toContain("Tes questions");
+    });
+
+    it("après un échec, l'étape qui a posé la question la reprend toujours", () => {
+      const w = world();
+      w.askAndAnswer("Quelle base ?", "Postgres.");
+      const { attemptId, agentId } = w.launch();
+      w.apply({
+        type: "failed",
+        taskId: "task-1",
+        agentId,
+        attemptId,
+        reason: "error",
+        message: "Session interrompue.",
+        usage: null,
+      } as TaskLifecycleEvent);
+      expect(w.run.status).toBe("paused");
+      expect(promptOf(w)).toMatch(RESUME);
+    });
   });
 
   it("porte les outils effectifs de l'agent de l'étape (#116)", () => {

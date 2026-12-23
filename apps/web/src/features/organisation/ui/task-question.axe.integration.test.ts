@@ -56,7 +56,7 @@ function Thread() {
 }
 function List() {
   const [open, setOpen] = useState(false);
-  return <PendingQuestions state={states[scenario]} open={open} onToggle={() => setOpen(!open)} now={300000}
+  return <PendingQuestions state={states[scenario]} open={open} onToggle={() => setOpen(!open)}
     onSelect={(item) => window.__CALLS__.push(item.agentId)} onRetry={() => window.__CALLS__.push("retry")} />;
 }
 createRoot(document.getElementById("root")).render(
@@ -232,6 +232,17 @@ describe.skipIf(!available)("question d'un agent : axe-core et clavier, Chromium
         await page.keyboard.press("Tab");
         await page.keyboard.press("Enter");
         expect(await calls(page)).toEqual(["a1"]);
+        await page.close();
+      }, 60_000);
+
+      it("liste : l'ancienneté avance seule, chaque minute", async () => {
+        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        await page.clock.install({ time: 300_000 });
+        await page.goto(`${origin}/?s=list`);
+        await page.getByRole("button", { name: "Questions 2 en attente" }).click();
+        await page.getByText("il y a 5 min").first().waitFor({ timeout: 5_000 });
+        await page.clock.runFor(60_000);
+        await page.getByText("il y a 6 min").first().waitFor({ timeout: 5_000 });
         await page.close();
       }, 60_000);
 
