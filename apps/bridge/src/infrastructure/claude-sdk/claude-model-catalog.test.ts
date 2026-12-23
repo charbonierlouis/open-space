@@ -70,6 +70,16 @@ describe("ClaudeModelCatalog", () => {
     expect(f.closes()).toBe(0);
   });
 
+  it("transmet le modèle réel de chaque ligne quand le SDK le donne (#451)", async () => {
+    const f = fakeStartup({
+      models: [{ value: "default", resolvedModel: "claude-opus-5-6" }, { value: "haiku" }],
+    });
+    expect(await new ClaudeModelCatalog(f.startupFn).listModels()).toEqual([
+      { value: "default", resolvedModel: "claude-opus-5-6" },
+      { value: "haiku" },
+    ]);
+  });
+
   it("session minimale : aucun réglage de fichier, ni outil ni MCP, dossier neutre, délai 15 s", async () => {
     const f = fakeStartup({ models: [] });
     await new ClaudeModelCatalog(f.startupFn).listModels();
