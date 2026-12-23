@@ -40,7 +40,7 @@ scenario() {
     git push -q origin HEAD:refs/heads/production
   fi
   commit_file "$tagged"
-  # Comme actions/checkout : HEAD détachée sur le tag, sans la branche production en local.
+  # HEAD détachée sur le commit à publier, comme sur un tag.
   git checkout -q --detach
   output=$(bash "$script" 2>&1) || code=$?
   [ "$code" -eq "$expected" ] || fail "$name : code $code au lieu de $expected. Sortie : $output"
@@ -55,5 +55,32 @@ scenario "comparaison numérique" "$(source_with 9)" "$(source_with 10)" 1 "v10"
 scenario "branche production absente" absente "$(source_with 32)" 1 "origin/production"
 scenario "version de production illisible" "export {};" "$(source_with 32)" 1 "illisible"
 scenario "version du tag illisible" "$(source_with 32)" "export {};" 1 "illisible"
+
+# Lancé à la main dans un clone complet, le script ne doit pas tronquer l'historique local.
+cd "$(mktemp -d "$tmp/XXXXXX")"
+git init -q --bare origin.git
+git init -q work
+cd work
+git remote add origin ../origin.git
+commit_file "$(source_with 31)"
+commit_file "$(source_with 32)"
+git push -q origin HEAD:refs/heads/production
+commit_file "$(source_with 33)"
+git push -q origin HEAD:refs/heads/publication
+bash "$script" > /dev/null 2>&1 || true
+[ "$(git rev-parse --is-shallow-repository)" = false ] || fail "clone complet devenu superficiel"
+[ "$(git rev-list --count HEAD)" -eq 3 ] || fail "historique local tronqué"
+echo "ok : clone complet laissé complet"
+
+# Clone superficiel d'un seul commit, comme actions/checkout.
+cd ..
+git clone -q --no-local --depth=1 --branch publication origin.git checkout
+cd checkout
+[ "$(git rev-parse --is-shallow-repository)" = true ] || fail "le clone de test devrait être superficiel"
+code=0
+output=$(bash "$script" 2>&1) || code=$?
+[ "$code" -eq 1 ] || fail "clone superficiel : code $code au lieu de 1. Sortie : $output"
+grep -qF "v33" <<< "$output" || fail "clone superficiel : sortie inattendue : $output"
+echo "ok : clone superficiel (actions/checkout)"
 
 echo "OK : garde-fou protocole de la publication de bureau."
