@@ -1,5 +1,6 @@
 import { type AgentCapability, type Id } from "@open-space/shared/domain";
 import { AGENT_COLORS } from "./agent-palette";
+import { renderAgentPrompt } from "./agent-prompt";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { invalid, type OrganisationError } from "./errors";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "./model-choice";
@@ -76,11 +77,15 @@ const DESCRIPTION_LENGTH = 140;
 export function customProfileToRecruitment(profile: CustomProfile): RecruitmentProfile {
   const { allowedTools, requestableTools, toolApproval } = toolPolicyFor(profile.capabilities);
   // Par caractère (pas par unité UTF-16) : un emoji n'est jamais coupé en deux.
-  const characters = Array.from(profile.instructions);
+  const instructions = renderAgentPrompt({
+    name: profile.name,
+    systemPrompt: profile.instructions,
+  });
+  const characters = Array.from(instructions);
   const description =
     characters.length > DESCRIPTION_LENGTH
       ? `${characters.slice(0, DESCRIPTION_LENGTH).join("").trimEnd()}…`
-      : profile.instructions;
+      : instructions;
   return {
     id: profile.id,
     category: "custom",

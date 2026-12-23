@@ -6,6 +6,7 @@ import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { OrganisationApiFailure } from "../application/organisation-api";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { Result } from "../domain/result";
+import { AGENT_NAME_HINT } from "./agent-prompt-hint";
 import { CapabilityList } from "./capability-list";
 import { ColorPalette } from "./color-palette";
 import { useModelAvailability } from "./model-availability-context";
@@ -146,11 +147,16 @@ export function CustomAgentDialog({
                 value={form.instructions}
                 rows={4}
                 aria-invalid={error("instructions") ? true : undefined}
-                aria-describedby={described("instructions")}
+                aria-describedby={[described("instructions"), `${uid}-instructions-help`]
+                  .filter(Boolean)
+                  .join(" ")}
                 onChange={(event) => setForm({ ...form, instructions: event.target.value })}
                 placeholder="Décrivez ses consignes : son style, ses habitudes, ce qu'il ou elle doit éviter."
                 className={`${field} resize-y`}
               />
+              <p id={`${uid}-instructions-help`} className="mt-1 text-xs text-muted">
+                {AGENT_NAME_HINT}
+              </p>
               <FieldError id={`${uid}-instructions-error`} message={error("instructions")} />
             </div>
 

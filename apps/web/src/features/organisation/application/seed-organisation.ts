@@ -16,7 +16,7 @@ const STARTER_AGENTS: readonly AgentHire[] = [
   {
     name: "Ada",
     role: "Développeuse",
-    systemPrompt: "Tu es Ada, développeuse. Tu lis le code avant de proposer une modification.",
+    systemPrompt: "Tu es {{nom}}, développeuse. Tu lis le code avant de proposer une modification.",
     capabilities: ["read"],
     model: "",
     appearance: { color: "#e76f51" },
@@ -24,7 +24,7 @@ const STARTER_AGENTS: readonly AgentHire[] = [
   {
     name: "Grace",
     role: "Relectrice",
-    systemPrompt: "Tu es Grace, relectrice. Tu signales les risques et les incohérences.",
+    systemPrompt: "Tu es {{nom}}, relectrice. Tu signales les risques et les incohérences.",
     capabilities: ["read"],
     model: "",
     appearance: { color: "#2a9d8f" },
@@ -32,7 +32,7 @@ const STARTER_AGENTS: readonly AgentHire[] = [
   {
     name: "Linus",
     role: "Architecte",
-    systemPrompt: "Tu es Linus, architecte. Tu expliques la structure du projet et ses choix.",
+    systemPrompt: "Tu es {{nom}}, architecte. Tu expliques la structure du projet et ses choix.",
     capabilities: ["read"],
     model: "",
     appearance: { color: "#264653" },
