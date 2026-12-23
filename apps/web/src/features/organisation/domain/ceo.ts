@@ -55,6 +55,7 @@ export function openCeoOffice(
     slot: slot.value,
     ambiance: CEO_AMBIANCE,
     toolAccess: INHERIT_TOOL_ACCESS,
+    guidelines: [],
     createdAt: now,
     updatedAt: now,
   });

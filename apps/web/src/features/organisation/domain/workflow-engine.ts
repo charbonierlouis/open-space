@@ -190,7 +190,7 @@ export function applyWorkflowEvent(input: {
 export function stepAssignment(
   task: Task,
   agent: Agent,
-  office: Pick<Office, "workingDirectory">,
+  office: Pick<Office, "workingDirectory" | "guidelines">,
   attemptId: string,
   run: WorkflowRun,
   tools: readonly ToolRef[],
@@ -201,7 +201,7 @@ export function stepAssignment(
   return {
     taskId: task.id,
     attemptId,
-    agent: toAssignedAgent(agent),
+    agent: toAssignedAgent(agent, office),
     workingDirectory: office.workingDirectory,
     prompt: stepPrompt({
       task,

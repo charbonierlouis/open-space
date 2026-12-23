@@ -127,6 +127,7 @@ function toOffice(raw: unknown): Office | null {
     slot,
     ambiance,
     toolAccess,
+    guidelines: [],
     createdAt,
     updatedAt,
   };

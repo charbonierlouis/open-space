@@ -263,6 +263,7 @@ export class FakeOrganisationApi implements OrganisationApi {
       slot: slot.value,
       ambiance: ambiance !== undefined && isAmbiance(ambiance) ? ambiance : DEFAULT_AMBIANCE,
       toolAccess: INHERIT_TOOL_ACCESS,
+      guidelines: [],
       createdAt: 1,
       updatedAt: 1,
     };

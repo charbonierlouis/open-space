@@ -102,6 +102,7 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
   slot: { x: row.slotX, y: row.slotY },
   ambiance: toAmbiance(row.ambiance),
   toolAccess: toToolAccess(row.toolAccess),
+  guidelines: [],
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
