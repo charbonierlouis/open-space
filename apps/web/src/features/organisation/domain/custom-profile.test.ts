@@ -112,6 +112,22 @@ describe("customProfileToRecruitment : description", () => {
     const { description } = customProfileToRecruitment(created.value);
     expect(description).toBe(`${"😀".repeat(140)}…`);
   });
+
+  it("montre le nom à la place de {{nom}}, les consignes embauchées gardent la variable (#271)", () => {
+    const instructions = "Tu es {{nom}}, rédactrice.";
+    const created = createCustomProfile(creation, { ...draft, instructions });
+    if (!created.ok) throw new Error("profil attendu valide");
+    const recruitment = customProfileToRecruitment(created.value);
+    expect(recruitment.description).toBe("Tu es Léa, rédactrice.");
+    expect(recruitment.draft.systemPrompt).toBe(instructions);
+  });
+
+  it("remplace {{nom}} avant de couper : jamais de variable tronquée (#271)", () => {
+    const instructions = `${"x".repeat(137)}{{nom}} et la suite`;
+    const created = createCustomProfile(creation, { ...draft, instructions });
+    if (!created.ok) throw new Error("profil attendu valide");
+    expect(customProfileToRecruitment(created.value).description).toBe(`${"x".repeat(137)}Léa…`);
+  });
 });
 
 describe("modèle d'un profil", () => {
