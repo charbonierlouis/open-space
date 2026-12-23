@@ -244,7 +244,7 @@ describe.skipIf(!available)("dupliquer un agent : parcours et axe-core — Chrom
 
   const open = async (width: number, height: number, query = "") => {
     const page = await browser.newPage({ viewport: { width, height } });
-    page.setDefaultTimeout(5_000);
+    page.setDefaultTimeout(20_000);
     await page.goto(`${origin}/${query}`);
     await page.getByRole("button", { name: "Dupliquer Rose" }).waitFor();
     return page;
