@@ -169,6 +169,27 @@ export function CeoChatProposalCard({
   const editable = card.kind === "task";
   const form = editable && editing && card.status === "pending";
   const errorId = useId();
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  const answered = useRef(false);
+
+  // Les boutons disparaissent une fois la réponse enregistrée : le focus va au résultat, sauf si
+  // l'utilisateur l'a déjà placé ailleurs.
+  useEffect(() => {
+    if (card.status === "pending" || !answered.current) return;
+    answered.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) resultRef.current?.focus();
+  }, [card.status]);
+
+  const accept = (corrections?: ProposalCorrections) => {
+    answered.current = true;
+    if (corrections) onAccept(message.id, corrections);
+    else onAccept(message.id);
+  };
+  const decline = () => {
+    answered.current = true;
+    onDecline(message.id);
+  };
 
   return (
     <article
@@ -183,7 +204,7 @@ export function CeoChatProposalCard({
         </p>
       )}
       {!form && (
-        <dl className="mt-2 grid gap-1 text-sm">
+        <dl className="mt-2 grid grid-cols-1 gap-1 text-sm">
           <div className="flex gap-2">
             <dt className="shrink-0 font-bold text-ink">Bureau</dt>
             <dd className="min-w-0 break-words">{card.officeName}</dd>
@@ -241,14 +262,14 @@ export function CeoChatProposalCard({
           card={card}
           team={team}
           onCancel={() => setEditing(false)}
-          onSubmit={(corrections) => onAccept(message.id, corrections)}
+          onSubmit={accept}
         />
       ) : card.status === "pending" ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             disabled={!card.actions.create}
-            onClick={() => onAccept(message.id)}
+            onClick={() => accept()}
             className={PRIMARY}
           >
             {card.createLabel}
@@ -266,7 +287,7 @@ export function CeoChatProposalCard({
           <button
             type="button"
             disabled={!card.actions.decline}
-            onClick={() => onDecline(message.id)}
+            onClick={decline}
             className={SECONDARY}
           >
             {card.declineLabel}
@@ -275,7 +296,9 @@ export function CeoChatProposalCard({
       ) : (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p
-            className={`flex items-center gap-1 text-sm font-bold ${card.status === "accepted" ? "text-success" : "text-ink"}`}
+            ref={resultRef}
+            tabIndex={-1}
+            className={`flex items-center gap-1 rounded-sm text-sm font-bold ${FOCUS_RING} ${card.status === "accepted" ? "text-success" : "text-ink"}`}
           >
             {card.status === "accepted" && <CheckIcon className="size-4" />}
             {card.statusLabel}
