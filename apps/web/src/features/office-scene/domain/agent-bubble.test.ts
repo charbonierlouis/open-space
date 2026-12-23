@@ -146,6 +146,15 @@ describe("pastilleContent : une seule pastille, le plus petit rang l'emporte (Fi
     ]);
   });
 
+  it("une question (#261) : après une demande d'accord, avant la pause et le travail", () => {
+    const flags = { question: true, paused: true, working: true, toReview: true } as const;
+    expect(shown({ ...base, flags })).toEqual(["question", "Vous pose une question"]);
+    expect(shown({ ...base, flags, live: { activity: "editing" } })[0]).toBe("question");
+    expect(shown({ ...base, flags, live: { activity: "waiting_permission" } })[0]).toBe(
+      "permission",
+    );
+  });
+
   it("tâche confiée (CEO) avant sa réflexion et son action", () => {
     expect(shown({ ...base, ceoStage: "delegating", live: { activity: "editing" } })).toEqual([
       "task_assigned",
@@ -174,6 +183,7 @@ describe("pastilleContent : une seule pastille, le plus petit rang l'emporte (Fi
       offline: 1,
       error: 2,
       permission: 3,
+      question: 4,
       paused: 5,
       screen_share: 6,
       done: 7,

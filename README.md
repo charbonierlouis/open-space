@@ -177,6 +177,11 @@ crée la tâche, le bridge n'a aucun stockage. Aucun onglet connecté, délai d�
 l'outil rend une erreur claire et l'agent poursuit sa tâche. Sans contexte, aucun de ces outils
 n'existe.
 
+Question d'un agent (protocole v32, #326) : la session reçoit l'outil `ask_user` (serveur interne
+`open_space_questions`), exécuté sans demande. Une question valide **termine la session** ; la tâche attend
+votre réponse (panneau de l'agent), puis repart dans une nouvelle session avec la question et la réponse.
+Avec un site plus ancien, l'outil n'est pas proposé.
+
 Workflows d'un agent (protocole v24, #213) : si le contexte `organisation` porte aussi `workflows`
 (catalogue de l'entreprise, budgets), la session reçoit en plus `list_workflows` (lecture : catalogue,
 workflows créés pendant la session, budgets, format d'un workflow), `create_workflow` (brouillon
@@ -278,7 +283,7 @@ dur dans les consignes des agents déjà recrutés (#272). Appliquez-la **après
 qui sait remplacer cette variable (#271) ; sinon ces agents recevraient « Tu es {{nom}} » tel quel.
 `db:migrate` applique aussi toute migration antérieure encore en attente.
 
-**Migration 0028 : migrer d'abord, déployer ensuite.** Elle ajoute la colonne des consignes de bureau
+**Migration 0029 : migrer d'abord, déployer ensuite.** Elle ajoute la colonne des consignes de bureau
 (#445), que le nouveau code lit ; l'ancien code, qui l'ignore, continue de fonctionner avec elle.
 Si la 0027 est encore en attente, le code de #271 doit déjà être en production : `db:migrate` applique
 les deux.

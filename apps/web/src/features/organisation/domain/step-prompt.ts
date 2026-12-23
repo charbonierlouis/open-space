@@ -1,4 +1,5 @@
 import type { Task } from "./task";
+import { exchangesBlock } from "./task-question";
 import {
   composeTaskText,
   neutralizeMarkers,
@@ -31,10 +32,12 @@ const block = (start: string, content: string, end: string): string | null =>
  * tronqué), les remarques du dernier KO (seulement si l'étape est atteinte par une suite `onKo`).
  */
 export function stepPrompt(input: {
-  task: Pick<Task, "title" | "description"> & Partial<Pick<Task, "ceoDecision">>;
+  task: Pick<Task, "title" | "description"> & Partial<Pick<Task, "ceoDecision" | "exchanges">>;
   step: Pick<WorkflowStep, "instructions">;
   previousWork?: { result: string; truncated: boolean } | null;
   koComment?: string | null;
+  /** L'étape reprend après la réponse à sa propre question (#260) ; sinon les échanges informent. */
+  resuming?: boolean;
   /** Tâche créée par un agent (#212) : mention placée avant le texte de la tâche. */
   provenance?: TaskProvenance;
   /**
@@ -43,7 +46,15 @@ export function stepPrompt(input: {
    */
   workflowProvenance?: readonly WorkflowProvenance[];
 }): string {
-  const { task, step, previousWork, koComment, provenance, workflowProvenance = [] } = input;
+  const {
+    task,
+    step,
+    previousWork,
+    koComment,
+    resuming = false,
+    provenance,
+    workflowProvenance = [],
+  } = input;
   const previous = previousWork
     ? block(
         PREVIOUS_WORK_START,
@@ -62,6 +73,7 @@ export function stepPrompt(input: {
     // Un résultat vide n'a rien à transmettre, même tronqué.
     previousWork && previousWork.result.trim() === "" ? null : previous,
     koComment ? block(KO_REMARKS_START, koComment, KO_REMARKS_END) : null,
+    exchangesBlock(task.exchanges, { resuming }),
   ]
     .filter((part): part is string => part !== null)
     .join("\n\n");

@@ -196,7 +196,7 @@ describe("task.assign : verdict d'étape de contrôle", () => {
     });
   });
 
-  it("work (par défaut) : pas de serveur MCP, pas de verdict", async () => {
+  it("work (par défaut) : pas de serveur de verdict, pas de verdict", async () => {
     let options: unknown;
     const queryFn: QueryFn = (params) => {
       options = params.options;
@@ -205,6 +205,7 @@ describe("task.assign : verdict d'étape de contrôle", () => {
     const done = await finish(queryFn, {});
     expect(done).not.toHaveProperty("verdict");
     expect(Object.keys((options as { mcpServers?: object }).mcpServers ?? {})).toEqual([
+      "open_space_questions",
       "open_space_deliverables",
     ]);
   });

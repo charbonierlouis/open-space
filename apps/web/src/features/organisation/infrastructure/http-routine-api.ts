@@ -30,10 +30,12 @@ const LAST_RESULT_KINDS: readonly RoutineLastResultKind[] = [
   "validated",
   "to_validate",
   "running",
+  "waiting_answer",
   "failed",
   "skipped_computer_off",
   "skipped_previous_running",
   "skipped_previous_paused",
+  "skipped_previous_question",
   "skipped_assignee_unavailable",
 ];
 

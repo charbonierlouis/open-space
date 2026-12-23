@@ -113,6 +113,10 @@ export const taskDto = (task: Task) => ({
   feedback: task.feedback,
   reviewedResult: task.reviewedResult,
   reviewedResultTruncated: task.reviewedResultTruncated,
+  /** Question de l'agent (#327) qui attend une réponse : `{ text, askedAt, attemptId }`, ou `null`. */
+  pendingQuestion: task.pendingQuestion === null ? null : { ...task.pendingQuestion },
+  /** Questions déjà répondues (#260), de la plus ancienne à la plus récente. */
+  exchanges: task.exchanges.map((exchange) => ({ ...exchange })),
   ceoDecision: task.ceoDecision,
   /** Routine (#122) qui a créé la tâche : `{ routineId, dueAt, manual }`, ou `null`. */
   routine: task.routine,

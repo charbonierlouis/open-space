@@ -128,6 +128,8 @@ describe("DTO JSON", () => {
       feedback: null,
       reviewedResult: null,
       reviewedResultTruncated: false,
+      pendingQuestion: null,
+      exchanges: [],
       ceoDecision: null,
       routine: null,
       createdByAgent: null,

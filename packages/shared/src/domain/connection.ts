@@ -230,8 +230,15 @@
  *    pur, négocié (`CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION`) : un bridge v31 n'offre l'outil
  *    `propose_recruitment` qu'à un site v31 ; un site n'envoie les nouveaux champs qu'à un bridge
  *    v31. `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v32 (#326) : question d'un agent à l'utilisateur. Événement `task.question` : l'agent a appelé
+ *    `ask_user` (serveur interne `QUESTION_MCP_SERVER_NAME`), ce qui TERMINE la tentative à la place de
+ *    `task.completed` / `task.failed` ; rejoué dans `bridge.snapshot.finished`. La réponse n'a pas de
+ *    message : elle repart dans `task.assign.prompt` d'une nouvelle tentative. Ajout pur, négocié
+ *    (`AGENT_QUESTIONS_PROTOCOL_VERSION`) : un bridge v32 n'offre l'outil qu'à une tâche confiée par un
+ *    site v32, et n'envoie (ni ne rejoue) l'événement à une connexion plus ancienne.
+ *    `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -396,6 +403,13 @@ export const CEO_ROUTINE_PROPOSAL_PROTOCOL_VERSION = 30;
  * qu'à partir de cette version.
  */
 export const CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION = 31;
+
+/**
+ * Version du protocole qui introduit la question d'un agent (#326) : l'outil `ask_user` n'est offert
+ * à la session que si la connexion qui envoie `task.assign` l'atteint, et `task.question` n'est émis
+ * (et rejoué) que vers une connexion qui l'atteint.
+ */
+export const AGENT_QUESTIONS_PROTOCOL_VERSION = 32;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

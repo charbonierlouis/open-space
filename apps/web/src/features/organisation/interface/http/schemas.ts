@@ -290,6 +290,8 @@ export const taskTransitionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("reset") }),
   z.strictObject({ action: z.literal("retry") }),
 ]);
+/** Réponse à la question d'un agent (#260) : `attemptId` désigne la question ; longueur : domaine. */
+export const taskAnswerSchema = z.strictObject({ attemptId: id, answer: z.string() });
 /**
  * Décision du CEO acceptée (#88) : seul `assign` existe côté serveur (une suggestion d'embauche
  * n'affecte rien). Longueurs et existence de l'agent : règles du domaine.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { Id } from "@open-space/shared/domain";
 import { BUTTON, chipClass } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
@@ -37,6 +37,7 @@ export function TeamList({
   onOpenAgent,
   onHire,
   registry,
+  questions,
 }: {
   filter: TeamFilter;
   onFilterChange: (filter: TeamFilter) => void;
@@ -44,6 +45,7 @@ export function TeamList({
   onOpenAgent: (agent: TeamRowView) => void;
   onHire: () => void;
   registry: TeamFocusRegistry;
+  questions?: ReactNode;
 }) {
   const { status, offices, agentsByOffice, reload } = useOrganisation();
   const uid = useId();
@@ -64,6 +66,8 @@ export function TeamList({
           ? `${total} agent${total > 1 ? "s" : ""} dans ${offices.length} bureau${offices.length > 1 ? "x" : ""}`
           : "Mon équipe"}
       </p>
+
+      {questions}
 
       {/* Le texte est annoncé par la région vocale de `TeamPanel` (toujours montée) : pas de doublon. */}
       {notice && (

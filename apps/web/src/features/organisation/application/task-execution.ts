@@ -23,7 +23,10 @@ export interface RunningAttempt {
 }
 
 /** Fin de tâche (en direct ou rejouée par le snapshot). */
-export type FinishedEvent = Extract<TaskLifecycleEvent, { type: "completed" | "failed" }>;
+export type FinishedEvent = Extract<
+  TaskLifecycleEvent,
+  { type: "completed" | "failed" | "question" }
+>;
 
 /** État des sessions de l'ordinateur à l'instant où il est relié (`bridge.snapshot`). */
 export interface SnapshotNotice {

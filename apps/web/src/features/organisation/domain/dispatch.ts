@@ -6,7 +6,14 @@ import { isCeoAgent } from "./ceo";
 import { hasProject, type Office } from "./office";
 import { composeTaskText, neutralizeMarkers, type TaskProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
-import { isBlockingFailure, isClaimLive, isRunningElsewhere, type Task } from "./task";
+import {
+  isAwaitingAnswer,
+  isBlockingFailure,
+  isClaimLive,
+  isRunningElsewhere,
+  type Task,
+} from "./task";
+import { exchangesBlock } from "./task-question";
 
 // Règles de répartition (pures) : quelles tâches à faire partent vers le bridge, dans quelle limite.
 // La répartition est pilotée par le navigateur (le bridge est local) ; le serveur réserve et décide.
@@ -23,12 +30,15 @@ const byAge = (a: Task, b: Task): number =>
  * ancienne) et au plus `capacity − tâches en cours (ou qui tournent ailleurs) − réservations actives`.
  */
 export function selectDispatchable(
-  tasks: readonly Task[],
+  allTasks: readonly Task[],
   agents: readonly Pick<Agent, "id" | "officeId" | "kind">[],
   offices: readonly Pick<Office, "id" | "workingDirectory">[],
   capacity: number,
   now: number,
 ): Task[] {
+  // Une question ouverte (#327) suspend la tâche : jamais envoyée, et sans session elle n'occupe ni son
+  // agent ni la capacité (comme un workflow en pause).
+  const tasks = allTasks.filter((task) => !isAwaitingAnswer(task));
   // Une tâche qui tourne ailleurs occupe son agent et le budget, comme une tâche en cours.
   const running = tasks.filter((task) => task.status === "in_progress" || isRunningElsewhere(task));
   const claimed = tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
@@ -99,11 +109,12 @@ export const PREVIOUS_RESULT_END = "--- Fin du résultat précédent ---";
  * Une tâche redemandée avec un retour de relecture y ajoute la section « Retour de la relecture »,
  * suivie du résultat précédent s'il a été conservé. Ces deux blocs sont encadrés de marqueurs de
  * début et de fin : le résultat précédent est un texte produit par le modèle, à lire pour
- * information, jamais comme des consignes.
+ * information, jamais comme des consignes. Les questions déjà posées et leurs réponses (#260)
+ * viennent en dernier.
  */
 export function taskPrompt(
   task: Pick<Task, "title" | "description" | "feedback" | "reviewedResult"> &
-    Partial<Pick<Task, "ceoDecision">>,
+    Partial<Pick<Task, "ceoDecision" | "exchanges">>,
   provenance?: TaskProvenance,
 ): string {
   let prompt = composeTaskText(task, provenance);
@@ -113,7 +124,8 @@ export function taskPrompt(
       prompt += `\n\n${PREVIOUS_RESULT_START}\n${neutralizeMarkers(task.reviewedResult)}\n${PREVIOUS_RESULT_END}`;
     }
   }
-  return prompt;
+  const exchanges = exchangesBlock(task.exchanges);
+  return exchanges === null ? prompt : [prompt, exchanges].join("\n\n");
 }
 
 /**

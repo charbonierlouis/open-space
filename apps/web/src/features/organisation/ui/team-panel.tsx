@@ -40,6 +40,7 @@ export function TeamPanel({
   onViewChange,
   closeAttempt,
   wrapSheet,
+  questions,
 }: {
   /** Ouvre directement la fiche de cet agent (clic sur son poste dans la scène). */
   initialAgent?: { id: Id; name: string };
@@ -59,6 +60,8 @@ export function TeamPanel({
   ) => void;
   /** Tentatives de fermeture retenues par la garde de la coque. */
   closeAttempt: number;
+  /** Questions en attente de l'équipe (#262), en tête de la liste. */
+  questions?: ReactNode;
   /** Habille la fiche d'un agent (onglets « En direct » / « Fiche ») : branché par la composition. */
   wrapSheet?: (parts: {
     agent: Agent;
@@ -187,6 +190,7 @@ export function TeamPanel({
     <>
       {screen.screen === "list" && (
         <TeamList
+          questions={questions}
           filter={filter}
           onFilterChange={setFilter}
           notice={screen.notice}

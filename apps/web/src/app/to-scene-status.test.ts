@@ -6,7 +6,7 @@ const task = (
   agentId: string | null,
   status: "todo" | "in_progress" | "review" | "done",
   failure: TaskFailure | null = null,
-) => ({ agentId, status, failure, officeId: "o1" });
+) => ({ agentId, status, failure, officeId: "o1", pendingQuestion: null });
 
 const offices = [{ id: "o1", workingDirectory: "/projet" }];
 const flagsOf = (
@@ -41,6 +41,16 @@ describe("toAgentFlags : les états tirés des tâches", () => {
   it("pas en pause : le bureau n'a pas de projet, la tâche ne partira pas seule", () => {
     const noProject = [{ id: "o1", workingDirectory: "" }];
     expect(toAgentFlags([task("a", "todo")], noProject, true)).toEqual({});
+  });
+
+  it("une question en attente (#261) : l'agent a la main levée, il ne travaille pas ; levée à la réponse", () => {
+    const pendingQuestion = { text: "Quoi ?", askedAt: 1, attemptId: "x" };
+    const asking = { ...task("a", "in_progress"), pendingQuestion };
+    expect(flagsOf([asking, { ...asking, agentId: "b" }], false)).toEqual({
+      a: { question: true },
+      b: { question: true },
+    });
+    expect(flagsOf([task("a", "todo")], false)).toEqual({});
   });
 
   it("ignore une tâche sans agent", () => {

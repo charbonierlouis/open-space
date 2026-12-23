@@ -27,9 +27,12 @@ import type { Result } from "../domain/result";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import type {
   AgentRevisionRequest,
+  OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskStatusChange,
 } from "../application/organisation-api";
+import type { PendingQuestionItem } from "../application/list-pending-questions";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { TaskDraft, TaskView } from "../domain/task";
 import type { AlwaysAllowed } from "../application/always-allow-tool";
@@ -129,6 +132,15 @@ export interface UseOrganisation extends OrganisationState {
     id: Id,
     change: TaskStatusChange,
   ) => Promise<Result<TaskView, TaskChangeFailure>>;
+  /** Répond à la question d'un agent (#260), ce qui relance sa tâche. */
+  answerQuestion: (
+    id: Id,
+    request: QuestionAnswerRequest,
+  ) => Promise<Result<TaskView, TaskChangeFailure>>;
+  /** Questions en attente (#262), lues au serveur à chaque appel. */
+  listPendingQuestions: () => Promise<
+    Result<readonly PendingQuestionItem[], OrganisationApiFailure>
+  >;
   deleteTask: (id: Id) => Promise<Result<void, TaskChangeFailure>>;
   reload: () => void;
 }
@@ -228,6 +240,11 @@ export function useOrganisation(): UseOrganisation {
     (id: Id, change: TaskStatusChange) => session.changeTaskStatus(id, change),
     [session],
   );
+  const answerQuestion = useCallback(
+    (id: Id, request: QuestionAnswerRequest) => session.answerQuestion(id, request),
+    [session],
+  );
+  const listPendingQuestions = useCallback(() => session.listPendingQuestions(), [session]);
   const deleteTask = useCallback((id: Id) => session.deleteTask(id), [session]);
   const reload = useCallback(() => void session.load(), [session]);
 
@@ -257,6 +274,8 @@ export function useOrganisation(): UseOrganisation {
       assignTask,
       unassignTask,
       changeTaskStatus,
+      answerQuestion,
+      listPendingQuestions,
       deleteTask,
       reload,
     }),
@@ -284,6 +303,8 @@ export function useOrganisation(): UseOrganisation {
       assignTask,
       unassignTask,
       changeTaskStatus,
+      answerQuestion,
+      listPendingQuestions,
       deleteTask,
       reload,
     ],

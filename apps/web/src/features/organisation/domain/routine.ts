@@ -7,6 +7,7 @@ import { scheduleOccurrences, validateSchedule, type RoutineSchedule } from "./r
 import { DAY_MS, canonicalTimeZone } from "./routine-time";
 import {
   createTask,
+  isAwaitingAnswer,
   isBlockingFailure,
   validateTaskDraft,
   type Task,
@@ -77,15 +78,21 @@ export interface RoutineDraft {
 /**
  * Une échéance sautée, gardée pour l'afficher comme dernier résultat : `computer_off` (politique
  * « ignorer », ordinateur éteint), `previous_running` (l'exécution précédente n'était pas finie),
- * `previous_paused` (elle est bloquée : son workflow est en pause) ou `assignee_unavailable` (workflow supprimé ou devenu inutilisable, CEO absent, agent sans bureau).
+ * `previous_paused` (elle est bloquée : son workflow est en pause), `previous_question` (son agent
+ * attend une réponse de l'utilisateur, #327) ou `assignee_unavailable` (workflow supprimé ou devenu inutilisable, CEO absent, agent sans bureau).
  * `missedCount` : nombre d'échéances arrivées d'un coup (la dernière est `dueAt`).
  */
 export type RoutineSkipReason =
-  "computer_off" | "previous_running" | "previous_paused" | "assignee_unavailable";
+  | "computer_off"
+  | "previous_running"
+  | "previous_paused"
+  | "previous_question"
+  | "assignee_unavailable";
 export const ROUTINE_SKIP_REASONS: readonly RoutineSkipReason[] = [
   "computer_off",
   "previous_running",
   "previous_paused",
+  "previous_question",
   "assignee_unavailable",
 ];
 export interface RoutineSkip {
@@ -317,9 +324,16 @@ export function resumeRoutine(routine: Routine, now: number): Routine {
 
 /**
  * Où en est l'exécution précédente d'une routine : `finished` (voir `isRoutineRunFinished`),
- * `running` (pas finie, elle avance) ou `paused` (pas finie, son workflow attend une décision).
+ * `running` (pas finie, elle avance), `paused` (pas finie, son workflow attend une décision) ou
+ * `question` (pas finie, son agent attend une réponse).
  */
-export type PreviousRunState = "finished" | "running" | "paused";
+export type PreviousRunState = "finished" | "running" | "paused" | "question";
+
+const SKIP_REASON_OF: Record<Exclude<PreviousRunState, "finished">, RoutineSkipReason> = {
+  running: "previous_running",
+  paused: "previous_paused",
+  question: "previous_question",
+};
 
 /** Ce que la matérialisation d'une routine décide à l'instant `now`. */
 export interface MaterializationPlan {
@@ -336,7 +350,8 @@ export interface MaterializationPlan {
  * consommées d'un coup (la prochaine est la première après `now`) ; au plus UNE exécution en
  * résulte, pour la plus récente :
  *  - exécution précédente pas finie : rien n'est lancé, l'échéance est tracée `previous_running`
- *    (`previous_paused` si son workflow est en pause : elle ne se terminera pas seule) ;
+ *    (`previous_paused` si son workflow est en pause, `previous_question` si son agent attend une
+ *    réponse : elle ne se terminera pas seule) ;
  *  - échéance manquée (en retard de plus de `ON_TIME_TOLERANCE_MS`) avec la politique `skip` : rien
  *    n'est lancé, tracée `computer_off` ;
  *  - sinon une exécution, marquée `caughtUp` si elle est en retard ou si plusieurs sont arrivées.
@@ -366,7 +381,7 @@ export function planMaterialization(
       run: null,
       skip: {
         dueAt: last,
-        reason: previous === "paused" ? "previous_paused" : "previous_running",
+        reason: SKIP_REASON_OF[previous],
         missedCount: count,
       },
     };
@@ -430,10 +445,12 @@ export type RoutineLastResultKind =
   | "validated"
   | "to_validate"
   | "running"
+  | "waiting_answer"
   | "failed"
   | "skipped_computer_off"
   | "skipped_previous_running"
   | "skipped_previous_paused"
+  | "skipped_previous_question"
   | "skipped_assignee_unavailable";
 
 export interface RoutineLastResult {
@@ -445,7 +462,7 @@ export interface RoutineLastResult {
 
 /** Le plus récent (par échéance) entre la dernière tâche de la routine et la dernière échéance sautée. */
 export function routineLastResult(
-  lastTask: Pick<Task, "status" | "failure" | "routine"> | null,
+  lastTask: Pick<Task, "status" | "failure" | "routine" | "pendingQuestion"> | null,
   lastSkip: RoutineSkip | null,
 ): RoutineLastResult | null {
   const taskDue = lastTask?.routine?.dueAt ?? null;
@@ -458,5 +475,5 @@ export function routineLastResult(
   if (lastTask.failure !== null && isBlockingFailure(lastTask.failure)) {
     return { kind: "failed", dueAt: taskDue };
   }
-  return { kind: "running", dueAt: taskDue };
+  return { kind: isAwaitingAnswer(lastTask) ? "waiting_answer" : "running", dueAt: taskDue };
 }

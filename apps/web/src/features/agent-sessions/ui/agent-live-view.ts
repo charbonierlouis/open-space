@@ -23,6 +23,8 @@ export interface PanelTask {
    * composition à partir de l'exécution (`organisation`) : ce contexte n'importe pas `organisation`.
    */
   readonly workflowStep?: string;
+  /** L'agent attend une réponse sur cette tâche (#328) : aucune session ne tourne. */
+  readonly awaitingAnswer?: boolean;
 }
 
 export interface AgentLiveInput {
@@ -128,7 +130,9 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
   const { activity, linked, name, officeName, now } = input;
   const mine = input.tasks.filter((t) => t.agentId === input.agentId);
   const running =
-    mine.find((t) => t.id === activity?.taskId) ?? mine.find((t) => t.status === "in_progress");
+    mine.find((t) => t.id === activity?.taskId) ??
+    mine.find((t) => t.status === "in_progress" && !t.awaitingAnswer);
+  const awaiting = running === undefined && mine.some((t) => t.awaitingAnswer);
   const live = activity !== undefined && linked;
   // Pause : un agent qui a une tâche à faire l'attend, sans voyant « en direct » (il ne travaille pas).
   const waitingForReset =
@@ -138,7 +142,13 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
     : waitingForReset
       ? { label: PAUSED_LABEL, live: false }
       : {
-          label: running ? (linked ? "En attente" : "Ordinateur déconnecté") : "Libre",
+          label: running
+            ? linked
+              ? "En attente"
+              : "Ordinateur déconnecté"
+            : awaiting
+              ? "Attend votre réponse"
+              : "Libre",
           live: false,
         };
   const current = running
@@ -156,14 +166,16 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
   const free = current
     ? null
     : {
-        message: `${name} est disponible au ${officeName}.`,
+        message: awaiting
+          ? `${name} reprendra sa tâche avec votre réponse.`
+          : `${name} est disponible au ${officeName}.`,
         recent: [...mine]
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .slice(0, RECENT_TASKS)
           .map((t) => ({
             id: t.id,
             title: t.title,
-            statusLabel: STATUS_LABELS[t.status],
+            statusLabel: t.awaitingAnswer ? "attend votre réponse" : STATUS_LABELS[t.status],
             time: clockTime(t.updatedAt),
             duration: t.durationMs !== undefined ? minutes(t.durationMs) : null,
           })),

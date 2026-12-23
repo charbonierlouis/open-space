@@ -36,8 +36,12 @@ const SKIP_REASONS: Record<RoutineSkipReason, string> = {
   computer_off: "l'ordinateur était éteint",
   previous_running: "l'exécution précédente n'était pas finie",
   previous_paused: "le workflow attend votre action",
+  previous_question: "l'agent attend votre réponse",
   assignee_unavailable: "le destinataire n'est plus disponible",
 };
+
+/** Échéances sautées parce que l'exécution précédente attend l'utilisateur. */
+const WAITING_FOR_YOU: readonly RoutineSkipReason[] = ["previous_paused", "previous_question"];
 
 function taskOutcome(run: Extract<RoutineRun, { kind: "task" }>): {
   outcome: string;
@@ -52,6 +56,8 @@ function taskOutcome(run: Extract<RoutineRun, { kind: "task" }>): {
       return { outcome: "Validée", tone: "good" };
     case "to_validate":
       return { outcome: "À valider", tone: "waiting" };
+    case "waiting_answer":
+      return { outcome: "Attend votre réponse", tone: "warning" };
     case "failed":
       return { outcome: "En échec", tone: "bad" };
     default:
@@ -75,7 +81,7 @@ export function historyRows(
         taskId: null,
         title: null,
         when: date,
-        outcome: `${run.reason === "previous_paused" ? "Sautée" : "Ignorée"} : ${SKIP_REASONS[run.reason]}${missed}`,
+        outcome: `${WAITING_FOR_YOU.includes(run.reason) ? "Sautée" : "Ignorée"} : ${SKIP_REASONS[run.reason]}${missed}`,
         tone: "warning",
         detailLabel: null,
         taskLabel: null,

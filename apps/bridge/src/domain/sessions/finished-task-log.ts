@@ -1,7 +1,7 @@
-import type { TaskCompleted, TaskFailed } from "./events";
+import type { TaskCompleted, TaskFailed, TaskQuestionAsked } from "./events";
 
 /** Fin de tâche conservée pour être rejouée à une connexion tardive. */
-export type FinishedTask = TaskCompleted | TaskFailed;
+export type FinishedTask = TaskCompleted | TaskFailed | TaskQuestionAsked;
 
 export interface FinishedTaskLogOptions {
   /** Horloge injectée : instant courant en millisecondes. */
@@ -13,7 +13,7 @@ export interface FinishedTaskLogOptions {
 }
 
 /**
- * Journal en mémoire des fins de tâche récentes (réussies ou en échec), borné en nombre et en durée.
+ * Journal en mémoire des fins de tâche récentes (réussies, en échec ou sur une question), borné en nombre et en durée.
  * Une app qui se reconnecte y retrouve ce qui s'est terminé pendant sa coupure. Ordre chronologique :
  * de la plus ancienne à la plus récente.
  */

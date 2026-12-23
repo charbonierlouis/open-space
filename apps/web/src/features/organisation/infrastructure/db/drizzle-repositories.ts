@@ -630,6 +630,15 @@ export class DrizzleTaskRepository implements TaskRepository {
     return rows.map(toTask);
   }
 
+  async listAwaitingAnswer(): Promise<Task[]> {
+    const rows = await this.db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, this.companyId), isNotNull(tasks.pendingQuestion)))
+      .orderBy(asc(tasks.createdAt), asc(tasks.id));
+    return rows.map(toTask);
+  }
+
   async detachRoutine(routineId: Id): Promise<void> {
     // La clé composite (company_id, routine_id) ne peut pas faire « SET NULL » sans toucher à
     // company_id : on vide le lien à la main.

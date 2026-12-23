@@ -1,5 +1,5 @@
 {
-  "id": "d61e7076-8827-402a-b619-e22e0894b71d",
+  "id": "5092ca99-fdca-4de5-84fb-49e6a397a01b",
   "prevId": "4cde3e63-09c9-4499-845c-ed494c318de7",
   "version": "7",
   "dialect": "postgresql",
@@ -1288,13 +1288,6 @@
           "notNull": true,
           "default": "'{\"mode\":\"inherit\"}'::jsonb"
         },
-        "guidelines": {
-          "name": "guidelines",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1530,7 +1523,7 @@
       "checkConstraints": {
         "routine_skips_reason_check": {
           "name": "routine_skips_reason_check",
-          "value": "\"routine_skips\".\"reason\" IN ('computer_off', 'previous_running', 'previous_paused', 'assignee_unavailable')"
+          "value": "\"routine_skips\".\"reason\" IN ('computer_off', 'previous_running', 'previous_paused', 'previous_question', 'assignee_unavailable')"
         },
         "routine_skips_missed_count_check": {
           "name": "routine_skips_missed_count_check",
@@ -1853,6 +1846,19 @@
           "notNull": true,
           "default": false
         },
+        "pending_question": {
+          "name": "pending_question",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exchanges": {
+          "name": "exchanges",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "ceo_decision": {
           "name": "ceo_decision",
           "type": "jsonb",
@@ -2126,6 +2132,10 @@
         "tasks_attempt_check": {
           "name": "tasks_attempt_check",
           "value": "(\"tasks\".\"attempt_id\" IS NULL) = (\"tasks\".\"attempt_claimed_at\" IS NULL)"
+        },
+        "tasks_pending_question_check": {
+          "name": "tasks_pending_question_check",
+          "value": "\"tasks\".\"pending_question\" IS NULL OR \"tasks\".\"status\" = 'in_progress'"
         },
         "tasks_status_check": {
           "name": "tasks_status_check",

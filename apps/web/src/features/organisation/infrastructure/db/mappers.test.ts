@@ -94,6 +94,8 @@ const taskRow = {
   feedback: null,
   reviewedResult: null,
   reviewedResultTruncated: false,
+  pendingQuestion: null,
+  exchanges: [],
   ceoDecision: null,
   routineId: null,
   routineDueAt: null,

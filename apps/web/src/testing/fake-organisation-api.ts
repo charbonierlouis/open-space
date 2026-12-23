@@ -11,12 +11,15 @@ import type {
   OrganisationApi,
   OrganisationApiFailure,
   TaskList,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import { delegateCeoTask } from "@/features/organisation/domain/ceo-decision";
+import type { PendingQuestionItem } from "@/features/organisation/application/list-pending-questions";
 import { buildCeoTeam, type CeoTeamMember } from "@/features/organisation/domain/ceo-team";
+import { answerQuestion } from "@/features/organisation/domain/task-question";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import {
   approveTask,
@@ -647,6 +650,37 @@ export class FakeOrganisationApi implements OrganisationApi {
           return retryTask(task, 1);
       }
     });
+  }
+
+  async answerQuestion(
+    taskId: string,
+    request: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.replaceTask(taskId, (task) =>
+      answerQuestion(task, { ...request, followsWorkflow: false }, 1),
+    );
+  }
+
+  async listPendingQuestions(): Promise<
+    Result<readonly PendingQuestionItem[], OrganisationApiFailure>
+  > {
+    if (this.readFailure) return err(this.readFailure);
+    return ok(
+      this.tasks.flatMap(({ id, title, agentId, pendingQuestion }) =>
+        agentId === null || pendingQuestion === null
+          ? []
+          : [
+              {
+                taskId: id,
+                taskTitle: title,
+                agentId,
+                agentName: this.agents.find((agent) => agent.id === agentId)?.name ?? "",
+                question: pendingQuestion.text,
+                askedAt: pendingQuestion.askedAt,
+              },
+            ],
+      ),
+    );
   }
 
   async deleteTask(taskId: string): Promise<Result<void, OrganisationApiFailure>> {

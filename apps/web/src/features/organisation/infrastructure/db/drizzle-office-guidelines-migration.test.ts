@@ -15,7 +15,7 @@ afterAll(removeTemporaryMigrationFolders);
 const HEAVY_PGLITE_TIMEOUT_MS = 30_000;
 
 describe(
-  "migration 0028 : consignes de bureau (#445)",
+  "migration 0029 : consignes de bureau (#445)",
   { timeout: HEAVY_PGLITE_TIMEOUT_MS },
   () => {
     let client: PGlite;
@@ -36,7 +36,7 @@ describe(
 
     beforeEach(async () => {
       client = new PGlite();
-      await migrate(drizzle(client), { migrationsFolder: migrationsFolderUpTo(28) });
+      await migrate(drizzle(client), { migrationsFolder: migrationsFolderUpTo(29) });
       await insertCompany(client, TEST_COMPANY_A);
       await insertOffice("00000000-0000-4000-8000-0000000000f1", 0);
       await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });

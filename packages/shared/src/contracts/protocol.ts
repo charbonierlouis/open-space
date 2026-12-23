@@ -601,6 +601,26 @@ export interface TaskFailedEvent {
 }
 
 /**
+ * L'agent a une question pour l'utilisateur (#326, version négociée ≥
+ * `AGENT_QUESTIONS_PROTOCOL_VERSION`) : il a appelé `ask_user`, ce qui termine la tentative. Ni un
+ * succès ni un échec : la tâche attend une réponse, puis repart dans une nouvelle tentative
+ * (`task.assign` dont `prompt` porte la question et la réponse). Émise en direct ou rejouée dans
+ * `bridge.snapshot.finished`. Aucune consommation : la session est arrêtée avant le résultat du SDK.
+ *
+ * `question` : non vide, au plus `MAX_AGENT_QUESTION_LENGTH` caractères, jamais coupée (le bridge
+ * refuse l'appel au-delà), caractères de contrôle et de direction neutralisés sauf `\n`. Texte issu du
+ * modèle : à afficher en texte brut. Valeur NON fiable côté serveur : revalidée.
+ */
+export interface TaskQuestionEvent {
+  type: "task.question";
+  taskId: Id;
+  agentId: Id;
+  /** `attemptId` du `task.assign` qui a démarré cette exécution, renvoyé tel quel. */
+  attemptId: Id;
+  question: string;
+}
+
+/**
  * Session en cours au moment d'un `bridge.snapshot` : tâche démarrée (`task.started` émis) et pas
  * encore terminée. `activity` / `detail` reprennent le dernier `agent.status` de la session
  * (`detail` coupé à `MAX_ACTIVITY_DETAIL_LENGTH`, texte issu du modèle : à afficher en texte brut).
@@ -942,7 +962,7 @@ export type BridgeEvent =
       type: "bridge.snapshot";
       capacity: number;
       running: RunningTask[];
-      finished: (TaskCompletedEvent | TaskFailedEvent)[];
+      finished: (TaskCompletedEvent | TaskFailedEvent | TaskQuestionEvent)[];
     }
   /**
    * Changement d'activité d'un agent (animation 3D). `taskId` est présent tant qu'une tâche est
@@ -1033,8 +1053,8 @@ export type BridgeEvent =
     }
   /**
    * Le `task.assign` est accepté et la session démarre. Émis avant tout autre événement de la
-   * tâche. Toute tâche démarrée se termine par exactement un `task.completed` ou `task.failed`
-   * portant le même `attemptId`.
+   * tâche. Toute tâche démarrée se termine par exactement un `task.completed`, `task.failed` ou
+   * `task.question` (v32) portant le même `attemptId`.
    *
    * `unavailableTools` (#117) : outils de `task.assign.tools` (plugins, navigateur) que la session
    * n'a PAS chargés, avec leur état (jamais `linked`), décidé avant le démarrage. Absent ou vide :
@@ -1064,6 +1084,7 @@ export type BridgeEvent =
     }
   | TaskCompletedEvent
   | TaskFailedEvent
+  | TaskQuestionEvent
   /**
    * Réponse à `projects.list`, adressée à l'émetteur seul. Sous-dossiers directs de la racine des
    * espaces de travail (pas de récursion), par leur nom seul : jamais de chemin, de taille, de date
@@ -2001,6 +2022,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "task.rejected": true,
   "task.completed": true,
   "task.failed": true,
+  "task.question": true,
   "projects.listed": true,
   "ceo.thinking": true,
   "ceo.decided": true,

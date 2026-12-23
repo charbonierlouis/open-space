@@ -26,6 +26,7 @@ import { organisationCallbacks } from "./create-agent-task";
 import type { DiscoverWorkspaceSkills } from "./discover-workspace-skills";
 import { announceActivity } from "./announce-activity";
 import type { BrowserSessions } from "./browser-sessions";
+import { AskUser } from "./ask-user";
 import { DeclareDeliverable } from "./declare-deliverable";
 import type { FinishSession } from "./finish-session";
 import { alwaysAllowRaise } from "../domain/permissions/always-allow";
@@ -64,6 +65,8 @@ export interface AssignTaskCommand {
    * d'organisation de la session ; absent, la session est celle d'avant.
    */
   organisation?: OrganisationContext;
+  /** L'app qui confie la tâche sait traiter une question de l'agent (#326) : ouvre `ask_user`. */
+  canAskUser?: boolean;
 }
 
 export interface AssignTaskDeps {
@@ -109,6 +112,7 @@ export class AssignTask {
     tools,
     browser,
     organisation,
+    canAskUser = false,
   }: AssignTaskCommand): void {
     const { pool, fs, publisher, runs } = this.deps;
     const agentId = spec.agentId;
@@ -141,7 +145,10 @@ export class AssignTask {
     });
     announceActivity(publisher, session, "thinking");
 
-    runs.track(session, this.run(session, cwd.path, prompt, signal, selection, organisation));
+    runs.track(
+      session,
+      this.run(session, cwd.path, prompt, signal, selection, organisation, canAskUser),
+    );
   }
 
   private async run(
@@ -151,6 +158,7 @@ export class AssignTask {
     signal: AbortSignal,
     selection: ToolSelection,
     organisation: OrganisationContext | undefined,
+    canAskUser: boolean,
   ): Promise<void> {
     const { launcher, finish, handleMessage } = this.deps;
     try {
@@ -189,6 +197,7 @@ export class AssignTask {
           selection.browser !== undefined,
           skills.map((skill) => skill.name),
           organisation,
+          canAskUser,
         ),
         signal,
       );
@@ -214,6 +223,7 @@ export class AssignTask {
     hasBrowser: boolean,
     skillNames: readonly string[],
     organisation: OrganisationContext | undefined,
+    canAskUser: boolean,
   ): SessionCallbacks {
     const { fs, requestPermission, connectors, connectorTrust, browser, logger, agentActions } =
       this.deps;
@@ -244,6 +254,7 @@ export class AssignTask {
         browser: hasBrowser,
         ...(organisation === undefined ? {} : { organisation: true }),
         ...(organisation?.workflows === undefined ? {} : { organisationWorkflows: true }),
+        ...(canAskUser ? { questions: true } : {}),
       };
     };
     // « Toujours autoriser » (#207) : la règle est au domaine, la session porte l'état relevé.
@@ -306,6 +317,12 @@ export class AssignTask {
       ...(organisation === undefined
         ? {}
         : { organisation: organisationCallbacks(agentActions, session, organisation) }),
+      ...(canAskUser
+        ? {
+            askUser: (input) =>
+              new AskUser(this.deps.pool, this.deps.runs, this.deps.finish).execute(session, input),
+          }
+        : {}),
       reportMcpServers: (states) => {
         mcpServers.report(states);
         connectors?.observe(states.map(({ name, status, source }) => ({ name, status, source })));

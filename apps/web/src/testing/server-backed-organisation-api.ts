@@ -2,10 +2,12 @@ import { toTaskView } from "./to-task-view";
 import type {
   CeoAssignmentRequest,
   OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskList,
   TaskStatusChange,
 } from "@/features/organisation/application/organisation-api";
+import { AnswerTaskQuestion } from "@/features/organisation/application/answer-task-question";
 import { ApplyTaskLifecycleEvent } from "@/features/organisation/application/apply-task-lifecycle-event";
 import { ClaimTasksForDispatch } from "@/features/organisation/application/claim-tasks-for-dispatch";
 import { AssignTaskFromCeo } from "@/features/organisation/application/assign-task-from-ceo";
@@ -112,6 +114,13 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
     return this.task(() =>
       new ChangeTaskStatus(...this.world.deps).execute(taskId, change.action, feedback),
     );
+  }
+
+  override answerQuestion(
+    taskId: string,
+    request: QuestionAnswerRequest,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() => new AnswerTaskQuestion(...this.world.deps).execute(taskId, request));
   }
 
   override async deleteTask(taskId: string): Promise<Result<void, OrganisationApiFailure>> {

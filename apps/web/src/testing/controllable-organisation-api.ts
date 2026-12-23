@@ -6,6 +6,7 @@ import type {
   HireAgentRequest,
   OrganisationApi,
   OrganisationApiFailure,
+  QuestionAnswerRequest,
   TaskCreationRequest,
   TaskList,
   TaskStatusChange,
@@ -14,6 +15,7 @@ import type { AlwaysAllowed } from "@/features/organisation/application/always-a
 import type { Agent } from "@/features/organisation/domain/agent";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { ModelChoice } from "@/features/organisation/domain/model-choice";
+import type { PendingQuestionItem } from "@/features/organisation/application/list-pending-questions";
 import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
@@ -167,6 +169,14 @@ export class ControllableOrganisationApi implements OrganisationApi {
 
   changeTaskStatus(taskId: string, change: TaskStatusChange): Promise<Reply<TaskView>> {
     return this.taskCall("changeTaskStatus", taskId, change);
+  }
+
+  answerQuestion(taskId: string, request: QuestionAnswerRequest): Promise<Reply<TaskView>> {
+    return this.taskCall("answerQuestion", taskId, request);
+  }
+
+  listPendingQuestions(): Promise<Reply<readonly PendingQuestionItem[]>> {
+    return Promise.resolve(ok([]));
   }
 
   deleteTask(taskId: string): Promise<Reply<void>> {
