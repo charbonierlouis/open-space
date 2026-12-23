@@ -9,19 +9,31 @@ import { MAX_NAME_LENGTH } from "../domain/entity";
 import { modelChoiceOf, type ModelChoice } from "../domain/model-choice";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
 import type { ToolAccess } from "../domain/tool-access";
+import { CARD, CHOICE_INPUT, FIELD } from "@/shared/ui/surface";
+import { FOCUS_RING } from "@/shared/ui/focus-ring";
+import { PlusIcon, WarningIcon } from "@/shared/ui/icons";
 import { ColorPalette } from "./color-palette";
 import {
+  NAME_HELP,
+  SOURCE_GONE,
   attemptDuplicate,
+  createdCopyMessage,
+  createdCopyName,
   describeDuplicateFailure,
   duplicateButtonLabel,
   duplicateButtonShortLabel,
   duplicateNameState,
+  duplicateStepSubtitle,
   duplicateStepTitle,
   duplicationLabels,
   duplicationRights,
   duplicationTools,
+  duplicationWarning,
+  initialInk,
   proposedName,
   sameColorWarning,
+  seatLine,
+  toolsOriginLine,
   toolsUnavailableCopyNote,
 } from "./duplicate-step-view";
 import {
@@ -34,9 +46,8 @@ import {
 } from "./hire-step-view";
 import { useModelAvailability } from "./model-availability-context";
 import { ModelChoiceGroup } from "./model-choice-group";
-import { avatarBackground } from "./office-cards-view";
 import { useOrganisation } from "./organisation-provider";
-import { BackToShop, OfficeSeatCards, StepHeader, STEP_FOOTER, STEP_SUBMIT } from "./step-parts";
+import { BackToShop, STEP_FOOTER, STEP_SUBMIT } from "./step-parts";
 import { ToolAccessField } from "./tool-access-field";
 import { useCompanyTools } from "./use-company-tools";
 
@@ -47,6 +58,7 @@ import { useCompanyTools } from "./use-company-tools";
  */
 export function DuplicateStep({
   opened,
+  pronoun,
   profiles,
   profilesLoaded,
   titleId,
@@ -57,6 +69,8 @@ export function DuplicateStep({
 }: {
   /** Figé à l'ouverture : la source (instantané), la couleur proposée et le tirage du prénom. */
   opened: { readonly source: Agent; readonly color: string; readonly draw: number };
+  /** Pronom du profil de la source. */
+  pronoun: RecruitmentProfile["pronoun"];
   /** Profils de « Mes agents » : leurs noms sont réservés. */
   profiles: readonly RecruitmentProfile[];
   profilesLoaded: boolean;
@@ -67,7 +81,7 @@ export function DuplicateStep({
   /** L'étape porte (ou non) un message d'échec : la boutique la garde montée tant qu'elle en porte un. */
   onErrorChange?: (failed: boolean) => void;
 }) {
-  const { offices, agentsByOffice, focusedOffice, duplicateAgent } = useOrganisation();
+  const { status, offices, agentsByOffice, focusedOffice, duplicateAgent } = useOrganisation();
   const agents = Object.values(agentsByOffice).flat();
   // La source telle qu'elle est maintenant ; si elle disparaît, sa dernière version connue.
   const live = agents.find((agent) => agent.id === opened.source.id);
@@ -90,6 +104,11 @@ export function DuplicateStep({
   // Deux soumissions avant le rerendu verraient toutes deux `pending` faux.
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [sourceRefused, setSourceRefused] = useState(false);
+  // Échec sans réponse : de quoi reconnaître la copie si elle apparaît à la relecture.
+  const [attempted, setAttempted] = useState<{ name: string; known: ReadonlySet<string> } | null>(
+    null,
+  );
   const errorRef = useRef<HTMLParagraphElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -102,8 +121,14 @@ export function DuplicateStep({
     reserved: reservedAgentNames(agents, profiles),
     rejected: rejectedName,
   });
-  // Pendant la création, la copie rejoint la liste : son propre nom ne doit pas paraître « pris ».
-  const nameMessage = pending ? null : nameState.message;
+  const created = attempted ? createdCopyName(agents, attempted.known, attempted.name) : null;
+  // Pendant la création (ou après une réponse perdue), la copie est dans la liste : son propre nom
+  // ne doit pas paraître « pris ».
+  const quiet = pending || created !== null;
+  const nameInvalid = !quiet && nameState.invalid;
+  const nameMessage = quiet ? null : nameState.message;
+  const sourceGone = sourceRefused || (!pending && status === "ready" && !live);
+  const alert = created !== null ? createdCopyMessage(created) : sourceGone ? SOURCE_GONE : error;
   const copyName = nameState.value.trim() || "la copie";
   const labels = duplicationLabels(nameState.value);
 
@@ -123,15 +148,18 @@ export function DuplicateStep({
             sourceOffice: offices.find((office) => office.id === source.officeId) ?? null,
             targetOffice: target,
             override: toolOverride,
+            copyName: nameState.value,
           }),
         }
       : null;
   const rights = duplicationRights(source);
-  const warning = sameColorWarning(color, source);
+  const sameColor = sameColorWarning(color, source);
+  const notice =
+    selected === null && choices.length > 0 ? seatNotice(choices, chosen, copyName) : null;
 
   useEffect(() => {
-    onErrorChange?.(error !== null || rejectedName !== null);
-  }, [error, rejectedName, onErrorChange]);
+    onErrorChange?.(alert !== null || rejectedName !== null);
+  }, [alert, rejectedName, onErrorChange]);
 
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -142,11 +170,13 @@ export function DuplicateStep({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting.current || selected === null || !nameState.usable) return;
+    if (submitting.current || selected === null || !nameState.usable || sourceGone) return;
     submitting.current = true;
     const name = nameState.value.trim();
     setPending(true);
     setError(null);
+    setAttempted(null);
+    const known = new Set(agents.map((agent) => agent.id));
     errorRef.current?.focus();
     // Modèle et outils non modifiés : le serveur reprend ceux de la source au moment de la validation.
     const result = await attemptDuplicate(() =>
@@ -167,7 +197,9 @@ export function DuplicateStep({
     flushSync(() => {
       setPending(false);
       if (failure.target === "name") setRejectedName(name);
+      else if (failure.target === "source") setSourceRefused(true);
       else setError(failure.message);
+      if (result.error.kind === "unavailable") setAttempted({ name, known });
     });
     (failure.target === "name" ? nameRef : errorRef).current?.focus();
   };
@@ -182,18 +214,24 @@ export function DuplicateStep({
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 border-0 p-0">
         <BackToShop id={`${uid}-back`} onBack={onBack} />
 
-        <StepHeader
-          initial={nameState.value.trim().charAt(0).toLocaleUpperCase("fr") || "?"}
-          background={avatarBackground(color)}
-          titleId={titleId}
-          title={duplicateStepTitle(source.name)}
-        >
-          La copie garde son rôle, ses consignes, ses droits et sa façon de travailler. Elle
-          n&apos;est pas ajoutée à la boutique.
-        </StepHeader>
+        <div className="flex items-center gap-4">
+          <span
+            aria-hidden="true"
+            className="flex size-14 shrink-0 items-center justify-center rounded-full text-xl font-bold"
+            style={{ background: color, color: initialInk(color) }}
+          >
+            {nameState.value.trim().charAt(0).toLocaleUpperCase("fr") || "?"}
+          </span>
+          <div className="min-w-0">
+            <h3 id={titleId} tabIndex={-1} className="text-xl font-bold break-words">
+              {duplicateStepTitle(source.name)}
+            </h3>
+            <p className="text-sm text-muted">{duplicateStepSubtitle(source.role)}</p>
+          </div>
+        </div>
 
-        <div>
-          <label htmlFor={`${uid}-name`} className="mb-1 block text-sm font-bold">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`${uid}-name`} className="text-sm font-bold">
             Nom
           </label>
           <input
@@ -204,21 +242,21 @@ export function DuplicateStep({
             maxLength={MAX_NAME_LENGTH}
             required
             autoComplete="off"
-            aria-invalid={nameMessage !== null || undefined}
+            aria-invalid={nameInvalid}
             aria-describedby={`${uid}-name-message`}
-            className="min-h-11 w-full rounded-xl border border-line-strong bg-surface2 px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-invalid:border-danger"
+            className={FIELD}
           />
           <p
             id={`${uid}-name-message`}
             role="status"
-            className={nameMessage ? "mt-1 text-sm font-medium text-danger" : "sr-only"}
+            className={`text-xs ${nameInvalid ? "font-medium text-danger" : "text-muted"}`}
           >
-            {nameMessage}
+            {nameMessage ?? NAME_HELP}
           </p>
         </div>
 
         <fieldset aria-describedby={`${uid}-color-warning`} className="min-w-0 border-0 p-0">
-          <legend className="mb-1 text-sm font-bold">Couleur</legend>
+          <legend className="mb-2 text-sm font-bold">Couleur</legend>
           <ColorPalette
             value={color}
             saved={source.appearance.color}
@@ -228,25 +266,54 @@ export function DuplicateStep({
           <p
             id={`${uid}-color-warning`}
             role="status"
-            className={warning ? "mt-1 text-sm font-medium text-warning" : "sr-only"}
+            className={sameColor ? "mt-2 text-sm font-medium text-warning" : "sr-only"}
           >
-            {warning}
+            {sameColor}
           </p>
         </fieldset>
 
-        <OfficeSeatCards
-          legend={labels.office}
-          group={`${uid}-office`}
-          choices={choices}
-          selected={selected}
-          onSelect={(officeId) => {
-            setPicked(officeId);
-            // Le bureau change : la sélection repart des outils de la source.
-            setToolOverride(null);
-          }}
-          onBuild={onBuild}
-          notice={selected === null ? seatNotice(choices, chosen, copyName) : null}
-        />
+        <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 text-sm font-bold">{labels.office}</legend>
+          {choices.map((choice) => (
+            <label
+              key={choice.id}
+              className={`${CARD} flex items-center gap-3 has-checked:border-accent has-checked:shadow-[inset_0_0_0_1px_var(--color-accent)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus ${
+                choice.full ? "cursor-not-allowed text-muted" : "cursor-pointer"
+              }`}
+            >
+              <input
+                type="radio"
+                name={`${uid}-office`}
+                value={choice.id}
+                checked={selected === choice.id}
+                disabled={choice.full}
+                onChange={() => {
+                  setPicked(choice.id);
+                  // Le bureau change : la sélection repart des outils de la source.
+                  setToolOverride(null);
+                }}
+                className={CHOICE_INPUT}
+              />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm font-bold break-words">{choice.name}</span>
+                <span className="text-xs break-words text-muted">{seatLine(choice)}</span>
+              </span>
+            </label>
+          ))}
+          <button
+            type="button"
+            onClick={onBuild}
+            className={`flex min-h-11 items-center gap-2 self-start rounded-xl px-3 py-2 text-sm font-bold text-accent hover:bg-accent/10 ${FOCUS_RING}`}
+          >
+            <PlusIcon className="size-4" />
+            Ouvrir un nouveau bureau
+          </button>
+          {notice !== null && (
+            <p role="status" className="text-sm font-medium text-warning">
+              {notice}
+            </p>
+          )}
+        </fieldset>
 
         <ModelChoiceGroup
           legend={labels.model}
@@ -256,74 +323,86 @@ export function DuplicateStep({
           onChange={setPickedModel}
         />
 
-        {companyTools.state.status === "unavailable" && (
+        {target && companyTools.state.status === "unavailable" && (
           <p role="note" className="text-sm text-muted">
             {toolsUnavailableCopyNote(source.name)}
           </p>
         )}
-        <p role="status" className={tools?.notice ? "text-sm font-medium text-warning" : "sr-only"}>
-          {tools?.notice}
-        </p>
-        {tools && (
-          <ToolAccessField
-            level="agent"
-            subjectName={copyName}
-            title={labels.tools}
-            parent="office"
-            companyTools={tools.company}
-            offeredIds={tools.offeredIds}
-            access={tools.access}
-            onChange={setToolOverride}
-          />
-        )}
-
-        <section
-          id={`${uid}-rights`}
-          aria-labelledby={`${uid}-rights-title`}
-          className="flex flex-col gap-2 rounded-xl border border-line bg-surface2 p-4 text-sm"
-        >
-          <h4 id={`${uid}-rights-title`} className="font-bold">
-            Ce que la copie pourra faire
-          </h4>
-          <ul className="flex flex-col gap-1">
-            {rights.rows.map((row) => (
-              <li key={row.capability} className="flex flex-wrap justify-between gap-x-3">
-                <span>{row.label}</span>
-                <span className={row.status === "Automatique" ? "font-bold text-warning" : ""}>
-                  {row.status}
-                </span>
-              </li>
-            ))}
-            {rights.skills.map((skill) => (
-              <li key={skill.name} className="flex flex-wrap justify-between gap-x-3">
-                <span className="break-all">Skill {skill.name}</span>
-                <span className={skill.status === "Automatique" ? "font-bold text-warning" : ""}>
-                  {skill.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {rights.automatic !== null && (
-            <p className="font-medium text-warning">{rights.automatic}</p>
+        <div className="flex flex-col gap-2 empty:hidden">
+          {tools && target && (
+            <ToolAccessField
+              level="agent"
+              subjectName={copyName}
+              title={labels.tools}
+              description={toolsOriginLine(source.name, target.name)}
+              parent="office"
+              companyTools={tools.company}
+              offeredIds={tools.offeredIds}
+              access={tools.access}
+              onChange={setToolOverride}
+            />
           )}
+          {/* Toujours présent : une zone créée avec son texte n'est pas annoncée. */}
+          <p
+            role="status"
+            className={
+              tools?.notice
+                ? "flex items-start gap-3 rounded-xl border border-warning p-3 text-sm text-warning"
+                : "sr-only"
+            }
+          >
+            {tools?.notice && <WarningIcon className="size-5 shrink-0" />}
+            {tools?.notice}
+          </p>
+        </div>
+
+        <section aria-labelledby={`${uid}-rights-title`} className={`${CARD} flex flex-col gap-2`}>
+          <h4 id={`${uid}-rights-title`} className="text-sm font-bold">
+            Droits copiés depuis {source.name}
+          </h4>
+          <dl className="flex flex-col gap-2">
+            {rights.map((group) => (
+              <div key={group.title}>
+                <dt className="text-xs text-muted">{group.title}</dt>
+                <dd className="text-sm break-words">{group.text}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
-        <p
-          ref={errorRef}
-          tabIndex={-1}
-          role="alert"
-          className={error ? "text-sm font-medium text-danger" : "sr-only"}
+        <div className="flex items-start gap-3 rounded-xl border border-warning p-3 text-sm text-warning">
+          <WarningIcon className="size-5 shrink-0" />
+          <p id={`${uid}-warning`}>
+            {duplicationWarning({ source, copyName: nameState.value, pronoun })}
+          </p>
+        </div>
+
+        <div
+          className={
+            alert
+              ? "flex items-start gap-3 rounded-xl border border-danger p-3 text-sm text-danger"
+              : "sr-only"
+          }
         >
-          {error}
-        </p>
+          {alert && <WarningIcon className="size-5 shrink-0" />}
+          <p ref={errorRef} tabIndex={-1} role="alert">
+            {alert}
+          </p>
+        </div>
 
         <div className={STEP_FOOTER}>
           <button
             type="submit"
-            disabled={selected === null || !nameState.usable}
-            aria-describedby={`${uid}-rights`}
-            className={STEP_SUBMIT}
+            disabled={selected === null || !nameState.usable || sourceGone || created !== null}
+            aria-describedby={`${uid}-warning`}
+            className={`flex items-center justify-center gap-2 ${STEP_SUBMIT}`}
           >
+            {pending && (
+              <span
+                aria-hidden="true"
+                className="size-4 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin"
+              />
+            )}
             <span className="max-sm:hidden">
               {duplicateButtonLabel(nameState.value, selectedName, pending)}
             </span>

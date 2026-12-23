@@ -242,26 +242,24 @@ function ShopCardItem({
         )}
         {offer ? (
           <div className="flex flex-col gap-2 max-sm:col-span-3">
-            <div className="flex flex-col gap-2 max-sm:flex-row max-sm:*:flex-1">
-              {hireButton}
-              <button
-                type="button"
-                id={duplicateButtonId(card.id)}
-                aria-label={`Dupliquer ${offer.sourceName}`}
-                aria-disabled={offer.blockedReason !== null || undefined}
-                aria-describedby={offer.blockedReason ? `${uid}-${card.id}-blocked` : undefined}
-                onClick={() => {
-                  if (offer.blockedReason === null) onDuplicate(card.id);
-                }}
-                className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
-                  offer.blockedReason === null
-                    ? "border-accent text-accent hover:bg-accent/10"
-                    : "cursor-not-allowed border-line-strong text-muted"
-                }`}
-              >
-                Dupliquer<span className="max-sm:hidden"> {offer.sourceName}</span>
-              </button>
-            </div>
+            {hireButton}
+            <button
+              type="button"
+              id={duplicateButtonId(card.id)}
+              aria-label={`Dupliquer ${offer.sourceName}`}
+              aria-disabled={offer.blockedReason !== null || undefined}
+              aria-describedby={offer.blockedReason ? `${uid}-${card.id}-blocked` : undefined}
+              onClick={() => {
+                if (offer.blockedReason === null) onDuplicate(card.id);
+              }}
+              className={`min-h-11 rounded-xl border border-line-strong px-4 py-2 text-sm font-bold ${FOCUS_RING} ${
+                offer.blockedReason === null
+                  ? "text-ink hover:bg-line"
+                  : "cursor-not-allowed text-muted opacity-70"
+              }`}
+            >
+              Dupliquer
+            </button>
             {offer.blockedReason !== null && (
               <p id={`${uid}-${card.id}-blocked`} className="text-sm text-warning">
                 {offer.blockedReason}

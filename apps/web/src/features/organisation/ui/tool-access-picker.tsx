@@ -15,7 +15,9 @@ export function ToolAccessPicker({
   onSwitchAll,
   onToggle,
   disabled = false,
+  description,
 }: {
+  description?: string | undefined;
   view: ToolAccessView;
   onSwitchAll: (all: boolean) => void;
   onToggle: (toolId: string) => void;
@@ -25,6 +27,7 @@ export function ToolAccessPicker({
   return (
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3 border-0 p-0">
       <legend className="mb-1.5 text-sm font-bold">{view.title}</legend>
+      {description && <p className="text-xs text-muted">{description}</p>}
       {view.empty ? (
         <p className="text-sm text-muted">{view.empty}</p>
       ) : (

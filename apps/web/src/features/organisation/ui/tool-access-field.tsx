@@ -19,7 +19,10 @@ export function ToolAccessField({
   onChange,
   disabled,
   title,
+  description,
 }: {
+  /** Phrase sous le titre. */
+  description?: string;
   /** Titre propre à l'appelant (« Outils d'Alice » d'une copie, #444). */
   title?: string;
   level: "office" | "agent";
@@ -36,6 +39,7 @@ export function ToolAccessField({
     <ToolAccessPicker
       view={title === undefined ? view : { ...view, title }}
       disabled={disabled}
+      description={description}
       onSwitchAll={(all) => onChange(switchAllMode(access, all, offeredIds))}
       onToggle={(toolId) => onChange(toggleTool(access, toolId, offeredIds))}
     />
