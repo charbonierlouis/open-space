@@ -88,6 +88,14 @@ describe(
       expect(await promptOf(short)).toBe("Tu es {{nom}},");
     });
 
+    it("ne change aucune autre colonne, date de modification comprise", async () => {
+      await hire("Basile", "Tu es Basile, dev.");
+      const row = async () => (await client.query<object>(`SELECT * FROM agents`)).rows[0];
+      const before = await row();
+      await run();
+      expect(await row()).toEqual({ ...before, system_prompt: "Tu es {{nom}}, dev." });
+    });
+
     it("compare le nom littéralement, caractères spéciaux compris", async () => {
       const names = ["A.b", "50%", "_ana", "Max (dev)", "$1", "a\\b", "L'Oréal"];
       const ids = await Promise.all(names.map((name) => hire(name, `Tu es ${name}, dev.`)));

@@ -276,6 +276,7 @@ pnpm dev
 **Migration 0027 : déployer d'abord, migrer ensuite.** Elle remplace par `{{nom}}` le prénom écrit en
 dur dans les consignes des agents déjà recrutés (#272). Appliquez-la **après** le déploiement du code
 qui sait remplacer cette variable (#271) ; sinon ces agents recevraient « Tu es {{nom}} » tel quel.
+`db:migrate` applique aussi toute migration antérieure encore en attente.
 
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
