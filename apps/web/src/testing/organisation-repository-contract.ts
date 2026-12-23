@@ -449,6 +449,21 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         expect(outcomes.filter(Boolean)).toHaveLength(1);
       });
 
+      it("deux transactions sous lockNames s'exécutent l'une après l'autre (#444)", async () => {
+        const uow = await create();
+        const add = (id: string) =>
+          uow.run(async ({ agents }) => {
+            await agents.lockNames();
+            const before = await agents.list();
+            for (let turn = 0; turn < 60; turn += 1) await agents.list();
+            if (before.length > 0) return false;
+            await agents.save(agentFixture({ id: uid(id), officeId: null }));
+            return true;
+          });
+        const outcomes = await Promise.all([add("n1"), add("n2")]);
+        expect(outcomes.filter(Boolean)).toHaveLength(1);
+      });
+
       it("annulé avec la transaction", async () => {
         const uow = await create();
         await expect(
