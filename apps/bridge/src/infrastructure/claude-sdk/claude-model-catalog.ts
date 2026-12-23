@@ -30,7 +30,12 @@ export class ClaudeModelCatalog implements ModelCatalog, ClaudeAccountProbe {
   ) {}
 
   listModels(): Promise<ModelRow[]> {
-    return this.handshake((init) => init.models.map((model) => ({ value: model.value })));
+    return this.handshake((init) =>
+      init.models.map(({ value, resolvedModel }) => ({
+        value,
+        ...(resolvedModel ? { resolvedModel } : {}),
+      })),
+    );
   }
 
   /** Champs d'identification du compte (#157), sans l'e-mail ni l'organisation. */
