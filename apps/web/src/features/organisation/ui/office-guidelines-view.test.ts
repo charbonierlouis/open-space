@@ -14,6 +14,8 @@ import {
   neighborGuideline,
   reconcileGuidelineMode,
   SAVE_FAILED_MESSAGE,
+  UNCONFIRMED_SAVE_MESSAGE,
+  CHANGED_GUIDELINE_MESSAGE,
   REMOVE_FAILED_MESSAGE,
 } from "./office-guidelines-view";
 
@@ -88,11 +90,19 @@ describe("liste et saisie (#445)", () => {
 });
 
 describe("échecs (#445)", () => {
-  it("dit que le texte est conservé quand le serveur ne répond pas ou échoue", () => {
+  it("dit que l'enregistrement n'est pas confirmé quand la réponse a pu se perdre", () => {
+    expect(UNCONFIRMED_SAVE_MESSAGE).toBe(
+      "Enregistrement non confirmé. Votre texte est conservé : vérifiez la liste avant de réessayer.",
+    );
+    expect(describeGuidelineFailure({ kind: "unavailable" }, "save")).toBe(
+      UNCONFIRMED_SAVE_MESSAGE,
+    );
+  });
+
+  it("dit que le texte est conservé quand l'échec est certain", () => {
     expect(SAVE_FAILED_MESSAGE).toBe(
       "La consigne n'a pas été enregistrée. Votre texte est conservé : réessayez.",
     );
-    expect(describeGuidelineFailure({ kind: "unavailable" }, "save")).toBe(SAVE_FAILED_MESSAGE);
     expect(describeGuidelineFailure({ kind: "not_ready" }, "save")).toBe(SAVE_FAILED_MESSAGE);
     expect(
       describeGuidelineFailure(
@@ -120,18 +130,43 @@ describe("échecs (#445)", () => {
 describe("relecture et focus (#445)", () => {
   it("garde la saisie d'une consigne supprimée ailleurs en en faisant une nouvelle", () => {
     const editing = { kind: "edit", id: "gone", original: "ancien" } as const;
-    expect(reconcileGuidelineMode(editing, two)).toEqual({
+    expect(reconcileGuidelineMode(editing, two, "brouillon")).toEqual({
       mode: { kind: "add" },
       orphaned: true,
+      changed: false,
     });
-    const known = { kind: "edit", id: "g1", original: "x" } as const;
-    expect(reconcileGuidelineMode(known, two)).toEqual({ mode: known, orphaned: false });
+    const known = { kind: "edit", id: "g2", original: "Commits en français" } as const;
+    expect(reconcileGuidelineMode(known, two, "autre")).toEqual({
+      mode: known,
+      orphaned: false,
+      changed: false,
+    });
   });
 
   it("abandonne la confirmation d'une consigne déjà supprimée", () => {
-    expect(reconcileGuidelineMode({ kind: "remove", id: "gone" }, two)).toEqual({
+    expect(reconcileGuidelineMode({ kind: "remove", id: "gone" }, two, "")).toEqual({
       mode: { kind: "list" },
       orphaned: false,
+      changed: false,
+    });
+  });
+
+  it("avertit quand la consigne en cours de modification a changé ailleurs", () => {
+    expect(CHANGED_GUIDELINE_MESSAGE).toBe(
+      "Cette consigne a été modifiée ailleurs. Enregistrer remplacera sa nouvelle version.",
+    );
+    const editing = { kind: "edit", id: "g2", original: "ancien" } as const;
+    const next = { kind: "edit", id: "g2", original: "Commits en français" };
+    expect(reconcileGuidelineMode(editing, two, "mon texte")).toEqual({
+      mode: next,
+      orphaned: false,
+      changed: true,
+    });
+    // Le nouveau texte est déjà la saisie (réponse perdue après enregistrement) : rien à signaler.
+    expect(reconcileGuidelineMode(editing, two, " Commits en français ")).toEqual({
+      mode: next,
+      orphaned: false,
+      changed: false,
     });
   });
 

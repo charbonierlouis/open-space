@@ -7,6 +7,7 @@ import {
   announcementHost,
   closeBlockedReason,
   guardPanelAction,
+  holdsPendingDraft,
   panelReducer,
   permissionsPlacement,
   type OpenPanel,
@@ -228,6 +229,19 @@ describe("guardPanelAction protège la saisie d'une consigne de bureau (#445)", 
   it("« Mes bureaux » avec une saisie modifiée : avertir au lieu de fermer", () => {
     expect(guardPanelAction("offices", { type: "close" }, true)).toBe("warn");
     expect(guardPanelAction("offices", { type: "close" }, false)).toBe("apply");
+  });
+});
+
+describe("holdsPendingDraft : la saisie en attente de la fenêtre ouverte (#445)", () => {
+  it("lit celle des consignes dans « Mes bureaux »", () => {
+    expect(holdsPendingDraft("offices", { team: false, offices: true })).toBe(true);
+    expect(holdsPendingDraft("offices", { team: true, offices: false })).toBe(false);
+  });
+
+  it("lit celle de la fiche dans « Mon équipe », aucune ailleurs", () => {
+    expect(holdsPendingDraft("team", { team: true, offices: false })).toBe(true);
+    expect(holdsPendingDraft("shop", { team: true, offices: true })).toBe(false);
+    expect(holdsPendingDraft(null, { team: true, offices: true })).toBe(false);
   });
 });
 

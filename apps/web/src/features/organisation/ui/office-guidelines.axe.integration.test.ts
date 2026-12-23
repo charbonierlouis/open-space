@@ -30,12 +30,19 @@ const require = createRequire(import.meta.url);
 const PROVIDER = `
 import { useSyncExternalStore } from "react";
 import * as domain from "@/features/organisation/domain/office-guideline";
-let state = window.__SCENARIO__;
+let state = { status: "ready", ...window.__SCENARIO__ };
+let saved = state.offices;
 let seq = 0;
 const listeners = new Set();
 const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 const set = (next) => { state = next; for (const listener of [...listeners]) listener(); };
 window.__CALLS__ = 0;
+// « loading » garde les bureaux, « unavailable » les vide ; « ready » les retrouve.
+window.__SET_STATUS__ = (status) => {
+  if (state.offices.length > 0) saved = state.offices;
+  set({ ...state, status, offices: status === "unavailable" ? [] : saved });
+};
+window.__REWRITE_GUIDELINE__ = (id, text) => set({ ...state, offices: state.offices.map((o) => ({ ...o, guidelines: o.guidelines.map((g) => (g.id === id ? { id, text } : g)) })) });
 window.__REMOVE_OFFICE__ = (id) => set({ ...state, offices: state.offices.filter((o) => o.id !== id) });
 window.__REMOVE_GUIDELINE__ = (id) => set({ ...state, offices: state.offices.map((o) => ({ ...o, guidelines: o.guidelines.filter((g) => g.id !== id) })) });
 async function write(officeId, change) {
@@ -58,7 +65,7 @@ const actions = {
 };
 export function useOrganisation() {
   const current = useSyncExternalStore(subscribe, () => state);
-  return { status: "ready", offices: current.offices, agentsByOffice: current.agentsByOffice, ...actions };
+  return { status: current.status, offices: current.offices, agentsByOffice: current.agentsByOffice, ...actions };
 }
 `;
 
@@ -87,7 +94,7 @@ const HARNESS = `
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ModalWindow } from "@/shared/ui/modal-window";
-import { guardPanelAction } from "@/app/shell/open-panel";
+import { guardPanelAction, holdsPendingDraft } from "@/app/shell/open-panel";
 import { OfficesWindow } from "@/features/organisation/ui/offices-window";
 import { AgentOfficeGuidelines } from "@/features/organisation/ui/agent-office-guidelines";
 const screen = new URLSearchParams(location.search).get("screen");
@@ -113,7 +120,7 @@ function App() {
         <ModalWindow wide title={heading?.title ?? "Mes bureaux"} subtitle={heading?.subtitle ?? "Vos bureaux."}
           closeBlockedReason={busy ? "Enregistrement en cours…" : undefined}
           onClose={() => {
-            if (guardPanelAction("offices", { type: "close" }, dirty) === "warn") { setAttempt((n) => n + 1); return false; }
+            if (guardPanelAction("offices", { type: "close" }, holdsPendingDraft("offices", { team: false, offices: dirty })) === "warn") { setAttempt((n) => n + 1); return false; }
             setOpen(false);
           }}>
           <OfficesWindow onBuild={() => {}} onGoTo={() => {}} onBusyChange={setBusy} onHeadingChange={setHeading}
@@ -419,7 +426,9 @@ describe.skipIf(!available)("consignes de bureau (#445) : Chromium réel", () =>
             w.__RELEASE__();
           });
           await page
-            .getByText("La consigne n'a pas été enregistrée. Votre texte est conservé : réessayez.")
+            .getByText(
+              "Enregistrement non confirmé. Votre texte est conservé : vérifiez la liste avant de réessayer.",
+            )
             .waitFor();
           expect(await field(page).inputValue()).toBe("Brouillon");
           await page.evaluate(() => Object.assign(window, { __HOLD__: false }));
@@ -470,6 +479,93 @@ describe.skipIf(!available)("consignes de bureau (#445) : Chromium réel", () =>
           expect(await layout(page)).toEqual({ small: [], overflow: false });
           await shot(page, "limite");
           expect(await violations(page)).toEqual([]);
+        });
+      }, 60_000);
+
+      const setStatus = (page: Page, status: string) =>
+        page.evaluate(
+          (next) =>
+            (window as unknown as { __SET_STATUS__: (s: string) => void }).__SET_STATUS__(next),
+          status,
+        );
+
+      for (const passage of ["loading", "unavailable"]) {
+        it(`ready, ${passage}, ready : saisie et garde de fermeture conservées`, async () => {
+          await withPage(scenario(), async (page) => {
+            await openView(page);
+            await button(page, "Ajouter une consigne").click();
+            await field(page).fill("Brouillon");
+            await setStatus(page, passage);
+            await page
+              .getByText(
+                passage === "loading" ? "Chargement des bureaux…" : "Données indisponibles",
+              )
+              .first()
+              .waitFor();
+            await button(page, "Fermer").click();
+            expect(await page.getByRole("dialog").count()).toBe(1);
+            await setStatus(page, "ready");
+            await expect.poll(() => field(page).inputValue()).toBe("Brouillon");
+            expect(await page.getByText("n'existe plus").count()).toBe(0);
+            await button(page, "Fermer").click();
+            expect(await page.getByRole("dialog").count()).toBe(1);
+          });
+        }, 60_000);
+      }
+
+      it("saisie non enregistrée : l'avertissement est visible à chaque tentative", async () => {
+        const many = Array.from({ length: 15 }, (_, index) => `Règle ${index + 1}`);
+        await withPage(scenario(many), async (page) => {
+          await openView(page, "Développement (15)");
+          await button(page, "Ajouter une consigne").click();
+          await field(page).fill("Brouillon");
+          const warning = page.getByText("Votre saisie n'est pas enregistrée");
+          const visible = () =>
+            warning.evaluate((el) => {
+              const box = el.closest("[data-modal-scroll]")?.getBoundingClientRect();
+              const rect = el.getBoundingClientRect();
+              return !!box && rect.height > 1 && rect.top >= box.top && rect.bottom <= box.bottom;
+            });
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            await page.locator("[data-modal-scroll]").evaluate((el) => el.scrollTo(0, 0));
+            await button(page, "Fermer").click();
+            await warning.waitFor();
+            await expect.poll(visible).toBe(true);
+          }
+          await shot(page, "non-enregistree");
+          expect(await violations(page)).toEqual([]);
+        });
+      }, 60_000);
+
+      it("consigne modifiée ailleurs : avertie sans perdre la saisie", async () => {
+        await withPage(scenario(), async (page) => {
+          await openView(page);
+          await button(page, "Modifier la consigne 1").click();
+          await field(page).fill("Ma version");
+          await page.evaluate(() =>
+            (
+              window as unknown as { __REWRITE_GUIDELINE__: (id: string, text: string) => void }
+            ).__REWRITE_GUIDELINE__("dev-g1", "La leur"),
+          );
+          await page
+            .getByText(
+              "Cette consigne a été modifiée ailleurs. Enregistrer remplacera sa nouvelle version.",
+            )
+            .waitFor();
+          expect(await field(page).inputValue()).toBe("Ma version");
+        });
+      }, 60_000);
+
+      it("erreur de saisie : encadré et icône", async () => {
+        await withPage(scenario([]), async (page) => {
+          await openView(page, "Développement");
+          await button(page, "Ajouter une consigne").click();
+          await button(page, "Enregistrer").click();
+          const box = await page.getByRole("alert").evaluate((el) => ({
+            border: getComputedStyle(el.parentElement as HTMLElement).borderTopWidth,
+            icon: el.parentElement?.querySelector('[aria-hidden="true"]')?.textContent,
+          }));
+          expect(box).toEqual({ border: "1px", icon: "⚠" });
         });
       }, 60_000);
 
