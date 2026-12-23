@@ -1,6 +1,6 @@
 import type { Id } from "@open-space/shared/domain";
 import type { BridgeStatus } from "@/features/bridge-connection/domain/connection-state";
-import type { Task } from "@/features/organisation/domain/task";
+import { isWorkedOn, type Task } from "@/features/organisation/domain/task";
 
 /**
  * Tâches en cours dont l'ordinateur n'est plus relié (connexion coupée, en cours, jamais établie,
@@ -9,8 +9,8 @@ import type { Task } from "@/features/organisation/domain/task";
  */
 export function tasksOnDisconnectedComputer(
   status: BridgeStatus,
-  tasks: readonly Pick<Task, "id" | "status">[],
+  tasks: readonly Pick<Task, "id" | "status" | "pendingQuestion">[],
 ): Id[] {
   if (status === "connected") return [];
-  return tasks.filter((task) => task.status === "in_progress").map((task) => task.id);
+  return tasks.filter(isWorkedOn).map((task) => task.id);
 }

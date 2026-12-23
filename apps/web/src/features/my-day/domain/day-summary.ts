@@ -29,6 +29,7 @@ export interface DaySummary {
 const SESSION_ENDS: ReadonlySet<string> = new Set([
   "task.completed",
   "task.failed",
+  "task.question",
   "task.lost",
   "task.reset",
 ]);

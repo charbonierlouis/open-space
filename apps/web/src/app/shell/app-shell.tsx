@@ -41,6 +41,11 @@ import {
   type TeamAgent,
 } from "./team-agent";
 import { AgentPanel } from "../agent-panel";
+import {
+  PendingQuestions,
+  PendingQuestionsButton,
+} from "@/features/organisation/ui/pending-questions";
+import { usePendingQuestions } from "@/features/organisation/ui/use-pending-questions";
 import { TeamPanel } from "@/features/organisation/ui/team-panel";
 import { JOINED_TOAST_MS, joinedTeamMessage } from "@/features/organisation/ui/recruitment-view";
 import type { Agent } from "@/features/organisation/domain/agent";
@@ -82,6 +87,16 @@ import { ShellHeader } from "./shell-header";
 import { MyDayPanel } from "./my-day-panel";
 import { UsageBanners } from "./usage-banners";
 
+/** L'heure, rafraîchie chaque minute : ancienneté des questions en attente. */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
 /** À partir de cette largeur, la barre du bas tient sur une rangée et porte compte et réglages. */
 const WIDE_BAR_MIN_WIDTH = 1024;
 
@@ -103,6 +118,7 @@ function PanelContent({
   onOpenWorkflows,
   routineId,
   onOpenRoutines,
+  onAnswerQuestion,
   focusRequest,
   team,
 }: {
@@ -125,6 +141,8 @@ function PanelContent({
   /** Routine à ouvrir d'emblée dans la fenêtre « Routines » (lien depuis la carte d'une tâche). */
   routineId: string | null;
   onOpenRoutines: (routineId: string | null) => void;
+  /** « Répondre » sur une carte : panneau de l'agent qui pose la question. */
+  onAnswerQuestion: (agentId: string) => void;
   /** Demande « Voir la tâche » : la carte visée de « Tâches » reçoit le focus (à chaque clic). */
   focusRequest: FocusRequest | null;
   /** « Mon équipe » : monté ici, son état vit dans la coque. */
@@ -162,6 +180,7 @@ function PanelContent({
         <TasksWindow
           onOpenShop={onOpenShop}
           onOpenRoutines={onOpenRoutines}
+          onAnswerQuestion={onAnswerQuestion}
           focusRequest={focusRequest}
         />
       );
@@ -203,6 +222,10 @@ export function AppShell() {
   const organisation = useOrganisation();
   const { projectCatalogue, linked, claudeImport } = useLiveWork();
   const { showFloor, focusOffice, focusedOfficeId, hiring } = organisation;
+  // Questions en attente (#262) : compteur dans l'en-tête, liste dans « Mon équipe ».
+  const questions = usePendingQuestions();
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const minute = useMinute();
   const [commands] = useState(createCameraCommands);
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -295,19 +318,24 @@ export function AppShell() {
   // Clic sur l'indicateur d'écran partagé d'un poste : le panneau de l'agent s'ouvre sur sa vue en
   // direct. Des modifications non enregistrées de la fiche ouverte sont gardées (avertissement).
   const openAgentFromScene = (agentId: string) => {
+    if (openAgent(agentId)) setTrigger(null);
+  };
+
+  /** Ouvre « Mon équipe » sur le panneau de cet agent ; `false` : inconnu, ou retenu par la garde. */
+  const openAgent = (agentId: string): boolean => {
     const agent = Object.values(organisation.agentsByOffice)
       .flat()
       .find((known) => known?.id === agentId);
-    if (!agent) return;
+    if (!agent) return false;
     const decision = requestFromScene(teamAgent, agent, teamPending);
     if (decision.type === "warn") {
       setCloseAttempt((count) => count + 1);
-      return;
+      return false;
     }
-    if (!request({ type: "open", panel: "team" })) return;
-    setTrigger(null);
+    if (!request({ type: "open", panel: "team" })) return false;
     setCreateAt(null);
     setTeamAgent(decision.agent);
+    return true;
   };
 
   // Clic sur un emplacement libre de la scène (pas d'élément HTML déclencheur : le focus de retour
@@ -462,7 +490,19 @@ export function AppShell() {
         onSelectAgent={openAgentFromScene}
         selectedAgentId={sceneSelection(shownAgent, openPanel === "team")}
       />
-      <ShellHeader onOpenDay={open("day")} system={wideBar ? null : systemControls} />
+      <ShellHeader
+        onOpenDay={open("day")}
+        questions={
+          <PendingQuestionsButton
+            state={questions.state}
+            onOpen={(event) => {
+              setQuestionsOpen(true);
+              open("team")(event);
+            }}
+          />
+        }
+        system={wideBar ? null : systemControls}
+      />
       {focusedOfficeId !== null && (
         <div className="pointer-events-none fixed top-[7.5rem] left-3 z-20 flex max-w-[calc(100vw-1.5rem)] lg:top-[5.25rem] lg:left-6">
           <div className="pointer-events-auto min-w-0">
@@ -579,6 +619,7 @@ export function AppShell() {
             onOpenWorkflows={() => dispatch({ type: "open", panel: "workflows" })}
             routineId={routineId}
             focusRequest={chatFocus}
+            onAnswerQuestion={openAgent}
             onOpenRoutines={(id) => {
               setRoutineId(id);
               dispatch({ type: "open", panel: "routines" });
@@ -591,6 +632,16 @@ export function AppShell() {
                     {...(teamAgent
                       ? { initialAgent: { id: teamAgent.id, name: teamAgent.name } }
                       : {})}
+                    questions={
+                      <PendingQuestions
+                        state={questions.state}
+                        open={questionsOpen}
+                        onToggle={() => setQuestionsOpen(!questionsOpen)}
+                        now={minute}
+                        onSelect={(item) => openAgent(item.agentId)}
+                        onRetry={questions.retry}
+                      />
+                    }
                     onHire={hireFromTeam}
                     onViewPost={viewPost}
                     onOpenOffices={openOfficesFromTeam}

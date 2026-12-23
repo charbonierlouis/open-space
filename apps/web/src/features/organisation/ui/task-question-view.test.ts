@@ -71,7 +71,7 @@ describe("liste des questions (#262)", () => {
 
   it("extrait sur une ligne, coupé sans casser un emoji", () => {
     expect(questionExcerpt("Une\nquestion")).toBe("Une question");
-    const long = questionExcerpt(`${"a".repeat(138)}🖐🖐`);
+    const long = questionExcerpt(`${"a".repeat(138)}🖐🖐🖐`);
     expect([...long]).toHaveLength(140);
     expect(long.endsWith("🖐…")).toBe(true);
   });

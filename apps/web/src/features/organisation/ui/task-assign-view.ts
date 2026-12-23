@@ -1,7 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
 import type { Office } from "../domain/office";
-import type { TaskView } from "../domain/task";
+import { isWorkedOn, type TaskView } from "../domain/task";
 import { foldForSearch } from "@/shared/text/fold-for-search";
 import { avatarBackground } from "./office-cards-view";
 
@@ -31,7 +31,7 @@ function availability(
   permissions: readonly { readonly taskId: Id }[],
 ): { busy: boolean; detail: string } {
   const own = tasks.filter((other) => other.agentId === agent.id && other.id !== task.id);
-  const working = own.filter((other) => other.status === "in_progress").sort(byAge)[0];
+  const working = own.filter(isWorkedOn).sort(byAge)[0];
   if (working) {
     return permissions.some((request) => request.taskId === working.id)
       ? { busy: true, detail: "Occupé(e) · attend votre accord" }

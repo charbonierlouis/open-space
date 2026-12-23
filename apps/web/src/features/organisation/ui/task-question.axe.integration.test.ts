@@ -224,7 +224,7 @@ describe.skipIf(!available)("question d'un agent : axe-core et clavier, Chromium
 
       it("liste : compteur annoncé, ouverture et choix au clavier", async () => {
         const page = await open("list");
-        const toggle = page.getByRole("button", { name: "2 questions en attente" });
+        const toggle = page.getByRole("button", { name: "Questions 2 en attente" });
         await toggle.focus();
         await page.keyboard.press("Enter");
         expect(await toggle.getAttribute("aria-expanded")).toBe("true");
@@ -237,7 +237,7 @@ describe.skipIf(!available)("question d'un agent : axe-core et clavier, Chromium
 
       it("liste vide, chargement, panne", async () => {
         const empty = await open("empty");
-        await empty.getByRole("button", { name: "Aucune question en attente" }).click();
+        await empty.getByRole("button", { name: "Questions : aucune en attente" }).click();
         await empty.getByText("sa question apparaîtra ici").waitFor();
         await audit(empty, `liste-vide-${width}`);
         await empty.close();
