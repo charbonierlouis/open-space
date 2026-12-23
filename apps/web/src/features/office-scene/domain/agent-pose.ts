@@ -102,7 +102,7 @@ export function computeAgentPose(out: AgentPose, kind: PoseKind, seconds: number
     case "thinking":
       out.headPitch = -0.12;
       out.headYaw = 0.3;
-      out.armRightPitch = 1.3;
+      out.armRightPitch = 1.05;
       out.thoughts = true;
       break;
     case "hand-raised":

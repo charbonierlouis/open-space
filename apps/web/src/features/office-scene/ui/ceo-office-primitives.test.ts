@@ -146,6 +146,7 @@ describe("avatar du CEO : tenue distinctive (#89)", () => {
       hairColor: "#111111",
       skinColor: "#f2c9a0",
       accessory: "none",
+      hairStyle: "short",
     });
     const names = ceoParts.map((p) => p.part);
     for (const part of ["torso", "head", "hair", "tie", "shirt", "arm-left", "arm-right"]) {

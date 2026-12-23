@@ -28,3 +28,13 @@ export function accessoryFor(agentId: string): Accessory {
 export function skinToneFor(agentId: string): string {
   return SKIN_TONES[stableHash(`${agentId}#skin`) % SKIN_TONES.length]!;
 }
+
+/** Silhouette des cheveux (maquette, #391) : avec la tenue, ce qui distingue deux agents de loin. */
+export type HairStyle = "short" | "curly" | "bun" | "long";
+
+export const HAIR_STYLES: readonly HairStyle[] = ["short", "curly", "bun", "long"];
+
+/** Coiffure d'un agent, dérivée de son identifiant. */
+export function hairStyleFor(agentId: string): HairStyle {
+  return HAIR_STYLES[stableHash(`${agentId}#hair`) % HAIR_STYLES.length]!;
+}

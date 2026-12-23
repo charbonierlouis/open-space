@@ -38,6 +38,8 @@ export function mergeParts(parts: readonly LocalPart[], pivot: Offset): BufferGe
   const geometries = parts.map((part) => {
     const geometry = unitGeometry(part.shape ?? "box");
     geometry.scale(...part.size);
+    // Même ordre qu'un Euler XYZ de Three (Rx · Ry) : Y d'abord, puis X.
+    if (part.rotation) geometry.rotateY(part.rotation.y).rotateX(part.rotation.x);
     geometry.translate(
       part.offset[0] - pivot[0],
       part.offset[1] - pivot[1],

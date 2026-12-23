@@ -49,7 +49,10 @@ describe("agentAvatarParts : personnage d'agent animé (#8)", () => {
       expect(arm).toHaveLength(1);
       expect(arm[0]!.color).toBe("#e11d48");
       expect(named(`arm-${side}-hand`)).toHaveLength(1);
-      expect(arm[0]!.offset[0]).toBeCloseTo(AGENT_SHOULDERS[side as "left" | "right"][0]);
+      // Le bras part de l'épaule : son milieu reste du même côté, tout près.
+      expect(
+        Math.abs(arm[0]!.offset[0] - AGENT_SHOULDERS[side as "left" | "right"][0]),
+      ).toBeLessThan(0.05);
     }
   });
 

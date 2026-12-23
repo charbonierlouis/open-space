@@ -16,7 +16,7 @@ import {
 import { roomFurnitureOf } from "../domain/ceo-office";
 import { characterHitVolume, placeCharacters, type PlacedCharacter } from "../domain/characters";
 import type { FloorPlan } from "../domain/floor-plan";
-import { CEO_NECK, CEO_SHOULDERS, ceoCharacterParts } from "./character-primitives";
+import { CEO_NECK, CEO_SHOULDERS, ceoCharacterParts, isHeadPart } from "./character-primitives";
 import { mergeParts } from "./merged-parts";
 import type { LocalPart } from "./primitives";
 import { prefersReducedMotion } from "./reduced-motion";
@@ -48,7 +48,7 @@ function CeoAvatar({
   // dessin au lieu d'un par morceau. Un seul matériau éclairé, partagé.
   const resources = useMemo(() => {
     const parts = ceoCharacterParts(character.hairColor);
-    const isHead = (part: LocalPart) => part.part === "head" || part.part === "hair";
+    const isHead = (part: LocalPart) => isHeadPart(part.part);
     const isArm = (side: "left" | "right") => (part: LocalPart) =>
       part.part.startsWith(`arm-${side}`);
     const fixed = (part: LocalPart) =>
