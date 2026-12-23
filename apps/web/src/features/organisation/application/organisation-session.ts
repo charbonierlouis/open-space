@@ -7,7 +7,11 @@ import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { TaskDraft, TaskView } from "../domain/task";
 import type { BreakRoomFailure, BreakRoomFromBrowser } from "./break-room-from-browser";
-import type { ChangeOfficeFailure, ChangeOfficeFromBrowser } from "./change-office-from-browser";
+import type {
+  ChangeOfficeFailure,
+  ChangeOfficeFromBrowser,
+  OfficeGuidelineFailure,
+} from "./change-office-from-browser";
 import type { CloseOfficeFromBrowser } from "./close-office-from-browser";
 import type { DismissAgentFromBrowser } from "./dismiss-agent-from-browser";
 import type { HireFromCatalogue, HireFromCatalogueFailure } from "./hire-from-catalogue";
@@ -79,6 +83,12 @@ const isStaleChange = (failure: ChangeOfficeFailure): boolean =>
   failure.kind === "unavailable" ||
   (failure.kind === "rejected" &&
     (failure.code === "not_found" || failure.code === "office_not_empty"));
+
+/** Consigne (#445) : bureau ou consigne disparus, limite atteinte depuis un autre onglet, ou panne. */
+const isStaleGuideline = (failure: OfficeGuidelineFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" &&
+    (failure.code === "not_found" || failure.code === "guideline_limit_reached"));
 
 /**
  * Modification, déplacement ou renvoi d'un agent : l'API en sait plus que nous quand elle n'a pas
@@ -434,11 +444,52 @@ export class OrganisationSession {
       }
       return updated;
     }
+    this.commitOffice(updated.value);
+    return updated;
+  }
+
+  /** Ajoute une consigne à un bureau (#445) ; mêmes règles qu'`updateOffice`. */
+  addOfficeGuideline(officeId: Id, text: string): Promise<Result<Office, OfficeGuidelineFailure>> {
+    return this.writeGuidelines(() => this.changeOfficeFromBrowser.addGuideline(officeId, text));
+  }
+
+  reviseOfficeGuideline(
+    officeId: Id,
+    guidelineId: Id,
+    text: string,
+  ): Promise<Result<Office, OfficeGuidelineFailure>> {
+    return this.writeGuidelines(() =>
+      this.changeOfficeFromBrowser.reviseGuideline(officeId, guidelineId, text),
+    );
+  }
+
+  removeOfficeGuideline(
+    officeId: Id,
+    guidelineId: Id,
+  ): Promise<Result<Office, OfficeGuidelineFailure>> {
+    return this.writeGuidelines(() =>
+      this.changeOfficeFromBrowser.removeGuideline(officeId, guidelineId),
+    );
+  }
+
+  private async writeGuidelines(
+    write: () => Promise<Result<Office, OfficeGuidelineFailure>>,
+  ): Promise<Result<Office, OfficeGuidelineFailure>> {
+    if (this.state.status !== "ready") return err({ kind: "not_ready" });
+    const written = await write();
+    if (written.ok) this.commitOffice(written.value);
+    else if (isStaleGuideline(written.error) && this.getState().status === "ready") {
+      await this.reconcile();
+    }
+    return written;
+  }
+
+  /** Le bureau tel que le serveur le renvoie, à sa place. */
+  private commitOffice(updated: Office): void {
     this.commitWrite((current) => ({
       ...current,
-      offices: current.offices.map((office) => (office.id === officeId ? updated.value : office)),
+      offices: current.offices.map((office) => (office.id === updated.id ? updated : office)),
     }));
-    return updated;
   }
 
   /**

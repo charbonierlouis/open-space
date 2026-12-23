@@ -41,6 +41,7 @@ import { isAmbiance } from "../domain/ambiance";
 import type { BreakRoom } from "../domain/break-room";
 import { floorSlot, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
+import type { OfficeGuideline } from "../domain/office-guideline";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import { err, ok, type Result } from "../domain/result";
 import type {
@@ -108,6 +109,18 @@ function toToolAccess(raw: unknown): ToolAccess | null {
   return null;
 }
 
+/** Consignes (#445) : absentes (serveur plus ancien) = aucune ; une autre forme = `null`. */
+function toGuidelines(raw: unknown): OfficeGuideline[] | null {
+  if (raw === undefined) return [];
+  return Array.isArray(raw) ? mapAll(raw, toGuideline) : null;
+}
+
+function toGuideline(raw: unknown): OfficeGuideline | null {
+  return isObject(raw) && isString(raw.id) && isString(raw.text)
+    ? { id: raw.id, text: raw.text }
+    : null;
+}
+
 function toOffice(raw: unknown): Office | null {
   if (!isObject(raw)) return null;
   const { id, kind, name, workingDirectory, seats, ambiance, createdAt, updatedAt } = raw;
@@ -117,7 +130,8 @@ function toOffice(raw: unknown): Office | null {
   if (!isString(ambiance) || !isAmbiance(ambiance)) return null;
   const slot = toSlot(raw.slot);
   const toolAccess = toToolAccess(raw.toolAccess);
-  if (!slot || !toolAccess) return null;
+  const guidelines = toGuidelines(raw.guidelines);
+  if (!slot || !toolAccess || !guidelines) return null;
   return {
     id,
     kind,
@@ -127,7 +141,7 @@ function toOffice(raw: unknown): Office | null {
     slot,
     ambiance,
     toolAccess,
-    guidelines: [],
+    guidelines,
     createdAt,
     updatedAt,
   };
@@ -660,6 +674,35 @@ export class HttpOrganisationApi implements OrganisationApi {
       `/api/offices/${encodeURIComponent(officeId)}`,
       changes,
       "la modification a été refusée",
+    );
+    if (!body.ok) return body;
+    const office = isObject(body.value) ? toOffice(body.value.office) : null;
+    return office ? ok(office) : err(UNAVAILABLE);
+  }
+
+  addOfficeGuideline(officeId: Id, text: string) {
+    return this.sendGuideline("POST", officeId, "", { text });
+  }
+
+  reviseOfficeGuideline(officeId: Id, guidelineId: Id, text: string) {
+    return this.sendGuideline("PATCH", officeId, `/${encodeURIComponent(guidelineId)}`, { text });
+  }
+
+  removeOfficeGuideline(officeId: Id, guidelineId: Id) {
+    return this.sendGuideline("DELETE", officeId, `/${encodeURIComponent(guidelineId)}`);
+  }
+
+  private async sendGuideline(
+    method: "POST" | "PATCH" | "DELETE",
+    officeId: Id,
+    suffix: string,
+    payload?: { text: string },
+  ): Promise<Result<Office, OrganisationApiFailure>> {
+    const body = await this.send(
+      method,
+      `/api/offices/${encodeURIComponent(officeId)}/guidelines${suffix}`,
+      payload,
+      "la consigne a été refusée",
     );
     if (!body.ok) return body;
     const office = isObject(body.value) ? toOffice(body.value.office) : null;
