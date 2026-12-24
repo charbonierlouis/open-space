@@ -1,6 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { BreakRoom } from "../domain/break-room";
 import type { Company } from "../domain/company";
 import type { DeliverableKind } from "@open-space/shared/domain";
@@ -72,6 +73,7 @@ export interface OrganisationTransaction {
   offices: OfficeRepository;
   breakRooms: BreakRoomRepository;
   agents: AgentRepository;
+  agentGroups: AgentGroupRepository;
   customProfiles: CustomProfileRepository;
   workflows: WorkflowRepository;
   workflowRuns: WorkflowRunRepository;
@@ -149,6 +151,7 @@ export interface OfficeRepository {
    * La transaction de l'appelant reste utilisable après cette erreur (l'écriture est isolée).
    */
   save(office: Office): Promise<void>;
+  /** Supprime aussi les groupes d'agents du bureau (#413). */
   delete(id: Id): Promise<void>;
 }
 
@@ -176,7 +179,29 @@ export interface AgentRepository {
   countByOffice(officeId: Id): Promise<number>;
   /** Lève `ProfileAlreadyHiredError` si un autre agent de l'entreprise vient déjà du même profil. */
   save(agent: Agent): Promise<void>;
-  /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
+  /**
+   * Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null` ; il quitte ses
+   * groupes (#413).
+   */
+  delete(id: Id): Promise<void>;
+}
+
+/**
+ * Groupes d'agents (#413). Toute écriture se fait sous `TaskRepository.lockDispatch` : la répartition
+ * lira les groupes sous ce verrou. Filets de la base : nom unique par bureau, bureau et membres de la
+ * même entreprise. Que les membres soient du bureau est vérifié par le domaine.
+ */
+export interface AgentGroupRepository {
+  get(id: Id): Promise<AgentGroup | null>;
+  /** Ordre de création. */
+  listByOffice(officeId: Id): Promise<AgentGroup[]>;
+  /** Tous les groupes de l'entreprise, dans l'ordre de création. */
+  list(): Promise<AgentGroup[]>;
+  /** Insertion ou mise à jour, membres compris (remplacés, dans l'ordre de `memberIds`). */
+  save(group: AgentGroup): Promise<void>;
+  /** Retire cet agent de tous ses groupes : il change de bureau. */
+  removeAgent(agentId: Id): Promise<void>;
+  /** Une tâche qui désigne encore le groupe le refuse : `TaskRepository.detachGroup` d'abord. */
   delete(id: Id): Promise<void>;
 }
 
@@ -303,6 +328,7 @@ export interface RoutineRepository {
 export interface TaskFilter {
   officeId?: Id;
   agentId?: Id;
+  groupId?: Id;
   status?: TaskStatus;
   limit?: number;
   offset?: number;
@@ -330,6 +356,8 @@ export interface TaskRepository {
   listByRoutine(routineId: Id, limit: number): Promise<Task[]>;
   /** Détache toutes les tâches de la routine (elles survivent, sans lien) : avant de la supprimer. */
   detachRoutine(routineId: Id): Promise<void>;
+  /** Retire la mention du groupe (#415) de toutes ses tâches : avant de le supprimer. */
+  detachGroup(groupId: Id): Promise<void>;
   /**
    * La tâche créée par un agent pour cette demande (#212), `null` s'il n'y en a pas : clé
    * d'idempotence de `CreateTaskFromAgent`. Une demande ne crée jamais deux tâches (unicité).
@@ -343,8 +371,8 @@ export interface TaskRepository {
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;
   /**
-   * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent affecté (a pu être
-   * envoyée au bridge). Elles figent le dossier de travail du bureau.
+   * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent ou un groupe (a pu
+   * être envoyée au bridge). Elles figent le dossier de travail du bureau.
    */
   countEngagedByOffice(officeId: Id): Promise<number>;
   save(task: Task): Promise<void>;

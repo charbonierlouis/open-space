@@ -136,6 +136,7 @@ describe("SeedOrganisation", () => {
       workflowRuns: [],
       routines: [],
       routineSkips: [],
+      agentGroups: [],
       conversations: [],
       conversationMessages: [],
       tools: [],

@@ -1,5 +1,6 @@
 import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import { dispatchCapacity } from "../domain/agent-limit";
 import { buildOrganisationContext } from "../domain/agent-task-creation";
 import { buildWorkflowContext } from "../domain/agent-workflow-actions";
@@ -7,6 +8,7 @@ import {
   dispatchView,
   selectDispatchable,
   toTaskAssignment,
+  type DispatchTask,
   type StepDispatchState,
   type TaskAssignment,
 } from "../domain/dispatch";
@@ -18,6 +20,7 @@ import type { TaskProvenance, WorkflowProvenance } from "../domain/task-prompt";
 import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
+  authorToAvoid,
   isAwaitingDispatch,
   isRunActive,
   stepAgentProblem,
@@ -50,7 +53,7 @@ import { recordActivity } from "./record-activity";
  * répartition, elle est présentée à la sélection comme une tâche à faire (mêmes règles : agent libre,
  * bureau, capacité) puis réservée sous une nouvelle tentative, avec le prompt de l'étape. Une
  * exécution en pause, ou dont la session tourne, n'est jamais proposée ; la pause n'occupe ni agent
- * ni capacité.
+ * ni capacité. Une étape confiée à un groupe (#417) reçoit ici son agent, inscrit dans l'historique.
  */
 export class ClaimTasksForDispatch {
   constructor(
@@ -72,36 +75,42 @@ export class ClaimTasksForDispatch {
       const runs = new Map<string, WorkflowRun>(
         (await tx.workflowRuns.listActive()).map((run) => [run.taskId, run]),
       );
+      const groups = await tx.agentGroups.list();
       const inProgress = await tx.tasks.list({ status: "in_progress" });
       // Une étape dont l'agent a disparu ou changé de bureau ne partirait jamais : pause avec un motif.
       for (const run of [...runs.values()]) {
-        const paused = await this.pauseIfUnlaunchable(tx, run, agents, now);
+        const paused = await this.pauseIfUnlaunchable(tx, run, agents, groups, now);
         if (paused) runs.set(run.taskId, paused);
       }
       const tasks = [...(await tx.tasks.list({ status: "todo" })), ...inProgress].flatMap(
-        (task): Task[] => dispatchView(task, stepState(runs.get(task.id))),
+        (task): DispatchTask[] => {
+          const run = runs.get(task.id);
+          const avoidAgentId = run && isAwaitingDispatch(run) ? authorToAvoid(run) : null;
+          return dispatchView({ ...task, avoidAgentId }, stepState(run));
+        },
       );
       const allOffices = await tx.offices.list();
-      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
+      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now, groups);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
       // Catalogue des workflows de l'entreprise (#213), lu une fois pour toutes les affectations.
       const companyWorkflows = chosen.length === 0 ? [] : await tx.workflows.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
-        if (!task || task.agentId === null) continue;
-        const agent = await tx.agents.get(task.agentId);
+        if (!task || candidate.agentId === null) continue;
+        // L'agent choisi par la sélection : celui de la tâche, ou le membre du groupe (#415).
+        const agent = await tx.agents.get(candidate.agentId);
         const office = await tx.offices.get(task.officeId);
         if (!agent || !office) continue;
         const run = await tx.workflowRuns.getActiveByTask(task.id);
         // Revalide sur l'état verrouillé : seul cet état fait foi (la sélection date de la lecture).
         const view = dispatchView(task, stepState(run ?? undefined));
-        if (selectDispatchable(view, [agent], [office], 1, now).length === 0) continue;
+        if (selectDispatchable(view, [agent], [office], 1, now, groups).length === 0) continue;
         const attemptId = this.ids.newId();
         if (run) {
-          const started = stepStarted(run, attemptId, now);
+          const started = stepStarted(run, attemptId, now, agent.id);
           if (!started.ok) continue;
-          const claimedTask = claimWorkflowStep(task, attemptId, now);
+          const claimedTask = claimWorkflowStep(task, attemptId, now, agent.id);
           await tx.tasks.save(claimedTask);
           await tx.workflowRuns.save(started.value);
           const tools = effectiveTools(companyTools, office, agent);
@@ -122,11 +131,12 @@ export class ClaimTasksForDispatch {
               agents,
               allOffices,
               companyWorkflows,
+              groups,
             ),
           );
           continue;
         }
-        const claimed = claimTask(task, attemptId, now);
+        const claimed = claimTask(task, attemptId, now, agent.id);
         if (!claimed.ok) continue;
         await tx.tasks.save(claimed.value);
         const tools = effectiveTools(companyTools, office, agent);
@@ -145,6 +155,7 @@ export class ClaimTasksForDispatch {
             agents,
             allOffices,
             companyWorkflows,
+            groups,
           ),
         );
       }
@@ -212,28 +223,36 @@ export class ClaimTasksForDispatch {
     agents: readonly Agent[],
     offices: readonly Office[],
     workflows: readonly Workflow[],
+    groups: readonly AgentGroup[],
   ): Promise<TaskAssignment> {
     const created = await tx.tasks.countCreatedFromSource(task.id);
     const context = buildOrganisationContext(task, created, agents, offices);
     if (!context) return assignment;
     const organisation = {
       ...context,
-      workflows: buildWorkflowContext(workflows, agents, context.team, {
-        created: await tx.workflows.countCreatedFromSource(task.id),
-        started: await tx.workflowRuns.countStartedFromSource(task.id),
-      }),
+      workflows: buildWorkflowContext(
+        workflows,
+        agents,
+        context.team,
+        {
+          created: await tx.workflows.countCreatedFromSource(task.id),
+          started: await tx.workflowRuns.countStartedFromSource(task.id),
+        },
+        groups,
+      ),
     };
     return { ...assignment, organisation };
   }
 
   /**
-   * Met en pause l'étape en attente dont l'agent ne peut plus la tenir (sous le verrou de la tâche).
+   * Met en pause l'étape en attente dont l'agent ou le groupe ne peut plus la tenir (sous le verrou de la tâche).
    * Renvoie l'exécution en pause, ou `null` si rien n'a changé.
    */
   private async pauseIfUnlaunchable(
     tx: OrganisationTransaction,
     run: WorkflowRun,
     agents: readonly Agent[],
+    groups: readonly AgentGroup[],
     now: number,
   ): Promise<WorkflowRun | null> {
     if (!isAwaitingDispatch(run)) return null;
@@ -242,7 +261,7 @@ export class ClaimTasksForDispatch {
     if (!task || task.status !== "in_progress" || !current || !isAwaitingDispatch(current)) {
       return null;
     }
-    const problem = stepAgentProblem(current, task, agents);
+    const problem = stepAgentProblem(current, task, agents, groups);
     if (problem === null) return null;
     const paused = stepUnavailable(current, problem, now);
     await tx.workflowRuns.save(paused);

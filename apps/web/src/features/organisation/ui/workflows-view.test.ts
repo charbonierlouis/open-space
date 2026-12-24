@@ -62,7 +62,7 @@ describe("« Utiliser » sur une carte de la boutique (#75)", () => {
     expect(mine[0]!.use).toEqual({
       mode: "launch",
       disabled: true,
-      hint: "À réparer : modifiez-le pour choisir les agents de ses étapes.",
+      hint: "À réparer : modifiez-le pour choisir à qui confier ses étapes.",
     });
   });
 

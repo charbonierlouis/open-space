@@ -9,6 +9,7 @@ import type { CustomProfile } from "@/features/organisation/domain/custom-profil
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type { Agent } from "@/features/organisation/domain/agent";
+import { normalizeGroupName, type AgentGroup } from "@/features/organisation/domain/agent-group";
 import { DEFAULT_AGENT_LIMIT } from "@/features/organisation/domain/agent-limit";
 import type { BreakRoom } from "@/features/organisation/domain/break-room";
 import type { Office } from "@/features/organisation/domain/office";
@@ -19,6 +20,7 @@ import {
   CeoOfficeExistsError,
   SlotTakenError,
   type ActivityLogRepository,
+  type AgentGroupRepository,
   type AgentRepository,
   type BreakRoomRepository,
   type CompanyToolRepository,
@@ -40,6 +42,7 @@ interface State {
   offices: Map<Id, Office>;
   breakRoom: BreakRoom | null;
   agents: Map<Id, Agent>;
+  agentGroups: Map<Id, AgentGroup>;
   customProfiles: Map<Id, CustomProfile>;
   workflows: Map<Id, Workflow>;
   workflowRuns: Map<Id, WorkflowRun>;
@@ -70,10 +73,19 @@ function latestSkips(state: State, routineId: Id, limit: number): RoutineSkip[] 
     .map(({ dueAt, reason, missedCount }) => ({ dueAt, reason, missedCount }));
 }
 
+/** Retire l'agent de tous ses groupes. */
+function leaveGroups(state: State, agentId: Id): void {
+  for (const group of state.agentGroups.values()) {
+    const memberIds = group.memberIds.filter((id) => id !== agentId);
+    state.agentGroups.set(group.id, { ...group, memberIds });
+  }
+}
+
 const emptyState = (): State => ({
   offices: new Map(),
   breakRoom: null,
   agents: new Map(),
+  agentGroups: new Map(),
   customProfiles: new Map(),
   workflows: new Map(),
   workflowRuns: new Map(),
@@ -185,6 +197,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
   snapshot(): {
     offices: Office[];
     agents: Agent[];
+    agentGroups: AgentGroup[];
     customProfiles: CustomProfile[];
     workflows: Workflow[];
     workflowRuns: WorkflowRun[];
@@ -201,6 +214,7 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     return {
       offices: [...committed.offices.values()],
       agents: [...committed.agents.values()],
+      agentGroups: byCreation(committed.agentGroups.values()),
       customProfiles: [...committed.customProfiles.values()],
       workflows: byCreation(committed.workflows.values()),
       workflowRuns: byCreation(committed.workflowRuns.values()),
@@ -233,6 +247,7 @@ class Session {
       offices: this.officeRepository(),
       breakRooms: this.breakRoomRepository(),
       agents: this.agentRepository(),
+      agentGroups: this.agentGroupRepository(),
       customProfiles: this.customProfileRepository(),
       workflows: this.workflowRepository(),
       workflowRuns: this.workflowRunRepository(),
@@ -314,6 +329,9 @@ class Session {
             throw new Error("Clé étrangère : le bureau est encore référencé (RESTRICT).");
           }
           s.offices.delete(id);
+          for (const group of [...s.agentGroups.values()]) {
+            if (group.officeId === id) s.agentGroups.delete(group.id);
+          }
         }),
     };
   }
@@ -364,12 +382,44 @@ class Session {
           );
           if (assigned) throw new Error("Clé étrangère : l'agent est encore assigné (RESTRICT).");
           s.agents.delete(id);
+          leaveGroups(s, id);
           for (const task of s.tasks.values()) {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
           }
           s.deliverables = s.deliverables.map((d) =>
             d.agentId === id ? { ...d, agentId: null } : d,
           );
+        }),
+    };
+  }
+
+  private agentGroupRepository(): AgentGroupRepository {
+    return {
+      get: async (id) => this.view().agentGroups.get(id) ?? null,
+      listByOffice: async (officeId) =>
+        byCreation(this.view().agentGroups.values()).filter((g) => g.officeId === officeId),
+      save: async (group) =>
+        this.write((s) => {
+          if (!s.offices.has(group.officeId) || group.memberIds.some((id) => !s.agents.has(id))) {
+            throw new Error("Clé étrangère : bureau ou membre inexistant.");
+          }
+          const taken = [...s.agentGroups.values()].some(
+            (other) =>
+              other.id !== group.id &&
+              other.officeId === group.officeId &&
+              normalizeGroupName(other.name) === normalizeGroupName(group.name),
+          );
+          if (taken) throw new Error("Contrainte d'unicité : nom de groupe déjà pris.");
+          s.agentGroups.set(group.id, group);
+        }),
+      removeAgent: async (agentId) => this.write((s) => leaveGroups(s, agentId)),
+      list: async () => byCreation(this.view().agentGroups.values()),
+      delete: async (id) =>
+        this.write((s) => {
+          if ([...s.tasks.values()].some((task) => task.groupId === id)) {
+            throw new Error("Clé étrangère : le groupe a encore des tâches.");
+          }
+          s.agentGroups.delete(id);
         }),
     };
   }
@@ -537,6 +587,7 @@ class Session {
           (t) =>
             (filter?.officeId === undefined || t.officeId === filter.officeId) &&
             (filter?.agentId === undefined || t.agentId === filter.agentId) &&
+            (filter?.groupId === undefined || t.groupId === filter.groupId) &&
             (filter?.status === undefined || t.status === filter.status),
         );
         const offset = filter?.offset ?? 0;
@@ -571,13 +622,17 @@ class Session {
         [...this.view().tasks.values()].filter(
           (t) =>
             t.officeId === officeId &&
-            (t.status === "in_progress" || (t.status === "todo" && t.agentId !== null)),
+            (t.status === "in_progress" ||
+              (t.status === "todo" && (t.agentId !== null || t.groupId !== null))),
         ).length,
       save: async (task) =>
         this.write((s) => {
           if (!s.offices.has(task.officeId)) throw new Error("Clé étrangère : bureau inexistant.");
           if (task.agentId !== null && !s.agents.has(task.agentId)) {
             throw new Error("Clé étrangère : agent inexistant.");
+          }
+          if (task.groupId !== null && !s.agentGroups.has(task.groupId)) {
+            throw new Error("Clé étrangère : groupe inexistant.");
           }
           if (task.routine) {
             if (!s.routines.has(task.routine.routineId)) {
@@ -606,6 +661,12 @@ class Session {
             if (duplicate) throw new Error("Contrainte d'unicité : une demande, une tâche.");
           }
           s.tasks.set(task.id, task);
+        }),
+      detachGroup: async (groupId) =>
+        this.write((s) => {
+          for (const task of s.tasks.values()) {
+            if (task.groupId === groupId) s.tasks.set(task.id, { ...task, groupId: null });
+          }
         }),
       detachRoutine: async (routineId) =>
         this.write((s) => {

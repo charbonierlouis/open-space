@@ -9,7 +9,7 @@ import { taskActivity, type ActivityDraft } from "./activity";
 import type { OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import type { Agent } from "./agent";
-import { completeTask, failTask, rejectTask, startTask, type Task } from "./task";
+import { adoptRunningTask, completeTask, failTask, rejectTask, startTask, type Task } from "./task";
 import { askQuestion } from "./task-question";
 
 /** Fin ou début de session relayé depuis le bridge (traduit du DTO par l'interface). */
@@ -94,9 +94,10 @@ function transition(
  * exécution ancienne rejouée), il est **ignoré** sans erreur.
  * Seule une consommation invalide refuse l'événement.
  *
- * `agent` (état courant de l'agent de l'événement) ne sert qu'à `started` : si l'agent n'est plus
+ * `agent` (état courant de l'agent de l'événement) sert à `started` : si l'agent n'est plus
  * dans le bureau de la tâche, l'événement est **ignoré** (choix : comme les autres gardes, sans
- * erreur côté relais ; le bridge n'a pas à connaître l'organisation).
+ * erreur côté relais ; le bridge n'a pas à connaître l'organisation). Il sert aussi à rattacher une
+ * tâche de groupe au membre qui la fait réellement tourner (`adoptRunningTask`, #415).
  */
 export function applyTaskLifecycleEvent(
   task: Task,
@@ -104,7 +105,7 @@ export function applyTaskLifecycleEvent(
   now: number,
   agent: AgentRef | null,
 ): Result<LifecycleOutcome, OrganisationError> {
-  const next = transition(task, event, now, agent);
+  const next = transition(adoptRunningTask(task, agent), event, now, agent);
   if (!next.ok) {
     return next.error.code === "invalid_transition" ? ok({ outcome: "ignored" }) : next;
   }
@@ -112,6 +113,8 @@ export function applyTaskLifecycleEvent(
     event.type === "failed" || event.type === "rejected"
       ? event.reason
       : next.value.pendingQuestion?.text;
-  const entry = taskActivity(`task.${event.type}`, next.value, now, detail);
+  // L'agent de l'événement : une tâche de groupe rendue à son groupe n'en a déjà plus.
+  const subject = { ...next.value, agentId: event.agentId };
+  const entry = taskActivity(`task.${event.type}`, subject, now, detail);
   return ok({ outcome: "applied", task: next.value, entry });
 }

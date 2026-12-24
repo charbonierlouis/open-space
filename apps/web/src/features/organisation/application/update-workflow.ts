@@ -5,6 +5,7 @@ import { ok, type Result } from "../domain/result";
 import {
   reviseWorkflow,
   workflowAgentChecker,
+  workflowGroupChecker,
   type Workflow,
   type WorkflowDraft,
 } from "../domain/workflow";
@@ -26,7 +27,8 @@ export class UpdateWorkflow {
         findDefaultWorkflow(workflowId) ?? (await tx.workflows.getForUpdate(workflowId));
       if (!workflow) return notFound("Workflow introuvable.");
       const isAgent = workflowAgentChecker(await tx.agents.list());
-      const revised = reviseWorkflow(workflow, changes, this.clock.now(), isAgent);
+      const isGroup = workflowGroupChecker(await tx.agentGroups.list());
+      const revised = reviseWorkflow(workflow, changes, this.clock.now(), isAgent, isGroup);
       if (!revised.ok) return revised;
       await tx.workflows.save(revised.value);
       return ok(revised.value);

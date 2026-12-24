@@ -34,6 +34,7 @@ describe("OpenOffice", () => {
       workflowRuns: [],
       routines: [],
       routineSkips: [],
+      agentGroups: [],
       conversations: [],
       conversationMessages: [],
       tools: [],

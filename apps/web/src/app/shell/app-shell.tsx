@@ -656,6 +656,7 @@ export function AppShell() {
                     onHire={hireFromTeam}
                     onViewPost={viewPost}
                     onOpenOffices={openOfficesFromTeam}
+                    onOpenTask={openTasksFromChat}
                     onPendingChange={setTeamPending}
                     onViewChange={showAgent}
                     closeAttempt={closeAttempt}

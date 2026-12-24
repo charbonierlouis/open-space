@@ -3,6 +3,7 @@ import { ok, type Result } from "../domain/result";
 import {
   createWorkflow,
   workflowAgentChecker,
+  workflowGroupChecker,
   type Workflow,
   type WorkflowDraft,
 } from "../domain/workflow";
@@ -19,10 +20,12 @@ export class CreateWorkflow {
   execute(draft: WorkflowDraft): Promise<Result<Workflow, OrganisationError>> {
     return this.uow.run(async (tx) => {
       const isAgent = workflowAgentChecker(await tx.agents.list());
+      const isGroup = workflowGroupChecker(await tx.agentGroups.list());
       const created = createWorkflow(
         { id: this.ids.newId(), now: this.clock.now() },
         draft,
         isAgent,
+        isGroup,
       );
       if (!created.ok) return created;
       await tx.workflows.save(created.value);

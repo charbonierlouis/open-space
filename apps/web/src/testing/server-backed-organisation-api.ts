@@ -87,6 +87,15 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
     return this.task(() => new AssignTask(...this.world.deps).execute(taskId, agentId));
   }
 
+  override assignTaskToGroup(
+    taskId: string,
+    groupId: string,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.task(() =>
+      new ReviseTask(...this.world.deps).execute(taskId, { changes: {}, groupId }),
+    );
+  }
+
   override assignTaskFromCeo(
     taskId: string,
     request: CeoAssignmentRequest,

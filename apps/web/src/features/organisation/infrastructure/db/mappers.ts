@@ -24,11 +24,13 @@ import {
   type RoutineSkip,
   type RoutineStatus,
 } from "../../domain/routine";
+import { normalizeGroupName, type AgentGroup } from "../../domain/agent-group";
 import type { Task } from "../../domain/task";
 import { TOOL_KINDS, type ToolRef } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type {
   activityEntries,
+  agentGroups,
   agents,
   companies,
   companyTools,
@@ -136,6 +138,28 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
   updatedAt: date(office.updatedAt),
 });
 
+export const toAgentGroup = (
+  row: Row<typeof agentGroups>,
+  memberIds: readonly string[],
+): AgentGroup => ({
+  id: row.id,
+  officeId: row.officeId,
+  name: row.name,
+  memberIds,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+/** Sans les membres, qui ont leur table. */
+export const fromAgentGroup = (group: AgentGroup): Row<typeof agentGroups> => ({
+  id: group.id,
+  officeId: group.officeId,
+  name: group.name,
+  normalizedName: normalizeGroupName(group.name),
+  createdAt: date(group.createdAt),
+  updatedAt: date(group.updatedAt),
+});
+
 /**
  * Niveaux par skill lus en base (#209) : NULL ou forme inattendue = absents ; un nom invalide ou une
  * valeur inconnue est ignoré (le défaut s'applique) plutôt que de faire échouer la lecture.
@@ -241,6 +265,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   status: row.status as Task["status"],
   officeId: row.officeId,
   agentId: row.agentId,
+  groupId: row.groupId,
   result: row.result,
   resultTruncated: row.resultTruncated,
   failure: row.failure,

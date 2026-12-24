@@ -218,6 +218,20 @@
       "when": 1798069197251,
       "tag": "0030_agent_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798077656874,
+      "tag": "0031_agent_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798079066813,
+      "tag": "0032_task_group",
+      "breakpoints": true
     }
   ]
 }

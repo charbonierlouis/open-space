@@ -81,18 +81,34 @@ export function TasksWindow({
     ],
   );
 
-  const { createTask, updateTask, assignTask, unassignTask, changeTaskStatus, deleteTask } =
-    organisation;
+  const {
+    createTask,
+    updateTask,
+    assignTask,
+    assignTaskToGroup,
+    unassignTask,
+    changeTaskStatus,
+    deleteTask,
+  } = organisation;
   const actions = useMemo(
     () =>
       requestingDispatch(
-        { createTask, updateTask, assignTask, unassignTask, changeTaskStatus, deleteTask },
+        {
+          createTask,
+          updateTask,
+          assignTask,
+          assignTaskToGroup,
+          unassignTask,
+          changeTaskStatus,
+          deleteTask,
+        },
         requestDispatch,
       ),
     [
       createTask,
       updateTask,
       assignTask,
+      assignTaskToGroup,
       unassignTask,
       changeTaskStatus,
       deleteTask,
@@ -133,6 +149,8 @@ export function TasksWindow({
       tasks={tasks}
       offices={organisation.offices}
       agentsByOffice={organisation.agentsByOffice}
+      groups={organisation.groups}
+      groupsStatus={organisation.groupsStatus}
       live={live}
       focusedOfficeId={organisation.focusedOfficeId}
       actions={actions}

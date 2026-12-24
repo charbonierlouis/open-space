@@ -10,6 +10,7 @@ import { DEFAULT_MAX_LOOPS, type WorkflowDraft } from "../../domain/workflow";
 import {
   activityDto,
   agentDto,
+  agentGroupDto,
   assignmentDto,
   breakRoomDto,
   ceoTeamDto,
@@ -46,6 +47,8 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentDuplicationSchema,
+  agentGroupCreateSchema,
+  agentGroupUpdateSchema,
   agentPermissionsSchema,
   alwaysAllowSchema,
   agentRestrictionSchema,
@@ -523,6 +526,77 @@ export const removeOfficeGuideline = (
     );
   });
 
+// --- Groupes d'agents (#413) ---------------------------------------------------------------------
+
+/** `GET /api/groups` : les groupes de toute l'entreprise, lus en une fois par le navigateur (#414). */
+export const listAllAgentGroups = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listAgentGroups.execute(null), (groups) =>
+      jsonResponse(200, { groups: groups.map(agentGroupDto) }),
+    ),
+  );
+
+/** `GET /api/offices/:id/groups` : les groupes du bureau, dans l'ordre de création. */
+export const listAgentGroups = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    return respond(await cases.listAgentGroups.execute(id.value), (groups) =>
+      jsonResponse(200, { groups: groups.map(agentGroupDto) }),
+    );
+  });
+
+export const createAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.officeId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, agentGroupCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.createAgentGroup.execute(id.value, body.value), (group) =>
+        created(`/api/groups/${group.id}`, { group: agentGroupDto(group) }),
+      );
+    },
+    "creation",
+  );
+
+/** `PATCH /api/groups/:id` : `name` et / ou `memberIds` (la liste complète) ; tout ou rien. */
+export const updateAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { groupId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.groupId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, agentGroupUpdateSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.updateAgentGroup.execute(id.value, body.value), (group) =>
+      jsonResponse(200, { group: agentGroupDto(group) }),
+    );
+  });
+
+export const deleteAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { groupId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.groupId);
+    if (!id.ok) return id.response;
+    return respond(await cases.deleteAgentGroup.execute(id.value), noContent);
+  });
+
 // --- Registre des connecteurs (#195) -------------------------------------------------------------
 
 /**
@@ -889,7 +963,7 @@ export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { 
   });
 
 /**
- * Titre et description, plus `agentId` (`null` = désaffecter) : `ReviseTask`, une seule transaction,
+ * Titre et description, plus `agentId` (`null` = désaffecter) ou `groupId` (#415) : `ReviseTask`, une seule transaction,
  * donc atomique (comme `updateAgent`).
  */
 export const updateTask = (
@@ -902,8 +976,8 @@ export const updateTask = (
     if (!id.ok) return id.response;
     const body = await validateBody(request, taskUpdateSchema);
     if (!body.ok) return body.response;
-    const { agentId, ...changes } = body.value;
-    const result = await cases.reviseTask.execute(id.value, { changes, agentId });
+    const { agentId, groupId, ...changes } = body.value;
+    const result = await cases.reviseTask.execute(id.value, { changes, agentId, groupId });
     return respond(result, (task) => jsonResponse(200, { task: taskDto(task) }));
   });
 

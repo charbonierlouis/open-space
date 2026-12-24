@@ -22,6 +22,9 @@ import {
   focusAfterRemove,
   agentOptions,
   agentProblem,
+  groupOptions,
+  holderValue,
+  setHolder,
   AGENT_OFFICE_HINT,
   continuationChoice,
   continuationFields,
@@ -42,6 +45,9 @@ import {
   type AgentOption,
 } from "./workflow-editor-view";
 import type { AgentCheck } from "../domain/workflow";
+import type { AgentGroup } from "../domain/agent-group";
+import type { Office } from "../domain/office";
+import { groupCheckOf } from "./workflow-agents";
 import { WorkflowSchema } from "./workflow-schema";
 
 const field = FIELD;
@@ -66,6 +72,8 @@ export function WorkflowEditorDialog({
   editing,
   agents,
   isAgent,
+  groups,
+  offices,
   initial,
   onSave,
   onClose,
@@ -75,6 +83,10 @@ export function WorkflowEditorDialog({
   /** Les agents de l'entreprise, parmi lesquels on choisit celui de chaque étape. */
   agents: readonly AgentChoice[];
   isAgent: AgentCheck;
+  /** Les groupes de l'entreprise (#418), proposés avant les agents ; `null` : illisibles. */
+  groups: readonly AgentGroup[] | null;
+  /** Pour situer chaque groupe dans son bureau. */
+  offices: readonly Pick<Office, "id" | "name">[];
   /** Copie à compléter (« Dupliquer ») : l'éditeur s'ouvre dessus, sans rien d'enregistré. */
   initial: EditorForm | null;
   onSave: (form: EditorForm) => Promise<Result<unknown, EditorError>>;
@@ -89,6 +101,8 @@ export function WorkflowEditorDialog({
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<EditorError | null>(null);
   const agentList = agentOptions(agents);
+  const groupList = groupOptions(groups ?? [], offices);
+  const isGroup = groupCheckOf(groups);
   const formRef = useRef<HTMLFormElement>(null);
   // Focus à rendre après le prochain rendu (l'élément visé n'existe parfois qu'une fois le formulaire changé).
   const pendingFocus = useRef<string | null>(null);
@@ -100,7 +114,7 @@ export function WorkflowEditorDialog({
   const control = (stepId: string, name: string) =>
     `[data-step="${stepId}"][data-control="${name}"]`;
 
-  const validation = validateEditor(form, isAgent);
+  const validation = validateEditor(form, isAgent, isGroup);
   const shown = refusal ?? (touched ? validation.error : null);
   const edit = (next: EditorForm) => {
     setTouched(true);
@@ -189,6 +203,11 @@ export function WorkflowEditorDialog({
             <p id={`${uid}-agent-hint`} className="text-sm text-muted">
               {AGENT_OFFICE_HINT}
             </p>
+            {groups === null && (
+              <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
+                Groupes indisponibles : vérifiez votre connexion.
+              </p>
+            )}
             <FieldError id={`${uid}-steps-error`} message={workflowError("steps")} />
             <div className="flex flex-col gap-1.5">
               <h4 className="text-sm font-bold">Aperçu de l&apos;enchaînement</h4>
@@ -198,7 +217,7 @@ export function WorkflowEditorDialog({
               {form.steps.map((step, index) => {
                 const sid = `${uid}-${step.id}`;
                 const own = stepError(step.id, null);
-                const problem = agentProblem(step, isAgent);
+                const problem = agentProblem(step, isAgent, isGroup);
                 return (
                   <li
                     key={step.id}
@@ -305,16 +324,17 @@ export function WorkflowEditorDialog({
                       </div>
                       <div>
                         <label htmlFor={`${sid}-agent`} className="mb-1 block text-sm font-bold">
-                          Agent de l&apos;étape {index + 1}
+                          Confiée à <span className="sr-only">(étape {index + 1})</span>
                         </label>
-                        <AgentSelect
+                        <HolderSelect
                           id={`${sid}-agent`}
-                          options={agentList}
-                          value={step.agentId}
+                          groups={groupList}
+                          agents={agentList}
+                          value={holderValue(step)}
                           invalid={problem !== null || stepError(step.id, "agentId") !== null}
                           describedBy={`${uid}-agent-hint${problem ? ` ${sid}-agent-problem` : ""}`}
                           title={step.title}
-                          onChange={(agentId) => edit(updateStep(form, index, { agentId }))}
+                          onChange={(value) => edit(setHolder(form, index, value))}
                         />
                         {problem && (
                           <p
@@ -479,9 +499,11 @@ export function WorkflowEditorDialog({
   );
 }
 
-function AgentSelect({
+/** À qui confier l'étape : les groupes puis les agents, sous deux titres lus par les lecteurs d'écran. */
+function HolderSelect({
   id,
-  options,
+  groups,
+  agents,
   value,
   invalid,
   describedBy,
@@ -489,15 +511,26 @@ function AgentSelect({
   onChange,
 }: {
   id: string;
-  options: readonly AgentOption[];
+  groups: readonly AgentOption[];
+  agents: readonly AgentOption[];
   value: string | null;
   invalid: boolean;
   describedBy: string;
   /** Titre de l'étape : indication pour choisir (la copie d'un workflow par défaut n'a pas d'agent). */
   title: string;
-  onChange: (agentId: string) => void;
+  onChange: (value: string) => void;
 }) {
-  const known = value !== null && options.some((option) => option.value === value);
+  const known = value !== null && [...groups, ...agents].some((option) => option.value === value);
+  const list = (options: readonly AgentOption[]) =>
+    options.map((option) => (
+      <option
+        key={option.value}
+        value={option.value}
+        disabled={option.disabled && option.value !== value}
+      >
+        {option.label}
+      </option>
+    ));
   return (
     <select
       id={id}
@@ -509,18 +542,23 @@ function AgentSelect({
     >
       {!known && (
         <option value="" disabled>
-          {title.trim() ? `Choisir un agent pour « ${title.trim()} »` : "Choisir un agent"}
+          {value !== null && !invalid
+            ? "Groupe choisi (nom indisponible)"
+            : title.trim()
+              ? `Choisir à qui confier « ${title.trim()} »`
+              : "Choisir à qui la confier"}
         </option>
       )}
-      {options.map((option) => (
-        <option
-          key={option.value}
-          value={option.value}
-          disabled={option.disabled && option.value !== value}
-        >
-          {option.label}
-        </option>
-      ))}
+      {groups.length > 0 ? (
+        <>
+          <optgroup label="Groupes · l'agent est choisi quand l'étape démarre">
+            {list(groups)}
+          </optgroup>
+          <optgroup label="Agents">{list(agents)}</optgroup>
+        </>
+      ) : (
+        list(agents)
+      )}
     </select>
   );
 }

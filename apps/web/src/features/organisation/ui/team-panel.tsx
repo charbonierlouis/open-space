@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import { AgentGroupsPanel } from "./agent-groups-panel";
 import { AgentSheet } from "./agent-sheet";
 import { describeAgentFailure, dismissedMessage } from "./agent-sheet-view";
 import { DismissConfirmation } from "./dismiss-confirmation";
@@ -12,6 +13,7 @@ import { useRoutines } from "./use-routines";
 import { useOrganisation } from "./organisation-provider";
 import type { TeamFocusRegistry } from "./team-focus";
 import { TeamList } from "./team-list";
+import { teamPanelId, TeamTabs, teamTabId, type TeamTab } from "./team-tabs";
 import { reconcileFilter, type TeamFilter } from "./team-list-view";
 import { INITIAL_TEAM_SCREEN, teamScreenReducer, vanishedAgentEvent } from "./team-screen";
 
@@ -24,7 +26,7 @@ interface Dismissal {
 }
 
 /**
- * Contenu de la fenêtre « Mon équipe » : la liste, la fiche d'un agent et la confirmation du renvoi. Le
+ * Contenu de la fenêtre « Mon équipe » : les onglets « Agents » et « Groupes » (#414), la liste, la fiche d'un agent et la confirmation du renvoi. Le
  * panneau est monté seulement quand la fenêtre est ouverte (il repart donc de la liste).
  *
  * Focus rendu : à l'ouverture, le titre de la liste ; fiche refermée, la ligne de l'agent ; confirmation
@@ -36,6 +38,7 @@ export function TeamPanel({
   onHire,
   onViewPost,
   onOpenOffices,
+  onOpenTask,
   onPendingChange,
   onViewChange,
   closeAttempt,
@@ -48,6 +51,8 @@ export function TeamPanel({
   onViewPost: () => void;
   /** Ouvre « Mes bureaux » depuis la fiche d'un agent (réglage des outils du bureau). */
   onOpenOffices?: () => void;
+  /** Ouvre une tâche dans la fenêtre « Tâches » (groupe impossible à supprimer). */
+  onOpenTask?: (taskId: Id) => void;
   /** La fiche ouverte a (ou n'a plus) des modifications non enregistrées. */
   onPendingChange: (pending: boolean) => void;
   /**
@@ -73,7 +78,9 @@ export function TeamPanel({
     closeAttempt: number;
   }) => ReactNode;
 }) {
-  const { status, offices, agentsByOffice, dismissAgent } = useOrganisation();
+  const { status, offices, agentsByOffice, groups, groupsStatus, dismissAgent } = useOrganisation();
+  const uid = useId();
+  const [tab, setTab] = useState<TeamTab>("agents");
   const [screen, dispatch] = useReducer(teamScreenReducer, initialAgent, (agent) =>
     agent
       ? teamScreenReducer(INITIAL_TEAM_SCREEN, {
@@ -189,17 +196,37 @@ export function TeamPanel({
   return (
     <>
       {screen.screen === "list" && (
-        <TeamList
-          questions={questions}
-          filter={filter}
-          onFilterChange={setFilter}
-          notice={screen.notice}
-          onOpenAgent={(row) =>
-            dispatch({ type: "open-agent", agentId: row.id, agentName: row.name })
-          }
-          onHire={onHire}
-          registry={registry}
-        />
+        <>
+          <TeamTabs
+            uid={uid}
+            tab={tab}
+            labels={{
+              agents: status === "ready" ? `Agents · ${agents.length}` : "Agents",
+              groups:
+                status === "ready" && groupsStatus === "ready"
+                  ? `Groupes · ${groups.length}`
+                  : "Groupes",
+            }}
+            onChange={setTab}
+          />
+          <div role="tabpanel" id={teamPanelId(uid, tab)} aria-labelledby={teamTabId(uid, tab)}>
+            {tab === "agents" ? (
+              <TeamList
+                questions={questions}
+                filter={filter}
+                onFilterChange={setFilter}
+                notice={screen.notice}
+                onOpenAgent={(row) =>
+                  dispatch({ type: "open-agent", agentId: row.id, agentName: row.name })
+                }
+                onHire={onHire}
+                registry={registry}
+              />
+            ) : (
+              <AgentGroupsPanel onOpenTask={onOpenTask} />
+            )}
+          </div>
+        </>
       )}
       {screen.screen !== "list" &&
         agent &&

@@ -17,8 +17,8 @@ export interface AgentRevision {
 /**
  * Cas d'usage : modifier la configuration d'un agent ET le déplacer, dans une seule transaction
  * (le `PATCH /api/agents/:id` qui mélange les deux est atomique : un déplacement refusé n'applique
- * pas la configuration, une configuration invalide ne déplace pas). Verrous : bureau cible puis
- * agent, comme `MoveAgent`.
+ * pas la configuration, une configuration invalide ne déplace pas). Verrous, pour un
+ * déplacement : répartition, bureau cible, puis agent, comme `MoveAgent`.
  */
 export class ReviseAgent {
   private readonly update: UpdateAgent;
@@ -35,7 +35,8 @@ export class ReviseAgent {
 
   execute(agentId: Id, revision: AgentRevision): Promise<Result<Agent, OrganisationError>> {
     return runAtomically(this.uow, async (tx) => {
-      // Bureau avant agent : même ordre que `MoveAgent`, pas d'interblocage entre les deux.
+      // Même ordre de verrous que `MoveAgent` : pas d'interblocage entre les deux.
+      if (revision.officeId !== undefined) await tx.tasks.lockDispatch();
       if (revision.officeId) await tx.offices.getForUpdate(revision.officeId);
       let current: Result<Agent, OrganisationError> | null = null;
       if (Object.keys(revision.changes).length > 0) {

@@ -2,6 +2,7 @@ import type { TaskUsage } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
+import type { Id } from "@open-space/shared/domain";
 import { MAX_TASK_RESULT_LENGTH, isClaimLive, isRunningElsewhere, type Task } from "./task";
 
 // Ce que devient la tâche pendant et à la fin d'un workflow (#73). La tâche reste « En cours » tout
@@ -11,10 +12,26 @@ import { MAX_TASK_RESULT_LENGTH, isClaimLive, isRunningElsewhere, type Task } fr
 
 type AgentRef = Pick<Agent, "id" | "officeId">;
 
+/** Étape d'un groupe (#417) : personne ne la tient tant que la répartition n'a pas choisi, sauf reprise. */
+export interface GroupHolder {
+  readonly groupId: Id;
+  readonly officeId: Id;
+  /** Membre à qui l'étape revient (boucle) ; `null` : n'importe quel membre. */
+  readonly agentId: Id | null;
+}
+
+/** Qui tient l'étape : un agent, ou un groupe dont l'agent sera choisi quand elle démarrera. */
+export type StepHolder = AgentRef | GroupHolder;
+
+const heldBy = (holder: StepHolder): Pick<Task, "agentId" | "groupId"> =>
+  "groupId" in holder
+    ? { agentId: holder.agentId, groupId: holder.groupId }
+    : { agentId: holder.id, groupId: null };
+
 /** Lancement : une tâche du backlog ou à faire, non engagée auprès du bridge, passe « En cours ». */
 export function beginWorkflowTask(
   task: Task,
-  agent: AgentRef,
+  holder: StepHolder,
   now: number,
 ): Result<Task, OrganisationError> {
   if (task.status !== "backlog" && task.status !== "todo") {
@@ -32,12 +49,12 @@ export function beginWorkflowTask(
   if (isClaimLive(task, now)) {
     return conflict("task_claimed", "La tâche vient d'être envoyée à l'ordinateur : réessayez.");
   }
-  if (agent.officeId === null) return invalid("agentId", "Cet agent n'a pas de bureau.");
+  if (holder.officeId === null) return invalid("agentId", "Cet agent n'a pas de bureau.");
   return ok({
     ...task,
     status: "in_progress",
-    agentId: agent.id,
-    officeId: agent.officeId,
+    ...heldBy(holder),
+    officeId: holder.officeId,
     attempt: null,
     failure: null,
     result: null,
@@ -51,23 +68,29 @@ export function beginWorkflowTask(
 }
 
 /**
- * Étape suivante (ou reprise après une pause) : la tâche passe chez l'agent du rôle, dans son
- * bureau, et attend la répartition (aucune tentative). Son statut ne change pas.
+ * Étape suivante (ou reprise après une pause) : la tâche passe chez l'agent ou le groupe de l'étape, dans
+ * son bureau, et attend la répartition (aucune tentative). Son statut ne change pas.
  */
-export function advanceWorkflowTask(task: Task, agent: AgentRef, now: number): Task {
+export function advanceWorkflowTask(task: Task, holder: StepHolder, now: number): Task {
   return {
     ...task,
-    agentId: agent.id,
-    officeId: agent.officeId ?? task.officeId,
+    ...heldBy(holder),
+    officeId: holder.officeId ?? task.officeId,
     attempt: null,
     failure: null,
     updatedAt: now,
   };
 }
 
-/** La répartition réserve l'étape : nouvelle tentative, la tâche reste « En cours ». */
-export const claimWorkflowStep = (task: Task, attemptId: string, now: number): Task => ({
+/** La répartition réserve l'étape pour `agentId` : nouvelle tentative, la tâche reste « En cours ». */
+export const claimWorkflowStep = (
+  task: Task,
+  attemptId: string,
+  now: number,
+  agentId: Id | null = task.agentId,
+): Task => ({
   ...task,
+  agentId,
   attempt: { id: attemptId, claimedAt: now },
   updatedAt: now,
 });

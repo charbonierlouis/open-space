@@ -1,6 +1,12 @@
 import type { Agent } from "../domain/agent";
-import { stepsToRepair, type Workflow } from "../domain/workflow";
-import { launchAgentsOf, launchProblem } from "./workflow-agents";
+import { groupOfStep, stepsToRepair, type Workflow } from "../domain/workflow";
+import {
+  groupCheckOf,
+  launchAgentsOf,
+  launchProblem,
+  stepHolderLabel,
+  type KnownGroups,
+} from "./workflow-agents";
 
 // Les workflows proposés à une routine (#235) : aperçu des étapes et, s'il ne peut pas se lancer, pourquoi.
 // Même règle que « Utiliser » un workflow (`launchProblem`) : une routine n'en lance jamais un autre.
@@ -14,7 +20,7 @@ export interface WorkflowOption {
     readonly number: number;
     readonly title: string;
     readonly agent: string;
-    /** L'étape n'a pas d'agent (jamais choisi, ou renvoyé). */
+    /** L'étape n'a pas d'agent (jamais choisi, ou renvoyé), ou son groupe a été supprimé. */
     readonly broken: boolean;
   }[];
   /** Pourquoi la routine ne peut pas être enregistrée avec ce workflow ; `null` : prêt. */
@@ -38,12 +44,19 @@ const listed = (items: readonly string[]): string =>
 function repairProblem(workflow: Workflow, broken: readonly number[]): WorkflowOption["problem"] {
   const many = broken.length > 1;
   const named = listed(broken.map((index) => `${index + 1} « ${workflow.steps[index]?.title} »`));
+  const inGroup = broken.filter((index) => groupOfStep(workflow.steps[index] ?? {}) !== null);
+  const lost =
+    inGroup.length === 0
+      ? "d'agent"
+      : inGroup.length === broken.length
+        ? "de groupe"
+        : "de destinataire";
   const numbers = listed(broken.map((index) => String(index + 1)));
   return {
     title: "Ce workflow est à réparer",
     message: many
-      ? `Les étapes ${named} n'ont plus d'agent. Complétez-les dans l'éditeur de workflow avant d'enregistrer cette routine.`
-      : `L'étape ${named} n'a plus d'agent. Complétez-la dans l'éditeur de workflow avant d'enregistrer cette routine.`,
+      ? `Les étapes ${named} n'ont plus ${lost}. Complétez-les dans l'éditeur de workflow avant d'enregistrer cette routine.`
+      : `L'étape ${named} n'a plus ${lost}. Complétez-la dans l'éditeur de workflow avant d'enregistrer cette routine.`,
     block: `Enregistrement impossible : réparez d'abord ${many ? "les étapes" : "l'étape"} ${numbers}.`,
   };
 }
@@ -61,15 +74,22 @@ const NO_OFFICE_PROBLEM = {
   block: "Enregistrement impossible : un agent du workflow n'a pas de bureau.",
 } as const;
 
+const EMPTY_GROUP_PROBLEM = {
+  title: "Un groupe du workflow est vide",
+  message: "Ajoutez un agent à ce groupe avant d'enregistrer cette routine.",
+  block: "Enregistrement impossible : un groupe du workflow est vide.",
+} as const;
+
 /** Les workflows de l'entreprise d'abord, puis ceux par défaut, chacun dans l'ordre reçu. */
 export function workflowOptions(
   workflows: readonly Workflow[],
   agents: readonly Pick<Agent, "id" | "name" | "kind" | "officeId">[],
+  groups: KnownGroups = [],
 ): WorkflowOption[] {
   const { isAgent, withoutOffice } = launchAgentsOf(agents);
   const toOption = (workflow: Workflow): WorkflowOption => {
-    const broken = stepsToRepair(workflow, isAgent);
-    const problem = launchProblem(workflow, isAgent, withoutOffice);
+    const broken = stepsToRepair(workflow, isAgent, groupCheckOf(groups));
+    const problem = launchProblem(workflow, isAgent, withoutOffice, groups);
     return {
       id: workflow.id,
       name: workflow.name,
@@ -77,7 +97,7 @@ export function workflowOptions(
       steps: workflow.steps.map((step, index) => ({
         number: index + 1,
         title: step.title,
-        agent: agents.find((agent) => agent.id === step.agentId)?.name ?? "Agent à choisir",
+        agent: stepHolderLabel(step, agents, groups, "Agent à choisir"),
         broken: broken.includes(index),
       })),
       problem:
@@ -87,7 +107,9 @@ export function workflowOptions(
             ? repairProblem(workflow, broken)
             : problem.kind === "builtin"
               ? BUILTIN_PROBLEM
-              : NO_OFFICE_PROBLEM,
+              : problem.kind === "empty_group"
+                ? EMPTY_GROUP_PROBLEM
+                : NO_OFFICE_PROBLEM,
     };
   };
   return [

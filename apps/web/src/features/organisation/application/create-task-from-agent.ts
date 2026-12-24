@@ -15,6 +15,7 @@ import {
   firstStepAgentId,
   refusalOfStartError,
 } from "../domain/agent-workflow-actions";
+import type { AgentGroup } from "../domain/agent-group";
 import { findDefaultWorkflow } from "../domain/default-workflows";
 import { err, type Result } from "../domain/result";
 import type { Task } from "../domain/task";
@@ -39,14 +40,22 @@ const done = (task: Pick<Task, "id" | "status" | "officeId">): AgentActionOutcom
  * Issue « tâche créée et lancée dans un workflow » (#213) : « En cours » chez l'agent de la première
  * étape, avec l'exécution lancée.
  */
-const launched = (task: Pick<Task, "id" | "officeId">, run: WorkflowRun): AgentActionOutcome => ({
+const launched = (
+  task: Pick<Task, "id" | "officeId">,
+  run: WorkflowRun,
+  groups: readonly AgentGroup[],
+): AgentActionOutcome => ({
   status: "done",
   result: {
     kind: "create_task",
     taskId: task.id,
     taskStatus: "in_progress",
     officeId: task.officeId,
-    workflowRun: { runId: run.id, workflowId: run.workflowId, agentId: firstStepAgentId(run) },
+    workflowRun: {
+      runId: run.id,
+      workflowId: run.workflowId,
+      agentId: firstStepAgentId(run, groups),
+    },
   },
 });
 
@@ -101,7 +110,9 @@ export class CreateTaskFromAgent {
             message: "Cette demande a déjà servi à une autre action.",
           };
         }
-        return run && launchedHere ? launched(existing, run) : done(existing);
+        return run && launchedHere
+          ? launched(existing, run, await tx.agentGroups.list())
+          : done(existing);
       }
 
       const now = this.clock.now();
@@ -138,7 +149,7 @@ export class CreateTaskFromAgent {
           launch,
           agentStartedWorkflowActivity(launch.task, launch.workflow, creatorRef, now + 1),
         );
-        return launched(launch.task, launch.run);
+        return launched(launch.task, launch.run, await tx.agentGroups.list());
       }
       // `now + 1` : l'ordre du journal reste déterministe, la création précède l'affectation.
       if (agent) await recordActivity(tx, this.ids, taskActivity("task.assigned", task, now + 1));
@@ -171,7 +182,7 @@ export class CreateTaskFromAgent {
     const workflow = findDefaultWorkflow(workflowId) ?? (await tx.workflows.get(workflowId));
     const unlaunchable =
       checkWorkflowStartBudget(await tx.workflowRuns.countStartedFromSource(request.taskId)) ??
-      checkWorkflowLaunchable(workflow, await tx.agents.list());
+      checkWorkflowLaunchable(workflow, await tx.agents.list(), await tx.agentGroups.list());
     if (unlaunchable) return err(unlaunchable);
     const planned = await this.starter.plan(tx, task, workflowId, {
       agentId: request.agentId,

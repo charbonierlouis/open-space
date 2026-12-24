@@ -18,6 +18,8 @@ export interface Closure {
  * pourrait supprimer le voisin d'un bureau en cours d'ouverture entre la lecture des emplacements et
  * l'insertion. Le verrou de répartition passe avant (comme la matérialisation des routines).
  *
+ * Ses groupes d'agents (#413), vides puisqu'il n'a plus d'agent, partent avec lui.
+ *
  * Les routines rangées dans le bureau sont traitées ici, pas par le dépôt : celle d'un agent suit
  * le bureau ACTUEL de l'agent (le bureau figé à sa création peut être l'ancien : elle y est
  * rattachée et survit), les autres (workflow) sont supprimées, leurs tâches détachées.

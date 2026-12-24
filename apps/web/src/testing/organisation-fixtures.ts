@@ -1,4 +1,5 @@
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { AgentGroup } from "@/features/organisation/domain/agent-group";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Office } from "@/features/organisation/domain/office";
@@ -52,6 +53,16 @@ export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   ...override,
 });
 
+export const agentGroupFixture = (override: Partial<AgentGroup> = {}): AgentGroup => ({
+  id: "group-1",
+  officeId: "office-1",
+  name: "Développeurs",
+  memberIds: ["agent-1"],
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});
+
 /** Plugin local valide : un outil de l'entreprise (depuis #290, un outil est un plugin ou le navigateur). */
 export const toolFixture = (override: Partial<ToolRef> = {}): ToolRef => ({
   id: "docs",
@@ -68,6 +79,7 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   status: "todo",
   officeId: "office-1",
   agentId: "agent-1",
+  groupId: null,
   result: null,
   resultTruncated: false,
   failure: null,

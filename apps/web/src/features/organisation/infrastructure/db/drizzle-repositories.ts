@@ -21,6 +21,7 @@ import {
   ProfileAlreadyHiredError,
   SlotTakenError,
   type ActivityLogRepository,
+  type AgentGroupRepository,
   type AgentLimitReader,
   type AgentRepository,
   type BreakRoomRepository,
@@ -40,6 +41,7 @@ import {
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import type { AgentGroup } from "../../domain/agent-group";
 import { DEFAULT_AGENT_LIMIT } from "../../domain/agent-limit";
 import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -56,6 +58,7 @@ import type { Database } from "./database";
 import {
   fromActivityEntry,
   fromAgent,
+  fromAgentGroup,
   fromCompany,
   fromConversation,
   fromConversationMessage,
@@ -69,6 +72,7 @@ import {
   fromTask,
   toActivityEntry,
   toAgent,
+  toAgentGroup,
   toCompany,
   toConversation,
   toConversationMessage,
@@ -84,6 +88,8 @@ import {
 } from "./mappers";
 import {
   activityEntries,
+  agentGroupMembers,
+  agentGroups,
   agents,
   breakRooms,
   companies,
@@ -586,6 +592,96 @@ export class DrizzleAgentRepository implements AgentRepository {
   }
 }
 
+export class DrizzleAgentGroupRepository implements AgentGroupRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private async select(filter?: SQL): Promise<AgentGroup[]> {
+    const rows = await this.db
+      .select({ group: agentGroups, agentId: agentGroupMembers.agentId })
+      .from(agentGroups)
+      .leftJoin(
+        agentGroupMembers,
+        and(
+          eq(agentGroupMembers.companyId, agentGroups.companyId),
+          eq(agentGroupMembers.groupId, agentGroups.id),
+        ),
+      )
+      .where(and(eq(agentGroups.companyId, this.companyId), filter))
+      .orderBy(asc(agentGroups.createdAt), asc(agentGroups.id), asc(agentGroupMembers.position));
+    const members = new Map<Id, Id[]>();
+    for (const { group, agentId } of rows) {
+      const ids = members.get(group.id) ?? [];
+      if (agentId !== null) ids.push(agentId);
+      members.set(group.id, ids);
+    }
+    const groups = new Map(rows.map(({ group }) => [group.id, group]));
+    return [...groups.values()].map((group) => toAgentGroup(group, members.get(group.id) ?? []));
+  }
+
+  async get(id: Id): Promise<AgentGroup | null> {
+    return (await this.select(eq(agentGroups.id, id)))[0] ?? null;
+  }
+
+  list(): Promise<AgentGroup[]> {
+    return this.select();
+  }
+
+  listByOffice(officeId: Id): Promise<AgentGroup[]> {
+    return this.select(eq(agentGroups.officeId, officeId));
+  }
+
+  async save(group: AgentGroup): Promise<void> {
+    const row = { ...fromAgentGroup(group), companyId: this.companyId };
+    const written = await this.db
+      .insert(agentGroups)
+      .values(row)
+      .onConflictDoUpdate({
+        target: agentGroups.id,
+        set: withoutIdentity(row),
+        setWhere: eq(agentGroups.companyId, this.companyId),
+      })
+      .returning({ id: agentGroups.id });
+    assertWritten(written, "groupe d'agents", group.id);
+    await this.db
+      .delete(agentGroupMembers)
+      .where(
+        and(
+          eq(agentGroupMembers.companyId, this.companyId),
+          eq(agentGroupMembers.groupId, group.id),
+        ),
+      );
+    if (group.memberIds.length === 0) return;
+    await this.db.insert(agentGroupMembers).values(
+      group.memberIds.map((agentId, position) => ({
+        companyId: this.companyId,
+        groupId: group.id,
+        agentId,
+        position,
+      })),
+    );
+  }
+
+  async removeAgent(agentId: Id): Promise<void> {
+    await this.db
+      .delete(agentGroupMembers)
+      .where(
+        and(
+          eq(agentGroupMembers.companyId, this.companyId),
+          eq(agentGroupMembers.agentId, agentId),
+        ),
+      );
+  }
+
+  async delete(id: Id): Promise<void> {
+    await this.db
+      .delete(agentGroups)
+      .where(and(eq(agentGroups.id, id), eq(agentGroups.companyId, this.companyId)));
+  }
+}
+
 export class DrizzleTaskRepository implements TaskRepository {
   constructor(
     private readonly db: Database,
@@ -615,6 +711,7 @@ export class DrizzleTaskRepository implements TaskRepository {
     const conditions: SQL[] = [eq(tasks.companyId, this.companyId)];
     if (filter?.officeId !== undefined) conditions.push(eq(tasks.officeId, filter.officeId));
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
+    if (filter?.groupId !== undefined) conditions.push(eq(tasks.groupId, filter.groupId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
     const ordered = this.db
       .select()
@@ -652,6 +749,13 @@ export class DrizzleTaskRepository implements TaskRepository {
       .update(tasks)
       .set({ routineId: null, routineDueAt: null, routineManual: false })
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)));
+  }
+
+  async detachGroup(groupId: Id): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ groupId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.groupId, groupId)));
   }
 
   async findByAgentRequest(requestId: string): Promise<Task | null> {
@@ -709,7 +813,7 @@ export class DrizzleTaskRepository implements TaskRepository {
           eq(tasks.officeId, officeId),
           or(
             eq(tasks.status, "in_progress"),
-            and(eq(tasks.status, "todo"), isNotNull(tasks.agentId)),
+            and(eq(tasks.status, "todo"), or(isNotNull(tasks.agentId), isNotNull(tasks.groupId))),
           ),
         ),
       );

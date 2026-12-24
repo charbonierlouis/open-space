@@ -1,5 +1,6 @@
 import type { AgentCapability, SkillLevels, DeliverableKind, Id } from "@open-space/shared/domain";
 import type { Agent, AgentChanges } from "../domain/agent";
+import type { AgentGroup, AgentGroupDraft } from "../domain/agent-group";
 import type { AlwaysAllowed } from "./always-allow-tool";
 import type { BreakRoom } from "../domain/break-room";
 import type { CeoTeamMember } from "../domain/ceo-team";
@@ -54,11 +55,12 @@ export interface AgentRevisionRequest {
 
 /**
  * Création d'une tâche : sans `agentId`, elle arrive dans le Backlog (aucune session) ; avec un agent
- * du bureau, elle est à faire.
+ * du bureau ou un groupe (`groupId`, #415), elle est à faire. Jamais les deux.
  */
 export type TaskCreationRequest = TaskDraft & {
   readonly officeId: Id;
   readonly agentId?: Id;
+  readonly groupId?: Id;
 };
 
 /**
@@ -176,6 +178,20 @@ export interface OrganisationApi {
   ): Promise<Result<Office, OrganisationApiFailure>>;
   /** Ferme un bureau vide ; refus `office_not_empty` (agents ou tâches) ou `not_found`. */
   closeOffice(officeId: Id): Promise<Result<void, OrganisationApiFailure>>;
+  /** Tous les groupes d'agents de l'entreprise (#414), dans l'ordre de création. */
+  listGroups(): Promise<Result<readonly AgentGroup[], OrganisationApiFailure>>;
+  /** Crée un groupe ; refus `invalid`, `group_name_taken`, `unknown_reference`, `agent_not_in_office`. */
+  createGroup(
+    officeId: Id,
+    draft: AgentGroupDraft,
+  ): Promise<Result<AgentGroup, OrganisationApiFailure>>;
+  /** Renomme un groupe et / ou remplace ses membres ; mêmes refus, et `not_found`. */
+  updateGroup(
+    groupId: Id,
+    changes: Partial<AgentGroupDraft>,
+  ): Promise<Result<AgentGroup, OrganisationApiFailure>>;
+  /** Supprime un groupe ; refus `group_has_open_tasks` ou `not_found`. */
+  deleteGroup(groupId: Id): Promise<Result<void, OrganisationApiFailure>>;
   /** La salle de pause de l'entreprise (#250), `null` si elle n'en a pas. */
   getBreakRoom(): Promise<Result<BreakRoom | null, OrganisationApiFailure>>;
   /** Ajoute la salle de pause ; refus `break_room_exists`, `slot_taken`, `slot_not_adjacent`. */
@@ -272,7 +288,12 @@ export interface OrganisationApi {
    */
   assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, OrganisationApiFailure>>;
   /**
-   * Retire l'agent d'une tâche à faire : elle retourne dans le Backlog. Refus : `task_claimed`
+   * Confie la tâche à un groupe de son bureau (#416) : le premier membre libre la prendra. Mêmes
+   * refus qu'`assignTask`, et `invalid` (champ `groupId`) si le groupe est vide.
+   */
+  assignTaskToGroup(taskId: Id, groupId: Id): Promise<Result<TaskView, OrganisationApiFailure>>;
+  /**
+   * Retire l'agent ou le groupe d'une tâche à faire : elle retourne dans le Backlog. Refus : `task_claimed`
    * (envoyée à l'ordinateur à l'instant), `task_in_progress` (en cours ou tourne ailleurs),
    * `invalid_transition` (déjà dans le Backlog), `task_not_editable`, `not_found`.
    */

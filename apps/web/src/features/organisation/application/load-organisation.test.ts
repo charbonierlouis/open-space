@@ -30,6 +30,7 @@ describe("LoadOrganisation", () => {
         agentsByOffice: {},
         tasks: { status: "ready", tasks: [], truncated: false },
         breakRoom: null,
+        groups: { status: "ready", groups: [] },
       },
     });
   });

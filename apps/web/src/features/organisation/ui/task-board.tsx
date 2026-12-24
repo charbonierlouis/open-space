@@ -17,11 +17,13 @@ import { useViewportWidth } from "@/shared/ui/use-viewport-width";
 import type { OrganisationStatus, TasksStatus } from "../application/organisation-session";
 import type { TaskChangeFailure } from "../application/task-commands-from-browser";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { Office } from "../domain/office";
 import type { Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { TaskView } from "../domain/task";
 import { UNAVAILABLE_DETAIL, UNAVAILABLE_TITLE } from "./organisation-view";
+import { assignedMessage, groupChoices } from "./agent-groups-view";
 import { CeoDialog } from "./ceo-dialog";
 import { ceoAnnouncement, findCeo } from "./ceo-view";
 import { TaskAssignPanel } from "./task-assign-panel";
@@ -109,6 +111,8 @@ export function TaskBoard({
   tasks,
   offices,
   agentsByOffice,
+  groups,
+  groupsStatus,
   live,
   focusedOfficeId,
   actions,
@@ -126,6 +130,9 @@ export function TaskBoard({
   tasks: readonly TaskView[];
   offices: readonly Office[];
   agentsByOffice: Roster;
+  /** Groupes d'agents (#416), et s'ils ont pu être lus. */
+  groups: readonly AgentGroup[];
+  groupsStatus: TasksStatus;
   live: BoardLive;
   focusedOfficeId: Id | null;
   actions: BoardActions;
@@ -184,13 +191,14 @@ export function TaskBoard({
         tasks,
         offices,
         agents,
+        groups,
         officeFilter,
         live,
         ceo: ceoInfo,
         runs: workflows.runs,
         routines: routines.byId,
       }),
-    [tasks, offices, agents, officeFilter, live, ceoInfo, workflows.runs, routines.byId],
+    [tasks, offices, agents, groups, officeFilter, live, ceoInfo, workflows.runs, routines.byId],
   );
   const cards = view.columns.flatMap((column) => column.cards);
 
@@ -347,12 +355,23 @@ export function TaskBoard({
   const agentName = (id: Id | null) => agents.find((agent) => agent.id === id)?.name ?? "l'agent";
   const taskById = (id: Id) => tasks.find((task) => task.id === id);
 
-  const assign = async (taskId: Id, agentId: Id) => {
-    const done = await run(actions.assignTask(taskId, agentId));
+  const groupName = (id: Id) => groups.find((group) => group.id === id)?.name ?? "choisi";
+
+  const assign = async (taskId: Id, to: { agentId: Id } | { groupId: Id }) => {
+    const done = await run(
+      "agentId" in to
+        ? actions.assignTask(taskId, to.agentId)
+        : actions.assignTaskToGroup(taskId, to.groupId),
+    );
     close();
     followCard(taskId, done.ok ? done.value.status : null);
-    if (done.ok) setInfo(`« ${done.value.title} » est confiée à ${agentName(agentId)}.`);
-    else setNotice(done.message);
+    if (!done.ok) return setNotice(done.message);
+    setInfo(
+      assignedMessage(
+        done.value.title,
+        "agentId" in to ? { agent: agentName(to.agentId) } : { group: groupName(to.groupId) },
+      ),
+    );
   };
 
   const unassign = async (taskId: Id) => {
@@ -459,6 +478,7 @@ export function TaskBoard({
             title: submission.title,
             description: submission.description,
             ...(submission.agentId === undefined ? {} : { agentId: submission.agentId }),
+            ...(submission.groupId === undefined ? {} : { groupId: submission.groupId }),
           }),
         );
     if (!done.ok) return setDialogError(done.message);
@@ -466,9 +486,11 @@ export function TaskBoard({
     setInfo(
       editing
         ? `« ${done.value.title} » est enregistrée.`
-        : submission.agentId === undefined
-          ? `« ${done.value.title} » est dans la boîte à idées.`
-          : `« ${done.value.title} » est confiée à ${agentName(submission.agentId)}.`,
+        : submission.groupId !== undefined
+          ? assignedMessage(done.value.title, { group: groupName(submission.groupId) })
+          : submission.agentId === undefined
+            ? `« ${done.value.title} » est dans la boîte à idées.`
+            : assignedMessage(done.value.title, { agent: agentName(submission.agentId) }),
     );
   };
 
@@ -652,6 +674,9 @@ export function TaskBoard({
   // Le résultat ne montre que l'exécution qui l'a produit, jamais une ancienne.
   const resultOf = resultRun(overlayRun ?? undefined);
   const startedBy = resultOf ? runStartedByLabel(resultOf, agents) : null;
+  const groupsUnavailable = groupsStatus === "unavailable";
+  const groupsFor = (officeId: Id, groupId: Id | null = null) =>
+    groupChoices({ task: { officeId, groupId }, groups, tasks });
   const choicesFor = (officeId: Id) =>
     agentChoices({
       task: { id: "", officeId, agentId: null },
@@ -816,9 +841,12 @@ export function TaskBoard({
             tasks,
             permissions: live.permissions,
           })}
+          groups={groupsFor(overlayTask.officeId, overlayTask.groupId)}
+          groupsUnavailable={groupsUnavailable}
           fromDrop={overlay.from === "drop"}
           pending={busy}
-          onChoose={(agentId) => void assign(overlayTask.id, agentId)}
+          onChoose={(agentId) => void assign(overlayTask.id, { agentId })}
+          onChooseGroup={(groupId) => void assign(overlayTask.id, { groupId })}
           onClose={close}
         />
       )}
@@ -842,6 +870,7 @@ export function TaskBoard({
           run={overlayRun}
           startedBy={runStartedByLabel(overlayRun, agents)}
           agents={agents}
+          groups={groupsStatus === "ready" ? groups : null}
           office={offices.find((office) => office.id === overlayTask.officeId)}
           pending={busy}
           error={dialogError}
@@ -857,6 +886,8 @@ export function TaskBoard({
           offices={offices}
           initial={{ title: "", description: "", officeId: overlay.officeId }}
           choicesFor={choicesFor}
+          groupsFor={groupsFor}
+          groupsUnavailable={groupsUnavailable}
           routines={{ timeZone: routines.timeZone }}
           ceo={
             ceoRef
@@ -883,6 +914,7 @@ export function TaskBoard({
             officeId: overlayTask.officeId,
           }}
           choicesFor={choicesFor}
+          assignee={overlayCard?.assignee ?? null}
           origin={taskOriginView(overlayTask, tasks, agents)}
           createdTasks={createdTasksView(overlayTask, tasks)}
           onOpenSource={openSource}
@@ -920,6 +952,7 @@ export function TaskBoard({
           taskId={overlayTask.id}
           view={taskResultView(overlayTask, overlayAgent)}
           agent={overlayCard?.agent ?? null}
+          assignee={overlayTask.groupId === null ? null : (overlayCard?.assignee ?? null)}
           pending={busy}
           error={dialogError}
           labels={reviewLabels(resultOf)}
@@ -939,7 +972,7 @@ export function TaskBoard({
                 </h3>
                 {startedBy && <StartedByNote label={startedBy} />}
                 <WorkflowHistory
-                  items={runHistory(resultOf, agents)}
+                  items={runHistory(resultOf, agents, groups)}
                   labelledBy={`${uid}-result-history`}
                 />
               </section>
@@ -961,7 +994,7 @@ export function TaskBoard({
           body={
             overlay.what === "delete"
               ? "La tâche disparaît du tableau, avec son résultat. Cette action est définitive."
-              : `À utiliser seulement si ${agentName(overlayTask.agentId)} semble bloqué. La tâche repart dans « À faire » et lui sera confiée de nouveau. Si le travail continuait malgré tout sur l'ordinateur, elle attendra sa fin sans être lancée en double.`
+              : `À utiliser seulement si ${agentName(overlayTask.agentId)} semble bloqué. La tâche repart dans « À faire » et ${overlayTask.groupId === null ? "lui sera confiée de nouveau" : "le premier agent libre du groupe la prendra"}. Si le travail continuait malgré tout sur l'ordinateur, elle attendra sa fin sans être lancée en double.`
           }
           keepLabel={overlay.what === "delete" ? "Garder la tâche" : "Laisser en cours"}
           confirmLabel={overlay.what === "delete" ? "Supprimer" : "Remettre à faire"}

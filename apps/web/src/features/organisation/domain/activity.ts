@@ -144,6 +144,14 @@ export const taskActivity = (
     detail,
   );
 
+/** Tâche confiée à un groupe d'agents (#415) : elle n'a pas encore d'agent. */
+export const taskAssignedToGroupActivity = (
+  task: { readonly id: Id; readonly title: string; readonly officeId: Id },
+  group: { readonly name: string },
+  at: number,
+): ActivityDraft =>
+  taskActivity("task.assigned", { ...task, agentId: null }, at, `groupe « ${group.name} »`);
+
 /**
  * Création d'une tâche par un agent pendant sa tâche source (#212) : l'entrée est attribuée à
  * l'agent qui l'a créée (`agentId`), pas à l'agent cible.

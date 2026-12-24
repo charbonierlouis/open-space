@@ -5,7 +5,7 @@ import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import { routineTask, type Routine } from "../domain/routine";
 import type { Task, TaskRoutineLink } from "../domain/task";
-import { agentOfStep, currentStep, startWorkflowRun } from "../domain/workflow-run";
+import { startWorkflowRun, stepHolder } from "../domain/workflow-run";
 import { beginWorkflowTask } from "../domain/workflow-task";
 import type { IdGenerator, OrganisationTransaction } from "./ports";
 import { recordActivity } from "./record-activity";
@@ -44,15 +44,14 @@ export async function startRoutineRun(
     if (!workflow) return unavailable("Le workflow de la routine n'existe plus.");
     const created = routineTask(creation, routine, link, null);
     if (!created.ok) return created;
+    const team = { agents, groups: await tx.agentGroups.list() };
     const run = startWorkflowRun(
       { id: ids.newId(), now },
-      { taskId: creation.id, workflow, agents },
+      { taskId: creation.id, workflow, ...team },
     );
     if (!run.ok) return unavailable(run.error.message);
-    const first = agents.find(
-      (agent) => agent.id === agentOfStep(run.value, currentStep(run.value)),
-    );
-    const begun = first ? beginWorkflowTask(created.value, first, now) : null;
+    const first = stepHolder(run.value, team);
+    const begun = first.ok ? beginWorkflowTask(created.value, first.value, now) : null;
     if (!begun || !begun.ok) return unavailable("L'agent de la première étape est indisponible.");
     await tx.tasks.save(begun.value);
     await tx.workflowRuns.save(run.value);

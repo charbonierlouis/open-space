@@ -85,6 +85,7 @@ const taskRow = {
   status: "todo",
   officeId: row.id,
   agentId: null,
+  groupId: null,
   result: null,
   resultTruncated: false,
   failure: null,

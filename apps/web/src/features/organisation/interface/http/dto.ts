@@ -5,6 +5,7 @@ import type { CeoTeamMember } from "../../domain/ceo-team";
 import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
+import type { AgentGroup } from "../../domain/agent-group";
 import type { TaskAssignment } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { CompanyTemplate } from "../../domain/company-template";
@@ -66,6 +67,15 @@ export const officeDto = (office: Office) => ({
   updatedAt: office.updatedAt,
 });
 
+export const agentGroupDto = (group: AgentGroup) => ({
+  id: group.id,
+  officeId: group.officeId,
+  name: group.name,
+  memberIds: [...group.memberIds],
+  createdAt: group.createdAt,
+  updatedAt: group.updatedAt,
+});
+
 /** L'identifiant du propriétaire (compte Clerk) n'est jamais exposé. */
 export const companyDto = (company: Company) => ({
   id: company.id,
@@ -107,6 +117,8 @@ export const taskDto = (task: Task) => ({
   status: task.status,
   officeId: task.officeId,
   agentId: task.agentId,
+  /** Groupe d'agents (#415) à qui la tâche est confiée ; `agentId` est alors le membre qui l'a prise. */
+  groupId: task.groupId,
   result: task.result,
   resultTruncated: task.resultTruncated,
   failure: task.failure,
@@ -285,6 +297,8 @@ const workflowStepDto = (step: WorkflowStep) => {
     title: step.title,
     instructions: step.instructions,
     agentId: step.agentId,
+    // Présent seulement pour une étape confiée à un groupe (#417).
+    ...(step.groupId ? { groupId: step.groupId } : {}),
   };
   return step.type === "work"
     ? { ...base, next: continuationDto(step.next) }

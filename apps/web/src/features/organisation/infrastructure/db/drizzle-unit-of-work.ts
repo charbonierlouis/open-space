@@ -9,6 +9,7 @@ import type {
 import type { Database } from "./database";
 import {
   DrizzleActivityLogRepository,
+  DrizzleAgentGroupRepository,
   DrizzleAgentLimitReader,
   DrizzleAgentRepository,
   DrizzleBreakRoomRepository,
@@ -42,6 +43,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
         offices: new DrizzleOfficeRepository(tx, this.companyId),
         breakRooms: new DrizzleBreakRoomRepository(tx, this.companyId),
         agents: new DrizzleAgentRepository(tx, this.companyId),
+        agentGroups: new DrizzleAgentGroupRepository(tx, this.companyId),
         customProfiles: new DrizzleCustomProfileRepository(tx, this.companyId),
         workflows: new DrizzleWorkflowRepository(tx, this.companyId),
         workflowRuns: new DrizzleWorkflowRunRepository(tx, this.companyId),

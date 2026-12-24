@@ -8,29 +8,26 @@ import { ok, type Result } from "./result";
 import { stepPrompt } from "./step-prompt";
 import type { TaskProvenance, WorkflowProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
-import { MAX_TASK_FEEDBACK_LENGTH, validateUsage, type Task } from "./task";
+import { MAX_TASK_FEEDBACK_LENGTH, releaseToGroup, validateUsage, type Task } from "./task";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
 import { askQuestion } from "./task-question";
 import {
   TOO_MANY_LOOPS_MESSAGE,
-  agentOfStep,
-  checkStepAgent,
   currentStep,
   currentStepSince,
-  stepAgentField,
   stepCompleted,
   stepFailed,
+  stepHolder,
   stepRequeued,
   stepLaunched,
   stepUnavailable,
+  type StepTeam,
   type WorkflowRun,
 } from "./workflow-run";
 import { addUsage, advanceWorkflowTask, finishWorkflowTask } from "./workflow-task";
 
 // Moteur d'enchaînement (#73) : applique un événement du bridge à la tâche et à son exécution de
 // workflow, de façon pure. Le cas d'usage charge, verrouille et écrit ; les règles sont ici.
-
-type AgentRef = Pick<Agent, "id" | "officeId" | "kind">;
 
 export type WorkflowEventOutcome =
   | { readonly outcome: "ignored" }
@@ -61,10 +58,11 @@ export function applyWorkflowEvent(input: {
   task: Task;
   run: WorkflowRun;
   event: TaskLifecycleEvent;
-  agents: readonly AgentRef[];
+  agents: StepTeam["agents"];
+  groups?: StepTeam["groups"];
   now: number;
 }): Result<WorkflowEventOutcome, OrganisationError> {
-  const { task, run, event, agents, now } = input;
+  const { task, run, event, agents, groups, now } = input;
   if (event.type === "started") {
     const launched = stepLaunched(run, event, now);
     if (!launched || task.attempt?.id !== event.attemptId) return ok(IGNORED);
@@ -106,8 +104,9 @@ export function applyWorkflowEvent(input: {
       return ok({
         outcome: "applied",
         run: requeued.run,
+        // Une étape de groupe est rendue au groupe : un autre membre pourra la reprendre.
         task: {
-          ...task,
+          ...releaseToGroup(task),
           attempt: null,
           usage: addUsage(task.usage, checked.value),
           updatedAt: now,
@@ -179,13 +178,10 @@ export function applyWorkflowEvent(input: {
     });
   }
 
-  // Étape suivante : la tâche passe chez l'agent de l'étape, sinon pause (l'agent a pu disparaître).
-  const agent = checkStepAgent(
-    agents.find((candidate) => candidate.id === agentOfStep(next, currentStep(next))),
-    stepAgentField(next.steps, next.currentStepId),
-  );
-  if (!agent.ok) {
-    const message = agent.error.message;
+  // Étape suivante : la tâche passe chez son agent ou son groupe, sinon pause (il a pu disparaître).
+  const holder = stepHolder(next, { agents, groups });
+  if (!holder.ok) {
+    const message = holder.error.message;
     return ok({
       outcome: "applied",
       run: stepUnavailable(next, message, now),
@@ -196,7 +192,7 @@ export function applyWorkflowEvent(input: {
   return ok({
     outcome: "applied",
     run: next,
-    task: { ...advanceWorkflowTask(task, agent.value, now), usage: usage.value },
+    task: { ...advanceWorkflowTask(task, holder.value, now), usage: usage.value },
     entries: [],
   });
 }

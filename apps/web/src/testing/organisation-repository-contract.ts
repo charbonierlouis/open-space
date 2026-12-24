@@ -8,6 +8,7 @@ import {
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { AgentGroup } from "@/features/organisation/domain/agent-group";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Task } from "@/features/organisation/domain/task";
 import type { ToolRef } from "@/features/organisation/domain/tool";
@@ -17,6 +18,7 @@ import {
   activityFixture as baseActivityFixture,
   deliverableFixture as baseDeliverableFixture,
   agentFixture as baseAgentFixture,
+  agentGroupFixture as baseAgentGroupFixture,
   officeFixture as baseOfficeFixture,
   taskFixture as baseTaskFixture,
   toolFixture,
@@ -391,6 +393,127 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
           expect((await agents.get(uid("agent-1")))?.toolAccess).toEqual(explicit);
           expect((await agents.list())[0]?.toolAccess).toEqual(explicit);
         });
+      });
+    });
+
+    describe("groupes d'agents (#413)", () => {
+      const groupFixture = (override: Partial<AgentGroup> = {}): AgentGroup =>
+        baseAgentGroupFixture({
+          id: uid("group-1"),
+          officeId: uid("office-1"),
+          memberIds: [uid("agent-2"), uid("agent-1")],
+          ...override,
+        });
+      const seeded = async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents }) => {
+          await offices.save(officeFixture());
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
+          await agents.save(agentFixture());
+          await agents.save(agentFixture({ id: uid("agent-2") }));
+        });
+        return uow;
+      };
+      const save = (uow: OrganisationUnitOfWork, group: AgentGroup) =>
+        uow.run(({ agentGroups }) => agentGroups.save(group));
+      const list = (uow: OrganisationUnitOfWork, office = "office-1") =>
+        uow.run(({ agentGroups }) => agentGroups.listByOffice(uid(office)));
+
+      it("enregistre, relit dans l'ordre des membres, met à jour et supprime", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        const other = groupFixture({
+          id: uid("group-2"),
+          name: "Vide",
+          memberIds: [],
+          createdAt: 2,
+        });
+        await save(uow, other);
+        await save(uow, groupFixture({ id: uid("group-3"), officeId: uid("office-2") }));
+        expect(await list(uow)).toEqual([groupFixture(), other]);
+
+        const revised = groupFixture({ name: "Devs", memberIds: [uid("agent-1")], updatedAt: 9 });
+        await save(uow, revised);
+        await uow.run(async ({ agentGroups }) => {
+          expect(await agentGroups.get(uid("group-1"))).toEqual(revised);
+          expect(await agentGroups.get(uid("nope"))).toBeNull();
+          await agentGroups.delete(uid("group-1"));
+        });
+        expect(await list(uow)).toEqual([other]);
+      });
+
+      it("list donne les groupes de tous les bureaux, dans l'ordre de création (#415)", async () => {
+        const uow = await seeded();
+        const far = groupFixture({ id: uid("group-3"), officeId: uid("office-2"), createdAt: 2 });
+        await save(uow, far);
+        await save(uow, groupFixture());
+        expect(await uow.run(({ agentGroups }) => agentGroups.list())).toEqual([
+          groupFixture(),
+          far,
+        ]);
+      });
+
+      it("tâches d'un groupe : relues, filtrées, comptées pour le projet, détachées (#415)", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        const waiting = taskFixture({ agentId: null, groupId: uid("group-1") });
+        const own = taskFixture({ id: uid("task-2"), agentId: null, status: "backlog" });
+        await uow.run(async ({ tasks, agentGroups }) => {
+          await tasks.save(waiting);
+          await tasks.save(own);
+          expect(await tasks.get(waiting.id)).toEqual(waiting);
+          expect(await tasks.list({ groupId: uid("group-1") })).toEqual([waiting]);
+          expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(1);
+          await tasks.detachGroup(uid("group-1"));
+          await agentGroups.delete(uid("group-1"));
+          expect(await tasks.get(waiting.id)).toEqual({ ...waiting, groupId: null });
+        });
+      });
+
+      it("supprimer un groupe encore désigné par une tâche est refusé (#415)", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        await uow.run(({ tasks }) => tasks.save(taskFixture({ groupId: uid("group-1") })));
+        await expect(
+          uow.run(({ agentGroups }) => agentGroups.delete(uid("group-1"))),
+        ).rejects.toThrow();
+      });
+
+      it("removeAgent retire l'agent de tous ses groupes, sans toucher aux autres membres", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        await save(
+          uow,
+          groupFixture({ id: uid("group-2"), name: "B", memberIds: [uid("agent-1")] }),
+        );
+        await uow.run(({ agentGroups }) => agentGroups.removeAgent(uid("agent-1")));
+        expect((await list(uow)).map((group) => group.memberIds)).toEqual([[uid("agent-2")], []]);
+      });
+
+      it("supprimer un agent le retire de ses groupes ; supprimer un bureau supprime les siens", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        await save(uow, groupFixture({ id: uid("group-2"), officeId: uid("office-2") }));
+        await uow.run(async ({ agents, offices }) => {
+          await agents.delete(uid("agent-2"));
+          await offices.delete(uid("office-2"));
+        });
+        expect((await list(uow)).map((group) => group.memberIds)).toEqual([[uid("agent-1")]]);
+        expect(await list(uow, "office-2")).toEqual([]);
+      });
+
+      it("refuse un nom pris dans le bureau (casse ignorée), un bureau ou un membre inexistant", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture({ name: "Équipe" }));
+        const second = { id: uid("group-2") };
+        await expect(save(uow, groupFixture({ ...second, name: "ÉQUIPE" }))).rejects.toThrow();
+        await expect(
+          save(uow, groupFixture({ ...second, name: "B", officeId: uid("nope") })),
+        ).rejects.toThrow();
+        await expect(
+          save(uow, groupFixture({ ...second, name: "B", memberIds: [uid("nope")] })),
+        ).rejects.toThrow();
+        expect(await list(uow)).toHaveLength(1);
       });
     });
 

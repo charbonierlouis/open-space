@@ -47,6 +47,11 @@ export class TaskCommandsFromBrowser {
     return this.api.assignTask(taskId, agentId);
   }
 
+  /** Confie la tâche à un groupe de son bureau (#416). */
+  assignToGroup(taskId: Id, groupId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.api.assignTaskToGroup(taskId, groupId);
+  }
+
   /**
    * Retire l'agent. Idempotent : si le serveur répond `invalid_transition` (la tâche est déjà dans le
    * Backlog, un autre onglet l'a retirée) et que la tâche relue y est bien, l'action a réussi.
