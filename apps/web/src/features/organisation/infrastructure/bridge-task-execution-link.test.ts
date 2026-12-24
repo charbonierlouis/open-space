@@ -723,3 +723,122 @@ describe("BridgeTaskExecutionLink : catalogue des workflows selon la version né
     expect(sent.organisation.workflows).toEqual(workflows);
   });
 });
+
+describe("BridgeTaskExecutionLink : commande refusée par l'ordinateur (#466)", () => {
+  let channel: FakeChannel;
+  let link: BridgeTaskExecutionLink;
+  let notices: ExecutionNotice[];
+
+  beforeEach(() => {
+    channel = new FakeChannel();
+    link = new BridgeTaskExecutionLink(channel);
+    notices = [];
+    link.subscribe((notice) => notices.push(notice));
+  });
+
+  const REF = { taskId: "t1", agentId: "agent-1", attemptId: "attempt-t1" };
+  const refusal = { type: "error", message: "commande invalide : prompt requis", taskId: "t1" };
+  const rejections = () => notices.filter((notice) => notice.type === "rejected");
+
+  it("relie l'error à la tentative envoyée", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive(refusal);
+    expect(notices).toEqual([
+      {
+        type: "rejected",
+        ...REF,
+        reason: "invalid_command",
+        message: "commande invalide : prompt requis",
+      },
+    ]);
+  });
+
+  it("choisit la tentative de la tâche refusée parmi plusieurs envois", () => {
+    link.launch(assignmentFixture("t1"));
+    link.launch(assignmentFixture("t2"));
+    channel.receive({ ...refusal, taskId: "t2" });
+    expect(notices).toMatchObject([{ taskId: "t2", attemptId: "attempt-t2" }]);
+  });
+
+  it("tronque un motif trop long", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive({ ...refusal, message: "x".repeat(MAX_EVENT_TEXT_LENGTH + 10) });
+    expect(notices).toMatchObject([{ message: "x".repeat(MAX_EVENT_TEXT_LENGTH) }]);
+  });
+
+  it("ignore un error avec requestId, pour une tâche inconnue, sans taskId ou sans message", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive({ ...refusal, requestId: "r1" });
+    channel.receive({ ...refusal, taskId: "autre" });
+    channel.receive({ type: "error", message: "x" });
+    channel.receive({ type: "error", taskId: "t1" });
+    expect(notices).toEqual([]);
+  });
+
+  it("ignore un second error", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive(refusal);
+    channel.receive(refusal);
+    expect(rejections()).toHaveLength(1);
+  });
+
+  it("ne retient rien quand la commande n'est pas partie", () => {
+    channel.open = false;
+    link.launch(assignmentFixture("t1"));
+    channel.receive(refusal);
+    expect(notices).toEqual([]);
+  });
+
+  it.each([
+    ["task.started", { type: "task.started", ...REF }],
+    [
+      "task.completed",
+      { type: "task.completed", ...REF, result: "ok", truncated: false, usage: USAGE },
+    ],
+    ["task.failed", { type: "task.failed", ...REF, reason: "interrupted", message: "m" }],
+    ["task.question", { type: "task.question", ...REF, question: "?" }],
+    ["task.rejected", { type: "task.rejected", ...REF, reason: "agent_busy", message: "m" }],
+    ["un snapshot qui l'annonce en cours", { ...snapshotOf({ running: [REF] }) }],
+    [
+      "un snapshot qui annonce sa fin",
+      {
+        ...snapshotOf({
+          finished: [{ type: "task.failed", ...REF, reason: "interrupted", message: "m" }],
+        }),
+      },
+    ],
+  ])("oublie l'envoi après %s", (_label, message) => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive(message);
+    const seen = notices.length;
+    channel.receive(refusal);
+    expect(notices).toHaveLength(seen);
+  });
+
+  it("garde l'envoi en attente quand la fin reçue est celle d'une ancienne tentative", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.receive(
+      snapshotOf({
+        finished: [
+          { type: "task.failed", ...REF, attemptId: "avant", reason: "interrupted", message: "m" },
+        ],
+      }),
+    );
+    channel.receive(refusal);
+    expect(rejections()).toMatchObject([{ attemptId: "attempt-t1" }]);
+  });
+
+  it("oublie les envois quand le lien est perdu", () => {
+    link.launch(assignmentFixture("t1"));
+    channel.unlink();
+    channel.receive(refusal);
+    expect(rejections()).toEqual([]);
+  });
+});
+
+function snapshotOf(content: {
+  running?: readonly unknown[];
+  finished?: readonly unknown[];
+}): ChannelMessage {
+  return { type: "bridge.snapshot", capacity: 3, running: [], finished: [], ...content };
+}
