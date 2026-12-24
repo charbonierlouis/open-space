@@ -1,3 +1,7 @@
+import { CreateAgentGroup } from "../../application/create-agent-group";
+import { DeleteAgentGroup } from "../../application/delete-agent-group";
+import { ListAgentGroups } from "../../application/list-agent-groups";
+import { UpdateAgentGroup } from "../../application/update-agent-group";
 import { AddCompanyTool } from "../../application/add-company-tool";
 import { AcceptMessageProposal } from "../../application/accept-message-proposal";
 import { DeclineTaskProposal } from "../../application/decline-task-proposal";
@@ -166,6 +170,11 @@ export interface OrganisationUseCases {
   readonly alwaysAllowTool: AlwaysAllowTool;
   readonly moveAgent: MoveAgent;
   readonly dismissAgent: DismissAgent;
+  /** Groupes d'agents d'un bureau (`/api/offices/:id/groups`, `/api/groups/:id`, #413). */
+  readonly listAgentGroups: ListAgentGroups;
+  readonly createAgentGroup: CreateAgentGroup;
+  readonly updateAgentGroup: UpdateAgentGroup;
+  readonly deleteAgentGroup: DeleteAgentGroup;
   readonly createTask: CreateTask;
   /** Tâche créée par un agent pendant sa tâche, relayée par l'onglet (`POST /api/tasks/from-agent`, #212). */
   readonly createTaskFromAgent: CreateTaskFromAgent;
@@ -284,6 +293,10 @@ function createUseCases(
     alwaysAllowTool: new AlwaysAllowTool(uow, clock),
     moveAgent: new MoveAgent(uow, ids, clock),
     dismissAgent: new DismissAgent(uow, ids, clock),
+    listAgentGroups: new ListAgentGroups(uow),
+    createAgentGroup: new CreateAgentGroup(uow, ids, clock),
+    updateAgentGroup: new UpdateAgentGroup(uow, clock),
+    deleteAgentGroup: new DeleteAgentGroup(uow),
     createTask: new CreateTask(uow, ids, clock),
     createTaskFromAgent: new CreateTaskFromAgent(uow, ids, clock),
     createWorkflowFromAgent: new CreateWorkflowFromAgent(uow, ids, clock),

@@ -1,6 +1,7 @@
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { BreakRoom } from "../domain/break-room";
 import type { Company } from "../domain/company";
 import type { DeliverableKind } from "@open-space/shared/domain";
@@ -72,6 +73,7 @@ export interface OrganisationTransaction {
   offices: OfficeRepository;
   breakRooms: BreakRoomRepository;
   agents: AgentRepository;
+  agentGroups: AgentGroupRepository;
   customProfiles: CustomProfileRepository;
   workflows: WorkflowRepository;
   workflowRuns: WorkflowRunRepository;
@@ -149,6 +151,7 @@ export interface OfficeRepository {
    * La transaction de l'appelant reste utilisable après cette erreur (l'écriture est isolée).
    */
   save(office: Office): Promise<void>;
+  /** Supprime aussi les groupes d'agents du bureau (#413). */
   delete(id: Id): Promise<void>;
 }
 
@@ -176,7 +179,26 @@ export interface AgentRepository {
   countByOffice(officeId: Id): Promise<number>;
   /** Lève `ProfileAlreadyHiredError` si un autre agent de l'entreprise vient déjà du même profil. */
   save(agent: Agent): Promise<void>;
-  /** Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null`. */
+  /**
+   * Les tâches de l'agent gardent leur existence, leur `agentId` passe à `null` ; il quitte ses
+   * groupes (#413).
+   */
+  delete(id: Id): Promise<void>;
+}
+
+/**
+ * Groupes d'agents (#413). Toute écriture se fait sous `TaskRepository.lockDispatch` : la répartition
+ * lira les groupes sous ce verrou. Filets de la base : nom unique par bureau, bureau et membres de la
+ * même entreprise. Que les membres soient du bureau est vérifié par le domaine.
+ */
+export interface AgentGroupRepository {
+  get(id: Id): Promise<AgentGroup | null>;
+  /** Ordre de création. */
+  listByOffice(officeId: Id): Promise<AgentGroup[]>;
+  /** Insertion ou mise à jour, membres compris (remplacés, dans l'ordre de `memberIds`). */
+  save(group: AgentGroup): Promise<void>;
+  /** Retire cet agent de tous ses groupes : il change de bureau. */
+  removeAgent(agentId: Id): Promise<void>;
   delete(id: Id): Promise<void>;
 }
 

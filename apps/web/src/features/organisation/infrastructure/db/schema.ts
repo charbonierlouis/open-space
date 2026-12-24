@@ -220,6 +220,60 @@ export const agents = pgTable(
 );
 
 /**
+ * Groupes d'agents d'un bureau (#413). `normalized_name` est la forme comparée du nom, calculée par le
+ * domaine (`normalizeGroupName`) : `lower()` dépend de la langue de la base et ignorerait les accents
+ * en `C`. Clés composites : bureau et membres de la MÊME entreprise. Fermer un bureau supprime ses
+ * groupes, renvoyer un agent le retire des siens.
+ */
+export const agentGroups = pgTable(
+  "agent_groups",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    officeId: uuid("office_id").notNull(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_groups_company_office_fk",
+      columns: [table.companyId, table.officeId],
+      foreignColumns: [offices.companyId, offices.id],
+    }).onDelete("cascade"),
+    // Cible de la clé composite des membres.
+    unique("agent_groups_company_id_id_unique").on(table.companyId, table.id),
+    unique("agent_groups_name_unique").on(table.companyId, table.officeId, table.normalizedName),
+  ],
+);
+
+/** Membres d'un groupe (#413) ; `position` : ordre d'ajout, avec des trous après un départ. */
+export const agentGroupMembers = pgTable(
+  "agent_group_members",
+  {
+    companyId: companyId(),
+    groupId: uuid("group_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "agent_group_members_pk", columns: [table.groupId, table.agentId] }),
+    foreignKey({
+      name: "agent_group_members_company_group_fk",
+      columns: [table.companyId, table.groupId],
+      foreignColumns: [agentGroups.companyId, agentGroups.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "agent_group_members_company_agent_fk",
+      columns: [table.companyId, table.agentId],
+      foreignColumns: [agents.companyId, agents.id],
+    }).onDelete("cascade"),
+    index("agent_group_members_agent_idx").on(table.companyId, table.agentId),
+  ],
+);
+
+/**
  * Outils de l'entreprise (#116) : connecteurs (serveurs MCP), plugins locaux et navigateur. AUCUN champ
  * secret (ni jeton, ni clé, ni en-tête, ni variable d'environnement) : un connecteur ne porte que sa
  * commande (`stdio`), son URL (`http` / `sse`) ou le chemin du plugin ; les secrets restent sur

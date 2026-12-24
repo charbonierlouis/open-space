@@ -9,7 +9,11 @@ import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWor
 import { recordActivity } from "./record-activity";
 
 /**
- * Cas d'usage : déplacer un agent vers un bureau (ou aucun). Verrous : bureau cible, puis agent.
+ * Cas d'usage : déplacer un agent vers un bureau (ou aucun). Verrous :
+ * répartition, puis bureau cible, puis agent.
+ *
+ * Groupes (#413) : l'agent quitte ceux de son ancien bureau. C'est pourquoi le verrou de répartition,
+ * sous lequel les groupes sont lus et modifiés, passe en premier.
  *
  * Accès aux outils : la sélection explicite de l'agent est intersectée avec celle du nouveau bureau.
  *
@@ -35,6 +39,7 @@ export class MoveAgent {
     agentId: Id,
     officeId: Id | null,
   ): Promise<Result<Agent, OrganisationError>> {
+    await tx.tasks.lockDispatch();
     const office = officeId === null ? null : await tx.offices.getForUpdate(officeId);
     if (officeId !== null && !office) return unknownReference("officeId", "Bureau introuvable.");
     const agent = await tx.agents.getForUpdate(agentId);
@@ -61,6 +66,7 @@ export class MoveAgent {
     const permitted = office ? resolveToolIds(office.toolAccess, companyIds) : companyIds;
     const toolAccess = narrowToolAccess(moved.value.toolAccess, permitted);
     await tx.agents.save({ ...moved.value, toolAccess });
+    await tx.agentGroups.removeAgent(agentId);
     if (source) {
       const to = office ? `vers « ${office.name} »` : "vers aucun bureau";
       await recordActivity(tx, this.ids, agentActivity("agent.moved", agent, now, to));

@@ -10,6 +10,7 @@ import { DEFAULT_MAX_LOOPS, type WorkflowDraft } from "../../domain/workflow";
 import {
   activityDto,
   agentDto,
+  agentGroupDto,
   assignmentDto,
   breakRoomDto,
   ceoTeamDto,
@@ -46,6 +47,8 @@ import {
   activityQuerySchema,
   agentCreateSchema,
   agentDuplicationSchema,
+  agentGroupCreateSchema,
+  agentGroupUpdateSchema,
   agentPermissionsSchema,
   alwaysAllowSchema,
   agentRestrictionSchema,
@@ -521,6 +524,69 @@ export const removeOfficeGuideline = (
       await cases.removeOfficeGuideline.execute(officeId, guidelineId),
       officeResponse,
     );
+  });
+
+// --- Groupes d'agents (#413) ---------------------------------------------------------------------
+
+/** `GET /api/offices/:id/groups` : les groupes du bureau, dans l'ordre de création. */
+export const listAgentGroups = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.officeId);
+    if (!id.ok) return id.response;
+    return respond(await cases.listAgentGroups.execute(id.value), (groups) =>
+      jsonResponse(200, { groups: groups.map(agentGroupDto) }),
+    );
+  });
+
+export const createAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { officeId: string },
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const id = pathId(params.officeId);
+      if (!id.ok) return id.response;
+      const body = await validateBody(request, agentGroupCreateSchema);
+      if (!body.ok) return body.response;
+      return respond(await cases.createAgentGroup.execute(id.value, body.value), (group) =>
+        created(`/api/groups/${group.id}`, { group: agentGroupDto(group) }),
+      );
+    },
+    "creation",
+  );
+
+/** `PATCH /api/groups/:id` : `name` et / ou `memberIds` (la liste complète) ; tout ou rien. */
+export const updateAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { groupId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.groupId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, agentGroupUpdateSchema);
+    if (!body.ok) return body.response;
+    return respond(await cases.updateAgentGroup.execute(id.value, body.value), (group) =>
+      jsonResponse(200, { group: agentGroupDto(group) }),
+    );
+  });
+
+export const deleteAgentGroup = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { groupId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.groupId);
+    if (!id.ok) return id.response;
+    return respond(await cases.deleteAgentGroup.execute(id.value), noContent);
   });
 
 // --- Registre des connecteurs (#195) -------------------------------------------------------------

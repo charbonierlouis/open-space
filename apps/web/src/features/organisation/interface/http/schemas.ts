@@ -102,6 +102,10 @@ export const officeUpdateSchema = z
 /** Texte d'une consigne de bureau (#445) : sa longueur est une règle du domaine. */
 export const officeGuidelineSchema = z.strictObject({ text: z.string() });
 
+/** Groupe d'agents (#413) : nom et appartenance au bureau sont des règles du domaine. */
+export const agentGroupCreateSchema = z.strictObject({ name: z.string(), memberIds: z.array(id) });
+export const agentGroupUpdateSchema = agentGroupCreateSchema.partial().refine(nonEmpty, NON_EMPTY);
+
 // --- Entreprise ----------------------------------------------------------------------------------
 
 /**

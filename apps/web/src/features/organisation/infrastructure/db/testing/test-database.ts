@@ -18,6 +18,8 @@ export const TABLES = [
   "tasks",
   "routine_skips",
   "routines",
+  "agent_group_members",
+  "agent_groups",
   "agents",
   "custom_profiles",
   "workflows",

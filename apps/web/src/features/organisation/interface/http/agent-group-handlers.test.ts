@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
 import type { IdGenerator } from "../../application/ports";
+import { engageCeo, openCeoOffice } from "../../domain/ceo";
 import * as handlers from "./handlers";
 import { createHttpWorld } from "./testing/http-world";
 
@@ -106,10 +107,15 @@ describe("groupes d'agents : routes", () => {
   });
 
   it("nom vide (422), nom pris (409), agent d'un autre bureau (422), CEO (409), agent inconnu (422)", async () => {
-    const { world, deps, eve, create } = await setup();
+    const { world, eve, create } = await setup();
     await create({ name: "Devs", memberIds: [] });
-    const { agents } = await json(await handlers.listAgents(call("/api/agents"), deps));
-    const ceo = agents.find((agent: { kind: string }) => agent.kind === "ceo").id;
+    const ceo = "10000000-0000-4000-8000-000000000001";
+    const ceoOffice = openCeoOffice({ id: "10000000-0000-4000-8000-000000000002", now: 1 }, []);
+    if (!ceoOffice.ok) throw new Error(ceoOffice.error.message);
+    await world.uowFor("user-a").run(async (tx) => {
+      await tx.offices.save({ ...ceoOffice.value, slot: { x: 9, y: 9 } });
+      await tx.agents.save(engageCeo({ id: ceo, now: 1 }, ceoOffice.value));
+    });
     const outcome = async (body: unknown) => {
       const response = await create(body);
       return [response.status, (await json(response)).error.code];
@@ -119,7 +125,7 @@ describe("groupes d'agents : routes", () => {
     expect(await outcome({ name: "X", memberIds: [eve] })).toEqual([422, "agent_not_in_office"]);
     expect(await outcome({ name: "X", memberIds: [ceo] })).toEqual([409, "ceo_locked"]);
     expect(await outcome({ name: "X", memberIds: [UNKNOWN] })).toEqual([422, "unknown_reference"]);
-    expect(world.uowFor().snapshot().agentGroups).toHaveLength(1);
+    expect(world.uowFor("user-a").snapshot().agentGroups).toHaveLength(1);
   });
 
   it("une modification vide ou un membre qui n'est pas un UUID : 400", async () => {

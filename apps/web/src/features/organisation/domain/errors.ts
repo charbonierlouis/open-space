@@ -34,7 +34,8 @@ export type ConflictCode =
   | "tool_exists"
   | "conversation_closed"
   | "proposal_decided"
-  | "guideline_limit_reached";
+  | "guideline_limit_reached"
+  | "group_name_taken";
 
 /** Erreurs du contexte Organisation (valeurs, jamais d'exception) ; traduites en HTTP par l'interface. */
 export type OrganisationError =

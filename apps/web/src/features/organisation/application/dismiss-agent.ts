@@ -14,7 +14,8 @@ export interface Dismissal {
 
 /**
  * Cas d'usage : congédier un agent sans tâche à faire ni en cours. Ses tâches terminées survivent
- * avec `agentId` à `null` (garanti par `AgentRepository.delete`, dans la même transaction).
+ * avec `agentId` à `null` (garanti par `AgentRepository.delete`, dans la même transaction). Il
+ * quitte aussi ses groupes (#413).
  *
  * Ses routines (celles qu'il devait exécuter) sont supprimées avec lui, par ce cas d'usage et non
  * par le dépôt : verrou de répartition d'abord (comme la matérialisation, sinon une exécution

@@ -38,6 +38,8 @@ import { CloseOffice } from "../../application/close-office";
 import { ReconcileRunningTasks } from "../../application/reconcile-running-tasks";
 import { OpenOffice } from "../../application/open-office";
 import { SlotTakenError } from "../../application/ports";
+import { UpdateAgentGroup } from "../../application/update-agent-group";
+import { CreateAgentGroup } from "../../application/create-agent-group";
 import { MoveAgent } from "../../application/move-agent";
 import { SeedOrganisation } from "../../application/seed-organisation";
 import { UpdateCompany } from "../../application/update-company";
@@ -792,6 +794,31 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         ]);
         expect(codes(results)).toEqual(["office_full", "ok"]);
         expect(await headcount(target)).toBe(3);
+      }
+    });
+
+    it("UpdateAgentGroup contre MoveAgent : un agent parti n'est jamais membre (verrou de répartition, #413)", async () => {
+      const { deps, hire, move, open } = await setup();
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const source = await open(3, 0);
+        const target = await open(3, 0);
+        const agent = await hire.execute({ ...draft, officeId: source });
+        if (!agent.ok) throw new Error(agent.error.message);
+        const group = await new CreateAgentGroup(...deps).execute(source, {
+          name: "Devs",
+          memberIds: [],
+        });
+        if (!group.ok) throw new Error(group.error.message);
+        const [moved, updated] = await Promise.all([
+          move.execute(agent.value.id, target),
+          new UpdateAgentGroup(deps[0], deps[2]).execute(group.value.id, {
+            memberIds: [agent.value.id],
+          }),
+        ]);
+        expect(moved.ok).toBe(true);
+        expect(codes([updated])[0]).toMatch(/^(?:ok|agent_not_in_office)$/);
+        const stored = await deps[0].run((tx) => tx.agentGroups.get(group.value.id));
+        expect(stored?.memberIds).toEqual([]);
       }
     });
 

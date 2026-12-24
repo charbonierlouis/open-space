@@ -24,11 +24,13 @@ import {
   type RoutineSkip,
   type RoutineStatus,
 } from "../../domain/routine";
+import { normalizeGroupName, type AgentGroup } from "../../domain/agent-group";
 import type { Task } from "../../domain/task";
 import { TOOL_KINDS, type ToolRef } from "../../domain/tool";
 import type { ToolAccess } from "../../domain/tool-access";
 import type {
   activityEntries,
+  agentGroups,
   agents,
   companies,
   companyTools,
@@ -134,6 +136,28 @@ export const fromOffice = (office: Office): Row<typeof offices> => ({
   guidelines: office.guidelines.map(({ id, text }) => ({ id, text })),
   createdAt: date(office.createdAt),
   updatedAt: date(office.updatedAt),
+});
+
+export const toAgentGroup = (
+  row: Row<typeof agentGroups>,
+  memberIds: readonly string[],
+): AgentGroup => ({
+  id: row.id,
+  officeId: row.officeId,
+  name: row.name,
+  memberIds,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+/** Sans les membres, qui ont leur table. */
+export const fromAgentGroup = (group: AgentGroup): Row<typeof agentGroups> => ({
+  id: group.id,
+  officeId: group.officeId,
+  name: group.name,
+  normalizedName: normalizeGroupName(group.name),
+  createdAt: date(group.createdAt),
+  updatedAt: date(group.updatedAt),
 });
 
 /**

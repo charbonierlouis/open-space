@@ -5,6 +5,7 @@ import type { CeoTeamMember } from "../../domain/ceo-team";
 import type { Conversation, ConversationMessage } from "../../domain/conversation";
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
+import type { AgentGroup } from "../../domain/agent-group";
 import type { TaskAssignment } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { CompanyTemplate } from "../../domain/company-template";
@@ -64,6 +65,15 @@ export const officeDto = (office: Office) => ({
   guidelines: office.guidelines.map(({ id, text }) => ({ id, text })),
   createdAt: office.createdAt,
   updatedAt: office.updatedAt,
+});
+
+export const agentGroupDto = (group: AgentGroup) => ({
+  id: group.id,
+  officeId: group.officeId,
+  name: group.name,
+  memberIds: [...group.memberIds],
+  createdAt: group.createdAt,
+  updatedAt: group.updatedAt,
 });
 
 /** L'identifiant du propriétaire (compte Clerk) n'est jamais exposé. */
