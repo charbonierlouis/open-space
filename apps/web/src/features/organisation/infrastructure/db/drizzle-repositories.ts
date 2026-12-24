@@ -810,6 +810,13 @@ export class DrizzleTaskRepository implements TaskRepository {
     return row?.value ?? 0;
   }
 
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ officeId: toOfficeId, groupId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, fromOfficeId)));
+  }
+
   async countEngagedByOffice(officeId: Id): Promise<number> {
     const [row] = await this.db
       .select({ value: count() })
@@ -997,6 +1004,15 @@ export class DrizzleDeliverableRepository implements DeliverableRepository {
         .returning({ id: deliverables.id });
       assertWritten(written, "livrable", item.id);
     }
+  }
+
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(deliverables)
+      .set({ officeId: toOfficeId })
+      .where(
+        and(eq(deliverables.companyId, this.companyId), eq(deliverables.officeId, fromOfficeId)),
+      );
   }
 
   async list(query: DeliverableQuery): Promise<TaskDeliverable[]> {

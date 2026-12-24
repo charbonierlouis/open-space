@@ -1118,6 +1118,8 @@ qu'on l'ajoute. Le déplacer ou le renvoyer le retire de ses groupes, fermer un 
 date, sans tâche planifiée ni écriture. `ListTasks` (`GET /api/tasks`, donc le tableau et le contexte du
 CEO) ne la renvoie plus ; `GetTask`, l'historique des routines, les livrables et l'activité la lisent
 toujours. La réouverture (#341) devra effacer `completedAt`.
+Elle ne retient pas non plus son bureau : `CloseOffice` rattache au bureau du CEO les tâches archivées et
+leurs livrables (groupe vidé, rien supprimé).
 
 **Tâche confiée à un groupe (#415)** : `Task.groupId` (migration 0032). « À faire » veut dire un agent **ou**
 un groupe ; `agentId` est alors le membre qui a pris la tâche. `taskCandidates` (`domain/dispatch.ts`) est la

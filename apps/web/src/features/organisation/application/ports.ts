@@ -371,6 +371,11 @@ export interface TaskRepository {
   listAwaitingAnswer(): Promise<Task[]>;
   /** Tâches `todo` + `in_progress`. */
   countOpenByAgent(agentId: Id): Promise<number>;
+  /**
+   * Rattache toutes les tâches d'un bureau à un autre, sans leur groupe (propre au bureau quitté).
+   * Rien d'autre ne change, `updatedAt` compris.
+   */
+  moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void>;
   countByOffice(officeId: Id): Promise<number>;
   /**
    * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent ou un groupe (a pu
@@ -422,6 +427,8 @@ export interface DeliverableRepository {
   saveAll(deliverables: readonly TaskDeliverable[]): Promise<void>;
   /** Du plus récent au plus ancien (date, puis identifiant). */
   list(query: DeliverableQuery): Promise<TaskDeliverable[]>;
+  /** Rattache tous les livrables d'un bureau à un autre ; leur dossier de travail reste figé. */
+  moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void>;
 }
 
 /**
