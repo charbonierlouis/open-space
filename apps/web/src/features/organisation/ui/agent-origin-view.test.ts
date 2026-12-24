@@ -51,9 +51,9 @@ describe("taskOriginView : « Créée par <agent> depuis « <tâche source> » �
       source: { id: "src", status: "in_progress" },
     });
   });
-  it("tâche source supprimée : « une tâche supprimée », sans lien", () => {
+  it("source absente du tableau (supprimée ou archivée) : libellé neutre, sans lien", () => {
     expect(taskOriginView(child, [child], [ada])).toEqual({
-      text: "Créée par Ada depuis une tâche supprimée",
+      text: "Créée par Ada depuis une tâche qui n'est plus au tableau",
       source: null,
     });
   });
@@ -129,10 +129,10 @@ describe("workflowOriginView : « Créé par <agent> » et « depuis « <tâche 
       detail: "depuis « Préparer la sortie »",
     });
   });
-  it("tâche source supprimée ou non chargée : « une tâche supprimée »", () => {
+  it("source absente du tableau : libellé neutre", () => {
     expect(workflowOriginView(byAda, [], [ada])).toEqual({
       badge: "Créé par Ada",
-      detail: "depuis une tâche supprimée",
+      detail: "depuis une tâche qui n'est plus au tableau",
     });
   });
   it("agent introuvable : libellé neutre", () => {

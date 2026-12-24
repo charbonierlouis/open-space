@@ -94,11 +94,11 @@ describe("workflow créé par un agent dans la liste (#213)", () => {
       detail: "depuis « Préparer la sortie »",
     });
   });
-  it("sans contexte chargé : agent neutre et tâche supprimée", () => {
+  it("sans contexte chargé : agent neutre et tâche absente du tableau", () => {
     const { mine } = workflowSections([made], knows);
     expect(mine[0]!.origin).toEqual({
       badge: "Créé par un agent",
-      detail: "depuis une tâche supprimée",
+      detail: "depuis une tâche qui n'est plus au tableau",
     });
   });
   it("un workflow de l'utilisateur ou par défaut n'a pas d'origine", () => {
