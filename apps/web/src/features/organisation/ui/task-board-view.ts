@@ -9,6 +9,7 @@ import {
 } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
+  archivedAt,
   EMPTY_GROUP_MESSAGE,
   isBlockingFailure,
   isAwaitingAnswer,
@@ -207,6 +208,15 @@ export const COLUMNS: readonly {
 ];
 
 export { clockLabel };
+
+/**
+ * Les tâches de la vue courante (#449) : le serveur ne liste déjà plus les archivées, mais un tableau
+ * resté ouvert doit les retirer lui-même à leur échéance. Même tableau rendu s'il n'y a rien à retirer.
+ */
+export function currentTasks(tasks: readonly TaskView[], now: number): readonly TaskView[] {
+  const kept = tasks.filter((task) => archivedAt(task, now) === null);
+  return kept.length === tasks.length ? tasks : kept;
+}
 
 const ACTIVITY_LINES: Record<AgentActivity, LineView> = {
   idle: { tone: "live", text: "Au travail…" },
