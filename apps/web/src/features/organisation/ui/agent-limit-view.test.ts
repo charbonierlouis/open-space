@@ -5,6 +5,7 @@ import {
   AGENT_LIMIT_OPTIONS,
   AGENT_LIMIT_TEXT,
   agentLimitSavedMessage,
+  computerLimitMessage,
   createLatestSaver,
   describeAgentLimitFailure,
 } from "./agent-limit-view";
@@ -30,6 +31,21 @@ describe("réglage « Agents au travail en même temps » (#411)", () => {
       describeAgentLimitFailure({ kind: "rejected", code: "invalid", message: "Refusé." }, 3),
     ).toBe(`Refusé. ${kept}`);
     expect(describeAgentLimitFailure({ kind: "unauthenticated" }, 3)).toContain("reconnectez-vous");
+  });
+});
+
+describe("computerLimitMessage : l'ordinateur relié accepte moins que le réglage (#412)", () => {
+  it("le dit seulement quand sa capacité est inférieure", () => {
+    expect(computerLimitMessage(8, 3)).toBe(
+      "Cet ordinateur limite à 3 agents en même temps, même si vous choisissez plus.",
+    );
+    expect(computerLimitMessage(2, 1)).toContain("limite à 1 agent en même temps");
+    expect(computerLimitMessage(3, 3)).toBeNull();
+    expect(computerLimitMessage(3, 10)).toBeNull();
+  });
+
+  it("aucun ordinateur relié : rien à dire", () => {
+    expect(computerLimitMessage(8, null)).toBeNull();
   });
 });
 

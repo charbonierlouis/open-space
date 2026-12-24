@@ -7,7 +7,14 @@ import {
 } from "../../../testing/organisation-fixtures";
 import { setAgentPermissions, updateAgent } from "./agent";
 import { toolPolicyFor, type CapabilityLevels } from "./tool-policy";
-import { dispatchWaitReason, selectDispatchable, taskPrompt, toTaskAssignment } from "./dispatch";
+import {
+  dispatchView,
+  dispatchWaitReason,
+  occupiedSeats,
+  selectDispatchable,
+  taskPrompt,
+  toTaskAssignment,
+} from "./dispatch";
 import { DISPATCH_LEASE_MS, isClaimLive, type Task } from "./task";
 
 const NOW = 1_000_000;
@@ -552,5 +559,37 @@ describe("droits réglés -> affectation envoyée au bridge (#203)", () => {
     expect(agent.allowedTools).not.toContain("Bash");
     expect(agent.requestableTools).not.toContain("Bash");
     expect(agent.requestableTools).toContain("Edit");
+  });
+});
+
+describe("places occupées (#412) : règle commune à la répartition et au tableau", () => {
+  const question = { text: "?", askedAt: 1, attemptId: "x" };
+  const elsewhere = { kind: "running_elsewhere", message: "m", since: 1 } as const;
+
+  it("en cours et « tourne ailleurs » occupent une place ; à faire et question ouverte, non", () => {
+    const tasks = [
+      todo("cours", { status: "in_progress" }),
+      todo("ailleurs", { failure: elsewhere }),
+      todo("attend"),
+      todo("question", { status: "in_progress", pendingQuestion: question }),
+      todo("relire", { status: "review" }),
+    ];
+    expect(ids(occupiedSeats(tasks))).toEqual(["cours", "ailleurs"]);
+  });
+
+  it("la répartition n'envoie rien quand les places occupées atteignent la limite", () => {
+    const tasks = [todo("cours", { status: "in_progress" }), todo("b", { agentId: "a2" })];
+    expect(occupiedSeats(tasks)).toHaveLength(1);
+    expect(select(tasks, 1)).toEqual([]);
+    expect(select(tasks, 2)).toEqual(["b"]);
+  });
+
+  it("workflow : l'étape en attente compte « à faire », en pause elle disparaît, sinon inchangée", () => {
+    const task = todo("w", { status: "in_progress" });
+    expect(dispatchView(task, "awaiting")).toEqual([{ ...task, status: "todo" }]);
+    expect(dispatchView(task, "paused")).toEqual([]);
+    expect(dispatchView(task, null)).toEqual([task]);
+    const review = todo("r", { status: "review" });
+    expect(dispatchView(review, "paused")).toEqual([review]);
   });
 });

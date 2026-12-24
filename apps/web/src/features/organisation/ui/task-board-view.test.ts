@@ -253,6 +253,92 @@ describe("taskBoardView : carte du Backlog et de À faire", () => {
   });
 });
 
+describe("taskBoardView : attente d'une place (#412)", () => {
+  const place = "En attente d'une place (1 agent au travail, maximum 1)";
+  const lineOf = (
+    tasks: Parameters<typeof view>[0],
+    id: string,
+    override: Partial<BoardLive> = {},
+    runs: Parameters<typeof taskBoardView>[0]["runs"] = {},
+  ) =>
+    taskBoardView({
+      tasks,
+      offices: [studio, data],
+      agents,
+      officeFilter: null,
+      live: live({ maxAgents: 1, ...override }),
+      runs,
+    })
+      .columns.flatMap((column) => column.cards)
+      .find((candidate) => candidate.id === id)?.line;
+  const step = (override = {}) => ({
+    run: workflowRunViewFixture({ taskId: "run", awaitingDispatch: true, ...override }),
+  });
+
+  it("agent libre, places prises : dit combien travaillent et le maximum", () => {
+    expect(lineOf([todo(), running()], "todo")).toEqual({ tone: "info", text: place });
+    const two = [todo(), running(), running({ id: "r2", agentId: "basile", officeId: "b" })];
+    expect(lineOf(two, "todo", { maxAgents: 2 })?.text).toBe(
+      "En attente d'une place (2 agents au travail, maximum 2)",
+    );
+    // Limite baissée pendant le travail : les tâches en cours se terminent.
+    expect(lineOf(two, "todo")?.text).toBe(
+      "En attente d'une place (2 agents au travail, maximum 1)",
+    );
+  });
+
+  it("reste une place, ou maximum inconnu : « Démarre dans un instant »", () => {
+    expect(lineOf([todo(), running()], "todo", { maxAgents: 2 })?.text).toBe(
+      "Démarre dans un instant",
+    );
+    expect(lineOf([todo(), running()], "todo", { maxAgents: undefined })?.text).toBe(
+      "Démarre dans un instant",
+    );
+  });
+
+  it("agent occupé : son message passe avant l'attente d'une place", () => {
+    expect(lineOf([todo(), running({ agentId: "rose" })], "todo")?.text).toBe(
+      "Démarre dès que Rose a fini",
+    );
+  });
+
+  it("projet manquant et ordinateur à relier passent avant", () => {
+    expect(lineOf([todo(), running()], "todo", { linked: false })?.text).toBe(
+      "En attente : ordinateur à relier",
+    );
+  });
+
+  it("pause « limite d'utilisation Claude » : son message passe avant l'agent et la place", () => {
+    for (const agentId of ["rose", "camille"]) {
+      expect(lineOf([todo(), running({ agentId })], "todo", { usagePaused: true })?.text).toBe(
+        "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
+      );
+    }
+  });
+
+  it("question ouverte et workflow en pause n'occupent ni place ni agent", () => {
+    const asked = running({ pendingQuestion: { text: "?", askedAt: 1, attemptId: "x" } });
+    expect(lineOf([todo(), asked], "todo")?.text).toBe("Démarre dans un instant");
+    const paused = step({ status: "paused", awaitingDispatch: false });
+    expect(lineOf([todo(), running()], "todo", {}, paused)?.text).toBe("Démarre dans un instant");
+    expect(lineOf([todo(), running({ agentId: "rose" })], "todo", {}, paused)?.text).toBe(
+      "Démarre dans un instant",
+    );
+  });
+
+  it("étape de workflow en attente : dit qu'elle attend une place, et n'en occupe pas", () => {
+    const other = running({ id: "autre", agentId: "basile", officeId: "b" });
+    expect(lineOf([running(), other], "run", {}, step())).toEqual({ tone: "info", text: place });
+    expect(lineOf([running(), todo()], "todo", {}, step())?.text).toBe("Démarre dans un instant");
+    // Une place est libre : la ligne du workflow (« attend d'être lancée ») suffit.
+    expect(lineOf([running(), other], "run", { maxAgents: 2 }, step())).toBeNull();
+    // Ordinateur déconnecté : inchangé.
+    expect(lineOf([running(), other], "run", { disconnectedTaskIds: ["run"] }, step())?.text).toBe(
+      "Ordinateur déconnecté",
+    );
+  });
+});
+
 describe("taskBoardView : outils indisponibles d'une tâche (#117)", () => {
   const unavailable = {
     run: [
