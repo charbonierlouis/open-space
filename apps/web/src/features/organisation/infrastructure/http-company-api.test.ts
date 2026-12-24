@@ -18,6 +18,7 @@ const dto = {
   name: "Studio Louis",
   claimedLegacy: true,
   ceoAutoAssign: false,
+  maxConcurrentAgents: 3,
   createdAt: 1,
   updatedAt: 2,
 };
@@ -33,7 +34,13 @@ describe("HttpCompanyApi.current : GET /api/company", () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        company: { id: "c1", name: "Studio Louis", claimedLegacy: true, ceoAutoAssign: false },
+        company: {
+          id: "c1",
+          name: "Studio Louis",
+          claimedLegacy: true,
+          ceoAutoAssign: false,
+          maxConcurrentAgents: 3,
+        },
         outcome: "claimed_legacy",
       },
     });
@@ -57,6 +64,8 @@ describe("HttpCompanyApi.current : GET /api/company", () => {
       () => json(200, { company: dto, outcome: "inconnue" }),
       () => json(200, { company: { id: "c1" }, outcome: "existing" }),
       () => json(200, { company: { ...dto, ceoAutoAssign: undefined }, outcome: "existing" }),
+      () => json(200, { company: { ...dto, maxConcurrentAgents: undefined }, outcome: "existing" }),
+      () => json(200, { company: { ...dto, maxConcurrentAgents: "3" }, outcome: "existing" }),
       () => json(200, "pas un objet"),
       () => new Response("<html>", { status: 200 }),
     ];
@@ -84,7 +93,13 @@ describe("HttpCompanyApi.rename : PATCH /api/company", () => {
     expect(new Headers(calls[0]!.init?.headers).get("content-type")).toBe("application/json");
     expect(result).toEqual({
       ok: true,
-      value: { id: "c1", name: "Nouveau", claimedLegacy: true, ceoAutoAssign: false },
+      value: {
+        id: "c1",
+        name: "Nouveau",
+        claimedLegacy: true,
+        ceoAutoAssign: false,
+        maxConcurrentAgents: 3,
+      },
     });
   });
 
@@ -125,7 +140,13 @@ describe("HttpCompanyApi.setCeoAutoAssign : PATCH /api/company (#88)", () => {
     expect(calls[0]!.init?.body).toBe(JSON.stringify({ ceoAutoAssign: true }));
     expect(result).toEqual({
       ok: true,
-      value: { id: "c1", name: "Studio Louis", claimedLegacy: true, ceoAutoAssign: true },
+      value: {
+        id: "c1",
+        name: "Studio Louis",
+        claimedLegacy: true,
+        ceoAutoAssign: true,
+        maxConcurrentAgents: 3,
+      },
     });
   });
 
@@ -146,6 +167,39 @@ describe("HttpCompanyApi.setCeoAutoAssign : PATCH /api/company (#88)", () => {
     });
     const broken = fakeFetch(() => json(500, {}));
     expect(await new HttpCompanyApi(broken.fetchFn).setCeoAutoAssign(true)).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});
+
+describe("HttpCompanyApi.setAgentLimit : PATCH /api/company (#411)", () => {
+  it("envoie { maxConcurrentAgents } en JSON et renvoie l'entreprise à jour", async () => {
+    const { fetchFn, calls } = fakeFetch(() =>
+      json(200, { company: { ...dto, maxConcurrentAgents: 8 } }),
+    );
+    const result = await new HttpCompanyApi(fetchFn).setAgentLimit(8);
+    expect(calls[0]!.url).toBe("/api/company");
+    expect(calls[0]!.init?.method).toBe("PATCH");
+    expect(calls[0]!.init?.body).toBe(JSON.stringify({ maxConcurrentAgents: 8 }));
+    expect(result).toMatchObject({ ok: true, value: { maxConcurrentAgents: 8 } });
+  });
+
+  it("rend le refus de l'API et traduit une panne en « indisponible »", async () => {
+    const refused = fakeFetch(() =>
+      json(422, { error: { code: "invalid", message: "Refusé.", field: "maxConcurrentAgents" } }),
+    );
+    expect(await new HttpCompanyApi(refused.fetchFn).setAgentLimit(11)).toEqual({
+      ok: false,
+      error: {
+        kind: "rejected",
+        code: "invalid",
+        message: "Refusé.",
+        field: "maxConcurrentAgents",
+      },
+    });
+    const broken = fakeFetch(() => json(500, {}));
+    expect(await new HttpCompanyApi(broken.fetchFn).setAgentLimit(4)).toEqual({
       ok: false,
       error: { kind: "unavailable" },
     });
