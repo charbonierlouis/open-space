@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -60,6 +68,15 @@ describe("garde d'une discussion avec un agent (lecture seule)", () => {
   it("refuse un lien symbolique vers un fichier secret", ({ skip }) => {
     skip(!fileLinks, "liens vers des fichiers indisponibles sur ce poste");
     expect(read("lien-env")).toMatchObject({ allowed: false });
+  });
+
+  it("refuse un fichier secret demandé par son nom court Windows", ({ skip }) => {
+    skip(!existsSync(path.join(project, "ENV~1")), "noms courts indisponibles sur ce disque");
+    expect(read("ENV~1")).toMatchObject({ allowed: false });
+    expect(guard().decide("Grep", { pattern: "x", path: "ENV~1" })).toMatchObject({
+      allowed: false,
+    });
+    expect(guard().visibleFiles(["ENV~1", ".env"])).toEqual([]);
   });
 
   it.each([
