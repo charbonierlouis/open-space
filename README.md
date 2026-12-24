@@ -288,6 +288,10 @@ qui sait remplacer cette variable (#271) ; sinon ces agents recevraient « Tu es
 Si la 0027 est encore en attente, le code de #271 doit déjà être en production : `db:migrate` applique
 les deux.
 
+**Migration 0030 : migrer d'abord, déployer ensuite.** Elle ajoute le nombre maximal d'agents au travail
+d'une entreprise (#409). Sans cette colonne, le nouveau code ne lit plus aucune entreprise et l'API répond
+500 ; l'ancien code, qui l'ignore, continue de fonctionner avec elle. Même réserve que ci-dessus pour la 0027.
+
 `db:seed` ne crée l'entreprise héritée que sur une base sans entreprise ; il réutilise celle qui n'a
 pas encore de propriétaire, et n'ajoute rien (message explicite) si tous les comptes en ont un.
 

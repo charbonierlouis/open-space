@@ -9,6 +9,7 @@ import type { CustomProfile } from "@/features/organisation/domain/custom-profil
 import type { Workflow } from "@/features/organisation/domain/workflow";
 import { isRunActive, type WorkflowRun } from "@/features/organisation/domain/workflow-run";
 import type { Agent } from "@/features/organisation/domain/agent";
+import { DEFAULT_AGENT_LIMIT } from "@/features/organisation/domain/agent-limit";
 import type { BreakRoom } from "@/features/organisation/domain/break-room";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Routine, RoutineSkip } from "@/features/organisation/domain/routine";
@@ -96,6 +97,7 @@ export const DEFAULT_TEST_COMPANY_ID = "company-test";
 export class InMemoryOrganisationStore implements OrganisationStore {
   private readonly committed = new Map<Id, State>();
   private readonly lockTails = new Map<string, Promise<void>>();
+  private readonly agentLimits = new Map<Id, number>();
 
   forCompany(companyId: Id): InMemoryOrganisationUnitOfWork {
     return new InMemoryOrganisationUnitOfWork(this, companyId);
@@ -111,12 +113,22 @@ export class InMemoryOrganisationStore implements OrganisationStore {
     return state;
   }
 
+  /** Limite d'agents enregistrée d'une entreprise (colonne de `companies` en base). */
+  agentLimit(companyId: Id): number {
+    return this.agentLimits.get(companyId) ?? DEFAULT_AGENT_LIMIT;
+  }
+
+  setAgentLimit(companyId: Id, limit: number): void {
+    this.agentLimits.set(companyId, limit);
+  }
+
   /** Session de transaction sur une entreprise, validée par l'appelant (`commit`) puis libérée (`release`). */
   begin(companyId: Id) {
     return new Session(
       () => this.state(companyId),
       (next) => this.replace(companyId, next),
       (key) => this.acquire(`${companyId}/${key}`),
+      () => this.agentLimit(companyId),
     );
   }
 
@@ -162,6 +174,11 @@ export class InMemoryOrganisationUnitOfWork implements OrganisationUnitOfWork {
     } finally {
       session.release();
     }
+  }
+
+  /** Règle la limite d'agents de l'entreprise (hors cas d'usage). */
+  setAgentLimit(limit: number): void {
+    this.store.setAgentLimit(this.companyId, limit);
   }
 
   /** État validé de l'entreprise (assertions de tests). */
@@ -210,6 +227,7 @@ class Session {
     private readonly committed: () => State,
     private readonly replace: (next: State) => void,
     private readonly acquire: (key: string) => Promise<() => void>,
+    private readonly agentLimit: () => number,
   ) {
     this.transaction = {
       offices: this.officeRepository(),
@@ -225,6 +243,7 @@ class Session {
       deliverables: this.deliverableRepository(),
       conversations: this.conversationRepository(),
       conversationMessages: this.conversationMessageRepository(),
+      agentLimit: { get: async () => this.agentLimit() },
     };
   }
 

@@ -108,3 +108,34 @@ describe("UpdateCompany : « Laisser le CEO confier directement » (#88)", () =>
     expect(companies.snapshot()).toEqual(before);
   });
 });
+
+describe("UpdateCompany : nombre maximal d'agents (#409)", () => {
+  it("vaut 3 par défaut, s'enregistre et survit aux autres réglages", async () => {
+    const { companies, companyId, rename: update } = await setup();
+    expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 3 });
+    await update.execute({ userId: "user-a" }, companyId, { maxConcurrentAgents: 7 });
+    await update.execute({ userId: "user-a" }, companyId, { name: "Acme" });
+    expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 7, name: "Acme" });
+  });
+
+  it.each([0, 11, 2.5])("refuse %d et conserve l'ancienne valeur", async (value) => {
+    const { companies, companyId, rename: update } = await setup();
+    await update.execute({ userId: "user-a" }, companyId, { maxConcurrentAgents: 7 });
+    expect(
+      await update.execute({ userId: "user-a" }, companyId, { maxConcurrentAgents: value }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "maxConcurrentAgents" } });
+    expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 7 });
+  });
+});
+
+describe("UpdateCompany : modifications simultanées (#409)", () => {
+  it("un renommage concurrent n'annule jamais une baisse de la limite", async () => {
+    const { companies, companyId, rename: update } = await setup();
+    const user = { userId: "user-a" };
+    await Promise.all([
+      update.execute(user, companyId, { maxConcurrentAgents: 1 }),
+      update.execute(user, companyId, { name: "Acme" }),
+    ]);
+    expect(companies.snapshot()[0]).toMatchObject({ maxConcurrentAgents: 1, name: "Acme" });
+  });
+});

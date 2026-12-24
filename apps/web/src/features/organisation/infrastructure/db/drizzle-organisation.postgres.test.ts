@@ -7,7 +7,10 @@ import {
   describeRoutineIsolationContract,
   describeRoutineRepositoryContract,
 } from "../../../../testing/routine-repository-contract";
-import { describeCompanyRepositoryContract } from "../../../../testing/company-repository-contract";
+import {
+  describeAgentLimitContract,
+  describeCompanyRepositoryContract,
+} from "../../../../testing/company-repository-contract";
 import {
   describeConversationIsolationContract,
   describeConversationRepositoryContract,
@@ -37,6 +40,7 @@ import { OpenOffice } from "../../application/open-office";
 import { SlotTakenError } from "../../application/ports";
 import { MoveAgent } from "../../application/move-agent";
 import { SeedOrganisation } from "../../application/seed-organisation";
+import { UpdateCompany } from "../../application/update-company";
 import { UpdateOffice } from "../../application/update-office";
 import type { AgentHire } from "../../domain/agent";
 import { openOffice } from "../../domain/office";
@@ -539,6 +543,14 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     return new DrizzleCompanyUnitOfWork(drizzle(pool));
   });
 
+  describeAgentLimitContract("Drizzle/Postgres réel", async () => {
+    await resetTables(pool);
+    return {
+      companies: new DrizzleCompanyUnitOfWork(drizzle(pool)),
+      store: new DrizzleOrganisationStore(drizzle(pool)),
+    };
+  });
+
   describeCompanyIsolationContract("Drizzle/Postgres réel", async () => {
     await resetTables(pool);
     await insertCompany(pool, TEST_COMPANY_A);
@@ -837,9 +849,10 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     });
 
     it("deux ClaimTasksForDispatch simultanés : la tâche n'est réservée qu'une fois (verrou de répartition)", async () => {
-      const { deps, hire, open } = await setup();
-      const claim = new ClaimTasksForDispatch(...deps);
       for (let round = 0; round < ROUNDS; round += 1) {
+        // Base neuve à chaque tour : les réservations s'accumuleraient jusqu'à la limite d'agents (#409).
+        const { deps, hire, open } = await setup();
+        const claim = new ClaimTasksForDispatch(...deps);
         const officeId = await open(3, 0);
         const agent = await hire.execute({ ...draft, officeId });
         if (!agent.ok) throw new Error(agent.error.message);
@@ -857,6 +870,115 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
         expect(row.rows[0].attempt_id).toBe(
           claimed.find((a) => a.taskId === task.value.id)?.attemptId,
         );
+      }
+    });
+
+    it("répartitions simultanées : chaque entreprise atteint sa limite sans jamais la dépasser (#409)", async () => {
+      const store = new DrizzleOrganisationStore(drizzle(pool));
+      const ids = new CryptoIdGenerator();
+      const clock = new SystemClock();
+      const limits = [
+        [TEST_COMPANY_A, 2],
+        [TEST_COMPANY_B, 4],
+      ] as const;
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        for (const [companyId, limit] of limits) {
+          await insertCompany(pool, companyId);
+          await pool.query("UPDATE companies SET max_concurrent_agents = $2 WHERE id = $1", [
+            companyId,
+            limit,
+          ]);
+          const deps = [store.forCompany(companyId), ids, clock] as const;
+          const office = await new OpenOffice(...deps).execute({
+            name: "Bureau",
+            workingDirectory: "dossier",
+            seats: 6,
+          });
+          if (!office.ok) throw new Error(office.error.message);
+          const officeId = office.value.id;
+          for (let n = 0; n < 6; n += 1) {
+            const agent = await new HireAgent(...deps).execute({ ...draft, officeId });
+            if (!agent.ok) throw new Error(agent.error.message);
+            const task = await new CreateTask(...deps).execute({
+              officeId,
+              title: `Tâche ${n}`,
+              description: "",
+              agentId: agent.value.id,
+            });
+            if (!task.ok) throw new Error(task.error.message);
+          }
+        }
+        const claims = limits.map(
+          ([companyId]) => new ClaimTasksForDispatch(store.forCompany(companyId), ids, clock),
+        );
+        await Promise.all([...claims, ...claims].map((claim) => claim.execute(64)));
+        for (const [companyId, limit] of limits) {
+          const { rows } = await pool.query(
+            "SELECT count(*)::int AS n FROM tasks WHERE company_id = $1 AND attempt_id IS NOT NULL",
+            [companyId],
+          );
+          expect(rows[0].n).toBe(limit);
+        }
+      }
+    });
+
+    it("la limite est lue une fois le verrou obtenu : une baisse validée pendant l'attente s'applique (#409)", async () => {
+      const { deps, hire, open } = await setup();
+      const officeId = await open(3, 0);
+      for (let n = 0; n < 3; n += 1) {
+        const agent = await hire.execute({ ...draft, officeId });
+        if (!agent.ok) throw new Error(agent.error.message);
+        const task = await new CreateTask(...deps).execute({
+          officeId,
+          title: `Tâche ${n}`,
+          description: "",
+          agentId: agent.value.id,
+        });
+        if (!task.ok) throw new Error(task.error.message);
+      }
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          `select pg_advisory_xact_lock(hashtext('open-space:task-dispatch:${TEST_COMPANY_ID}'))`,
+        );
+        const claiming = new ClaimTasksForDispatch(...deps).execute(64);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await pool.query("UPDATE companies SET max_concurrent_agents = 1 WHERE id = $1", [
+          TEST_COMPANY_ID,
+        ]);
+        await holder.query("COMMIT");
+        const claimed = await claiming;
+        expect(claimed.ok && claimed.value).toHaveLength(1);
+      } finally {
+        holder.release();
+      }
+    });
+
+    it("UpdateCompany attend une modification en cours et ne l'écrase pas (#409)", async () => {
+      await resetTables(pool);
+      const update = new UpdateCompany(
+        new DrizzleCompanyUnitOfWork(drizzle(pool)),
+        new SystemClock(),
+      );
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("UPDATE companies SET max_concurrent_agents = 1 WHERE id = $1", [
+          TEST_COMPANY_ID,
+        ]);
+        const renaming = update.execute({ userId: `owner-${TEST_COMPANY_ID}` }, TEST_COMPANY_ID, {
+          name: "Acme",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await holder.query("COMMIT");
+        expect(await renaming).toMatchObject({
+          ok: true,
+          value: { name: "Acme", maxConcurrentAgents: 1 },
+        });
+      } finally {
+        holder.release();
       }
     });
 

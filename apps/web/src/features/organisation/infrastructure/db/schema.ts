@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { DEFAULT_AGENT_LIMIT, MAX_AGENT_LIMIT, MIN_AGENT_LIMIT } from "../../domain/agent-limit";
 import { AMBIANCES } from "../../domain/ambiance";
 import { MAX_SLOT_COORDINATE } from "../../domain/floor-slot";
 import type { OfficeGuideline } from "../../domain/office-guideline";
@@ -59,6 +60,8 @@ export const companies = pgTable(
     claimedLegacy: boolean("claimed_legacy").notNull().default(false),
     // « Laisser le CEO confier directement » (#88) : désactivé par défaut.
     ceoAutoAssign: boolean("ceo_auto_assign").notNull().default(false),
+    // Nombre maximal d'agents au travail en même temps (#409).
+    maxConcurrentAgents: integer("max_concurrent_agents").notNull().default(DEFAULT_AGENT_LIMIT),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },
@@ -71,6 +74,10 @@ export const companies = pgTable(
     uniqueIndex("companies_single_legacy")
       .on(sql`(${table.ownerUserId} IS NULL)`)
       .where(sql`${table.ownerUserId} IS NULL`),
+    check(
+      "companies_max_concurrent_agents_range",
+      sql`${table.maxConcurrentAgents} BETWEEN ${sql.raw(String(MIN_AGENT_LIMIT))} AND ${sql.raw(String(MAX_AGENT_LIMIT))}`,
+    ),
   ],
 );
 

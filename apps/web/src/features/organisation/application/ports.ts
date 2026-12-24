@@ -40,6 +40,11 @@ export interface CompanyTransaction {
 
 export interface CompanyRepository {
   get(id: Id): Promise<Company | null>;
+  /**
+   * Lecture avec verrou de la ligne, tenu jusqu'à la fin de la transaction. `save` réécrit toute
+   * l'entreprise : sans lui, un renommage concurrent annulerait un réglage à peine enregistré.
+   */
+  getForUpdate(id: Id): Promise<Company | null>;
   /** L'entreprise d'un utilisateur (au plus une : contrainte d'unicité). */
   findByOwner(userId: string): Promise<Company | null>;
   /** Nombre total d'entreprises (héritée comprise). */
@@ -77,6 +82,15 @@ export interface OrganisationTransaction {
   deliverables: DeliverableRepository;
   conversations: ConversationRepository;
   conversationMessages: ConversationMessageRepository;
+  agentLimit: AgentLimitReader;
+}
+
+/**
+ * Lecture du nombre maximal d'agents au travail de l'entreprise courante (#409), et de rien d'autre :
+ * le réglage s'écrit par `CompanyRepository`. À lire sous `tasks.lockDispatch()`.
+ */
+export interface AgentLimitReader {
+  get(): Promise<number>;
 }
 
 /**

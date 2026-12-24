@@ -21,6 +21,7 @@ import {
   ProfileAlreadyHiredError,
   SlotTakenError,
   type ActivityLogRepository,
+  type AgentLimitReader,
   type AgentRepository,
   type BreakRoomRepository,
   type CompanyRepository,
@@ -39,6 +40,7 @@ import {
 } from "../../application/ports";
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
+import { DEFAULT_AGENT_LIMIT } from "../../domain/agent-limit";
 import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Company } from "../../domain/company";
@@ -1114,11 +1116,37 @@ export class DrizzleActivityLogRepository implements ActivityLogRepository {
   }
 }
 
+/** Limite d'agents de l'entreprise courante, sans exposer le reste de l'entreprise (#409). */
+export class DrizzleAgentLimitReader implements AgentLimitReader {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  async get(): Promise<number> {
+    const [row] = await this.db
+      .select({ value: companies.maxConcurrentAgents })
+      .from(companies)
+      .where(eq(companies.id, this.companyId));
+    return row?.value ?? DEFAULT_AGENT_LIMIT;
+  }
+}
+
 export class DrizzleCompanyRepository implements CompanyRepository {
   constructor(private readonly db: Database) {}
 
   async get(id: Id): Promise<Company | null> {
     const [row] = await this.db.select().from(companies).where(eq(companies.id, id));
+    return row ? toCompany(row) : null;
+  }
+
+  /** `NO KEY UPDATE` : ne bloque pas les écritures qui référencent l'entreprise (clés étrangères). */
+  async getForUpdate(id: Id): Promise<Company | null> {
+    const [row] = await this.db
+      .select()
+      .from(companies)
+      .where(eq(companies.id, id))
+      .for("no key update");
     return row ? toCompany(row) : null;
   }
 

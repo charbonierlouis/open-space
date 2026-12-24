@@ -72,6 +72,7 @@ export const companyDto = (company: Company) => ({
   name: company.name,
   claimedLegacy: company.claimedLegacy,
   ceoAutoAssign: company.ceoAutoAssign,
+  maxConcurrentAgents: company.maxConcurrentAgents,
   createdAt: company.createdAt,
   updatedAt: company.updatedAt,
 });

@@ -1,5 +1,6 @@
 import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
+import { dispatchCapacity } from "../domain/agent-limit";
 import { buildOrganisationContext } from "../domain/agent-task-creation";
 import { buildWorkflowContext } from "../domain/agent-workflow-actions";
 import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
@@ -36,6 +37,9 @@ import { recordActivity } from "./record-activity";
  * (`materializeDueRoutines`), dans la même transaction et sous le même verrou : plusieurs onglets ne
  * créent jamais de doublon.
  *
+ * Limite de l'entreprise (#409) : la capacité annoncée par le navigateur est plafonnée par le réglage
+ * de l'entreprise, lu sous le verrou ; le navigateur ne peut donc pas la dépasser.
+ *
  * Étapes de workflow (#73) : la tâche d'un workflow reste « En cours ». Quand son étape attend la
  * répartition, elle est présentée à la sélection comme une tâche à faire (mêmes règles : agent libre,
  * bureau, capacité) puis réservée sous une nouvelle tentative, avec le prompt de l'étape. Une
@@ -49,9 +53,11 @@ export class ClaimTasksForDispatch {
     private readonly clock: Clock,
   ) {}
 
-  execute(capacity: number): Promise<Result<TaskAssignment[], OrganisationError>> {
+  /** `announced` : capacité de l'ordinateur relié, annoncée par le navigateur. */
+  execute(announced: number): Promise<Result<TaskAssignment[], OrganisationError>> {
     return this.uow.run(async (tx) => {
       await tx.tasks.lockDispatch();
+      const capacity = dispatchCapacity(await tx.agentLimit.get(), announced);
       const now = this.clock.now();
       // Routines arrivées à échéance (#122) : leurs tâches sont créées ici, sous le même verrou, et
       // peuvent donc être réservées dès ce passage.

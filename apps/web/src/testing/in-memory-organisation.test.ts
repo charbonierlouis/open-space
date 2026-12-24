@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { describeCompanyRepositoryContract } from "./company-repository-contract";
+import {
+  describeAgentLimitContract,
+  describeCompanyRepositoryContract,
+} from "./company-repository-contract";
 import {
   describeConversationIsolationContract,
   describeConversationRepositoryContract,
@@ -56,6 +59,11 @@ describeCompanyRepositoryContract(
   "InMemoryCompanyUnitOfWork",
   () => new InMemoryCompanyUnitOfWork(),
 );
+
+describeAgentLimitContract("InMemoryCompanyUnitOfWork", async () => {
+  const store = new InMemoryOrganisationStore();
+  return { companies: new InMemoryCompanyUnitOfWork(store), store };
+});
 
 describe("verrous par entreprise (faux en mémoire)", () => {
   it("la création de bureau et la répartition d'une entreprise ne bloquent pas une autre entreprise", async () => {

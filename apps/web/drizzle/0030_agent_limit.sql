@@ -1,0 +1,2 @@
+ALTER TABLE "companies" ADD COLUMN "max_concurrent_agents" integer DEFAULT 3 NOT NULL;--> statement-breakpoint
+ALTER TABLE "companies" ADD CONSTRAINT "companies_max_concurrent_agents_range" CHECK ("companies"."max_concurrent_agents" BETWEEN 1 AND 10);

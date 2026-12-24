@@ -106,10 +106,14 @@ export const officeGuidelineSchema = z.strictObject({ text: z.string() });
 
 /**
  * Longueur et contenu du nom : règles du domaine (`updateCompany`). `ceoAutoAssign` : « Laisser le
- * CEO confier directement » (#88).
+ * CEO confier directement » (#88). `maxConcurrentAgents` (#409) : bornes vérifiées par le domaine.
  */
 export const companyUpdateSchema = z
-  .strictObject({ name: z.string(), ceoAutoAssign: z.boolean() })
+  .strictObject({
+    name: z.string(),
+    ceoAutoAssign: z.boolean(),
+    maxConcurrentAgents: z.number(),
+  })
   .partial()
   .refine(nonEmpty, NON_EMPTY);
 
