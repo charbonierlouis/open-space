@@ -7,9 +7,9 @@ import type { Clock, CompanyUnitOfWork } from "./ports";
 
 /**
  * Cas d'usage : renomme une entreprise (dès la première connexion, pour remplacer le nom par défaut)
- * et/ou règle « Laisser le CEO confier directement » (#88), en une seule transaction. L'entreprise
- * d'un autre utilisateur est introuvable (`not_found`, jamais un refus : on ne révèle pas qu'elle
- * existe).
+ * et/ou règle « Laisser le CEO confier directement » (#88) et le nombre maximal d'agents au travail
+ * (#409), en une seule transaction et sous le verrou de l'entreprise. Celle d'un autre utilisateur
+ * est introuvable (`not_found`, jamais un refus : on ne révèle pas qu'elle existe).
  */
 export class UpdateCompany {
   constructor(
@@ -24,7 +24,7 @@ export class UpdateCompany {
   ): Promise<Result<Company, OrganisationError>> {
     if (user === null) return Promise.resolve(unauthenticated());
     return this.companies.run(async ({ companies }) => {
-      const company = await companies.get(companyId);
+      const company = await companies.getForUpdate(companyId);
       if (!company || !canAccess(company, user.userId)) {
         return notFound("Entreprise introuvable.");
       }

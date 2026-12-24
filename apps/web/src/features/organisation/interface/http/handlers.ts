@@ -226,8 +226,9 @@ export const getCompany = (request: Request, deps: OrganisationHttpDeps) =>
 
 /**
  * `PATCH /api/company` : renomme l'entreprise courante (`name`) et/ou règle « Laisser le CEO
- * confier directement » (`ceoAutoAssign`, #88), au moins un champ. Le propriétaire est celui de la
- * session ; tout ou rien.
+ * confier directement » (`ceoAutoAssign`, #88) et/ou le nombre maximal d'agents au travail
+ * (`maxConcurrentAgents`, #409), au moins un champ. Le propriétaire est celui de la session ; tout ou
+ * rien.
  */
 export const updateCompany = (request: Request, deps: OrganisationHttpDeps) =>
   handle(request, deps, async (_cases, { user, resolved }) => {

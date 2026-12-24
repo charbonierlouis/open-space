@@ -9,6 +9,7 @@ import type {
 import type { Database } from "./database";
 import {
   DrizzleActivityLogRepository,
+  DrizzleAgentLimitReader,
   DrizzleAgentRepository,
   DrizzleBreakRoomRepository,
   DrizzleCompanyRepository,
@@ -51,6 +52,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
         deliverables: new DrizzleDeliverableRepository(tx, this.companyId),
         conversations: new DrizzleConversationRepository(tx, this.companyId),
         conversationMessages: new DrizzleConversationMessageRepository(tx, this.companyId),
+        agentLimit: new DrizzleAgentLimitReader(tx, this.companyId),
       }),
     );
   }

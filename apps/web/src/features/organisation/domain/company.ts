@@ -1,4 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
+import { DEFAULT_AGENT_LIMIT, agentLimit } from "./agent-limit";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
@@ -31,6 +32,11 @@ export interface Company {
    * validée par `delegateCeoTask` dans les deux cas.
    */
   readonly ceoAutoAssign: boolean;
+  /**
+   * Nombre maximal d'agents au travail en même temps (#396), de 1 à 10. Appliqué par le serveur à
+   * chaque répartition (`ClaimTasksForDispatch`) ; une baisse n'interrompt aucune tâche en cours.
+   */
+  readonly maxConcurrentAgents: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -62,6 +68,7 @@ export function createCompany(
     ownerUserId: owner.value,
     claimedLegacy: false,
     ceoAutoAssign: false,
+    maxConcurrentAgents: DEFAULT_AGENT_LIMIT,
     createdAt: now,
     updatedAt: now,
   });
@@ -75,6 +82,7 @@ export function createLegacyCompany({ id, now }: Creation): Company {
     ownerUserId: null,
     claimedLegacy: false,
     ceoAutoAssign: false,
+    maxConcurrentAgents: DEFAULT_AGENT_LIMIT,
     createdAt: now,
     updatedAt: now,
   };
@@ -108,15 +116,20 @@ export function renameCompany(
 export interface CompanyChanges {
   readonly name?: string;
   readonly ceoAutoAssign?: boolean;
+  readonly maxConcurrentAgents?: number;
 }
 
-/** Renomme et/ou règle l'entreprise, tout ou rien (un nom invalide n'applique pas le réglage). */
+/** Renomme et/ou règle l'entreprise, tout ou rien (une valeur invalide n'applique aucun changement). */
 export function updateCompany(
   company: Company,
   changes: CompanyChanges,
   now: number,
 ): Result<Company, OrganisationError> {
-  if (changes.name === undefined && changes.ceoAutoAssign === undefined) {
+  if (
+    changes.name === undefined &&
+    changes.ceoAutoAssign === undefined &&
+    changes.maxConcurrentAgents === undefined
+  ) {
     return invalid("name", "Au moins un champ à modifier est requis.");
   }
   let name = company.name;
@@ -125,10 +138,17 @@ export function updateCompany(
     if (!checked.ok) return checked;
     name = checked.value;
   }
+  let maxConcurrentAgents = company.maxConcurrentAgents;
+  if (changes.maxConcurrentAgents !== undefined) {
+    const checked = agentLimit(changes.maxConcurrentAgents);
+    if (!checked.ok) return checked;
+    maxConcurrentAgents = checked.value;
+  }
   return ok({
     ...company,
     name,
     ceoAutoAssign: changes.ceoAutoAssign ?? company.ceoAutoAssign,
+    maxConcurrentAgents,
     updatedAt: now,
   });
 }

@@ -436,6 +436,7 @@ export const toCompany = (row: Row<typeof companies> & { companyId?: never }): C
   ownerUserId: row.ownerUserId,
   claimedLegacy: row.claimedLegacy,
   ceoAutoAssign: row.ceoAutoAssign,
+  maxConcurrentAgents: row.maxConcurrentAgents,
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
