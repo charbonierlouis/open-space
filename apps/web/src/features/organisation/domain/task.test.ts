@@ -1079,3 +1079,12 @@ describe("validateTaskDraft : saisie d'une tâche (même règle que la création
     ).toBe(true);
   });
 });
+
+describe("refus d'une commande invalide (#464)", () => {
+  const failure = { kind: "rejected", reason: "invalid_command", message: "m" } as const;
+
+  it("est bloquant : la tâche garde son motif et attend une relance", () => {
+    expect(isTransientRejection(failure)).toBe(false);
+    expect(isBlockingFailure(failure)).toBe(true);
+  });
+});
