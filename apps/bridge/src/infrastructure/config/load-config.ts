@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
-import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
+import { DEFAULT_BRIDGE_CAPACITY } from "@open-space/shared/domain";
 import { assertWorkspaceRootAllowed } from "../../domain/workspace/workspace-root";
 import { isInside } from "../../domain/workspace/path-segments";
 
@@ -111,7 +111,7 @@ export function loadConfig(
   assertWorkspaceRootAllowed(workspaceRoot, home, path.sep);
 
   const rawMax = env.OPEN_SPACE_MAX_CONCURRENT_AGENTS?.trim();
-  const maxConcurrentAgents = rawMax ? Number(rawMax) : DEFAULT_MAX_CONCURRENT_AGENTS;
+  const maxConcurrentAgents = rawMax ? Number(rawMax) : DEFAULT_BRIDGE_CAPACITY;
   if (!Number.isInteger(maxConcurrentAgents) || maxConcurrentAgents < 1) {
     throw new Error(
       `OPEN_SPACE_MAX_CONCURRENT_AGENTS invalide (entier ≥ 1 attendu) : ${env.OPEN_SPACE_MAX_CONCURRENT_AGENTS}`,
