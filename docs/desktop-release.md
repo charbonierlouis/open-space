@@ -37,14 +37,16 @@ Chromium (outil « Navigateur ») n'est pas embarqué : le bridge le télécharg
 ## Publier une version
 
 1. Choisir le numéro `X.Y.Z` (semver strict, sans suffixe : une préversion n'est jamais proposée).
-2. Créer et pousser le tag depuis `main` :
+2. Mettre d'abord le site en production si le protocole a changé (voir [`deploiement.md`](deploiement.md)).
+3. Créer et pousser le tag depuis `main` :
 
    ```bash
    git tag desktop-vX.Y.Z
    git push origin desktop-vX.Y.Z
    ```
 
-3. Le workflow [`Desktop release`](../.github/workflows/desktop-release.yml) :
+4. Le workflow [`Desktop release`](../.github/workflows/desktop-release.yml) :
+   - refuse de continuer si le protocole de l'app dépasse celui du site en production (#238) ;
    - vérifie la coque et le bridge (lint, types, tests) avant toute construction ;
    - crée la Release `desktop-vX.Y.Z` en **brouillon**, invisible pour `electron-updater` ;
    - construit les installeurs sur macOS, Windows et Linux, et chaque job dépose les siens et son
