@@ -3,6 +3,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  describeAgentConversationIsolationContract,
+  describeAgentConversationRepositoryContract,
+} from "../../../../testing/agent-conversation-repository-contract";
+import {
   describeCompanyIsolationContract,
   describeCrossCompanyIdCollisionContract,
   describeOrganisationRepositoryContract,
@@ -97,6 +101,22 @@ describeConversationRepositoryContract("Drizzle/PGlite", async () => {
 });
 
 describeConversationIsolationContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  await insertCompany(database.db.$client, TEST_COMPANY_A);
+  await insertCompany(database.db.$client, TEST_COMPANY_B);
+  return {
+    store: new DrizzleOrganisationStore(database.db),
+    companyA: TEST_COMPANY_A,
+    companyB: TEST_COMPANY_B,
+  };
+});
+
+describeAgentConversationRepositoryContract("Drizzle/PGlite", async () => {
+  await database.reset();
+  return new DrizzleOrganisationUnitOfWork(database.db, TEST_COMPANY_ID);
+});
+
+describeAgentConversationIsolationContract("Drizzle/PGlite", async () => {
   await database.reset();
   await insertCompany(database.db.$client, TEST_COMPANY_A);
   await insertCompany(database.db.$client, TEST_COMPANY_B);
