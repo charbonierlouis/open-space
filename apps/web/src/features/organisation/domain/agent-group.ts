@@ -5,7 +5,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
-import type { Task } from "./task";
+import { isWorkedOn, type Task } from "./task";
 
 /**
  * Groupe d'agents (#413) : des agents d'un même bureau qui savent faire le même travail. Un agent
@@ -120,9 +120,42 @@ export function reviseAgentGroup(
   if (!name.ok) return name;
   const members = checkMembers(changes.memberIds ?? group.memberIds, context);
   if (!members.ok) return members;
-  const kept = group.memberIds.filter((id) => members.value.includes(id));
-  const added = members.value.filter((id) => !group.memberIds.includes(id));
-  return ok({ ...group, name: name.value, memberIds: [...kept, ...added], updatedAt: now });
+  const memberIds = memberOrder(group.memberIds, members.value);
+  return ok({ ...group, name: name.value, memberIds, updatedAt: now });
+}
+
+/** L'ordre d'ajout : les membres conservés gardent leur place, les nouveaux passent à la suite. */
+export function memberOrder(saved: readonly Id[], wanted: readonly Id[]): Id[] {
+  return [
+    ...saved.filter((id) => wanted.includes(id)),
+    ...wanted.filter((id) => !saved.includes(id)),
+  ];
+}
+
+/** Qui, dans un groupe, pourrait prendre une tâche tout de suite, et ce qui l'attend (#414). */
+export interface GroupAvailability {
+  readonly members: number;
+  /** Membres sans tâche en cours ni tâche à faire à leur nom. */
+  readonly free: number;
+  /** Tâches (ou étapes de workflow) confiées au groupe que personne n'a encore prises. */
+  readonly waiting: number;
+}
+
+/** Calculé à partir des tâches, jamais enregistré. */
+export function groupAvailability(
+  group: Pick<AgentGroup, "id" | "memberIds">,
+  tasks: readonly Pick<Task, "agentId" | "groupId" | "status" | "pendingQuestion">[],
+): GroupAvailability {
+  const busy = new Set(
+    tasks.filter((task) => task.status === "todo" || isWorkedOn(task)).map((task) => task.agentId),
+  );
+  return {
+    members: group.memberIds.length,
+    free: group.memberIds.filter((id) => !busy.has(id)).length,
+    waiting: tasks.filter(
+      (task) => task.groupId === group.id && task.agentId === null && task.status !== "done",
+    ).length,
+  };
 }
 
 /** Titres cités dans le refus de suppression ; au-delà, « et N autres ». */

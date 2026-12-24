@@ -184,7 +184,7 @@ describe("échecs et avertissement", () => {
       message: "Ce groupe n'existe plus. La liste est à jour.",
     });
     expect(describeGroupFailure({ kind: "unavailable" }).message).toMatch(/n'a pas répondu/);
-    expect(describeGroupFailure({ kind: "not_ready" }).message).toMatch(/pas prêtes/);
+    expect(describeGroupFailure({ kind: "not_ready" }).message).toMatch(/Données indisponibles/);
   });
 
   it("changer un membre de bureau : nomme les groupes quittés", () => {
