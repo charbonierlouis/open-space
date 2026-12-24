@@ -900,6 +900,42 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
       }
     });
 
+    it("deux répartitions simultanées d'une tâche de groupe : une tentative, un agent (#415)", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { deps, hire, open } = await setup();
+        const claim = new ClaimTasksForDispatch(...deps);
+        const officeId = await open(3, 0);
+        const memberIds: string[] = [];
+        for (let n = 0; n < 2; n += 1) {
+          const agent = await hire.execute({ ...draft, officeId });
+          if (!agent.ok) throw new Error(agent.error.message);
+          memberIds.push(agent.value.id);
+        }
+        const group = await new CreateAgentGroup(...deps).execute(officeId, {
+          name: "Développeurs",
+          memberIds,
+        });
+        if (!group.ok) throw new Error(group.error.message);
+        const task = await new CreateTask(...deps).execute({
+          officeId,
+          title: "Écrire",
+          description: "",
+          groupId: group.value.id,
+        });
+        if (!task.ok) throw new Error(task.error.message);
+        const results = await Promise.all([claim.execute(64), claim.execute(64)]);
+        const claimed = results.flatMap((r) => (r.ok ? r.value : []));
+        expect(claimed).toHaveLength(1);
+        const row = await pool.query("SELECT attempt_id, agent_id FROM tasks WHERE id = $1", [
+          task.value.id,
+        ]);
+        expect(row.rows).toEqual([
+          { attempt_id: claimed[0]?.attemptId, agent_id: claimed[0]?.agent.id },
+        ]);
+        expect(claimed[0]?.agent.id).toBe(memberIds[0]);
+      }
+    });
+
     it("répartitions simultanées : chaque entreprise atteint sa limite sans jamais la dépasser (#409)", async () => {
       const store = new DrizzleOrganisationStore(drizzle(pool));
       const ids = new CryptoIdGenerator();

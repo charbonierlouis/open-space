@@ -442,6 +442,43 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         expect(await list(uow)).toEqual([other]);
       });
 
+      it("list donne les groupes de tous les bureaux, dans l'ordre de création (#415)", async () => {
+        const uow = await seeded();
+        const far = groupFixture({ id: uid("group-3"), officeId: uid("office-2"), createdAt: 2 });
+        await save(uow, far);
+        await save(uow, groupFixture());
+        expect(await uow.run(({ agentGroups }) => agentGroups.list())).toEqual([
+          groupFixture(),
+          far,
+        ]);
+      });
+
+      it("tâches d'un groupe : relues, filtrées, comptées pour le projet, détachées (#415)", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        const waiting = taskFixture({ agentId: null, groupId: uid("group-1") });
+        const own = taskFixture({ id: uid("task-2"), agentId: null, status: "backlog" });
+        await uow.run(async ({ tasks, agentGroups }) => {
+          await tasks.save(waiting);
+          await tasks.save(own);
+          expect(await tasks.get(waiting.id)).toEqual(waiting);
+          expect(await tasks.list({ groupId: uid("group-1") })).toEqual([waiting]);
+          expect(await tasks.countEngagedByOffice(uid("office-1"))).toBe(1);
+          await tasks.detachGroup(uid("group-1"));
+          await agentGroups.delete(uid("group-1"));
+          expect(await tasks.get(waiting.id)).toEqual({ ...waiting, groupId: null });
+        });
+      });
+
+      it("supprimer un groupe encore désigné par une tâche est refusé (#415)", async () => {
+        const uow = await seeded();
+        await save(uow, groupFixture());
+        await uow.run(({ tasks }) => tasks.save(taskFixture({ groupId: uid("group-1") })));
+        await expect(
+          uow.run(({ agentGroups }) => agentGroups.delete(uid("group-1"))),
+        ).rejects.toThrow();
+      });
+
       it("removeAgent retire l'agent de tous ses groupes, sans toucher aux autres membres", async () => {
         const uow = await seeded();
         await save(uow, groupFixture());
