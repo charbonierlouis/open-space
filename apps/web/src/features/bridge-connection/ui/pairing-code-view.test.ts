@@ -56,11 +56,20 @@ describe("pairingCodeView (#252)", () => {
     });
   });
 
-  it.each(["invalid_code", "invalid_token"] as const)("explique un code refusé (%s)", (reason) => {
-    expect(view({ status: "rejected", rejection: reason })).toMatchObject({
+  it("explique un code saisi puis refusé", () => {
+    expect(view({ status: "rejected", rejection: "invalid_code" })).toMatchObject({
       message: PAIRING_TEXT.refused,
       tone: "error",
       invalidField: true,
+      busy: false,
+    });
+  });
+
+  it("invite à se relier à nouveau si la liaison enregistrée est refusée, sans accuser le champ", () => {
+    expect(view({ status: "rejected", rejection: "invalid_token" })).toMatchObject({
+      message: "Saisissez le code affiché par Open Space pour vous relier à nouveau.",
+      tone: "error",
+      invalidField: false,
       busy: false,
     });
   });
@@ -85,6 +94,14 @@ describe("pairingCodeView (#252)", () => {
     expect(view({ status: "connecting", attempt: 2 })).toMatchObject({
       message: PAIRING_TEXT.notRunning,
       busy: false,
+    });
+  });
+
+  it("confirme la liaison même si le dernier code saisi était mal formé", () => {
+    expect(view({ status: "connected" }, { malformed: true })).toMatchObject({
+      message: PAIRING_TEXT.connected,
+      tone: "ok",
+      invalidField: false,
     });
   });
 

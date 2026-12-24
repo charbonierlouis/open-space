@@ -11,6 +11,7 @@ export const PAIRING_TEXT = {
   close: "Terminer",
   malformed: "Ce code n'est pas complet : il compte 6 caractères, comme K7M-4QX.",
   refused: "Code refusé ou expiré : recopiez le dernier code affiché par Open Space.",
+  outdatedLink: "Saisissez le code affiché par Open Space pour vous relier à nouveau.",
   tooManyAttempts: "Trop d'essais : attendez le nouveau code affiché par Open Space.",
   notRunning:
     "Open Space ne tourne pas sur cet ordinateur : téléchargez l'application ci-dessus ou ouvrez-la, puis réessayez.",
@@ -49,8 +50,10 @@ const error = (message: string, invalidField = false) =>
 function rejection(state: BridgeState) {
   switch (state.rejection) {
     case "invalid_code":
-    case "invalid_token":
       return error(PAIRING_TEXT.refused, true);
+    case "invalid_token":
+      // Refus de la liaison enregistrée, à la reconnexion automatique : rien n'a été saisi.
+      return error(PAIRING_TEXT.outdatedLink);
     case "too_many_attempts":
       return error(PAIRING_TEXT.tooManyAttempts);
     case "pairing_interrupted":
@@ -86,13 +89,18 @@ function connectionMessage(state: BridgeState) {
 }
 
 export function pairingCodeView(state: BridgeState, context: Context): PairingCodeView {
-  const shown = context.malformed ? error(PAIRING_TEXT.malformed, true) : connectionMessage(state);
+  const connected = state.status === "connected";
+  // Une reconnexion automatique peut aboutir après une saisie mal formée : la liaison l'emporte.
+  const shown =
+    context.malformed && !connected
+      ? error(PAIRING_TEXT.malformed, true)
+      : connectionMessage(state);
   const blockedBySafari =
     context.safari && context.protocol === "https:" && state.attempt > 0 && shown.tone === "error";
   return {
     ...shown,
     busy: state.status === "connecting" && state.attempt === 0,
-    connected: state.status === "connected",
+    connected,
     safariHint: blockedBySafari ? PAIRING_TEXT.safariHint : "",
   };
 }
