@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DISPATCH_LEASE_MS } from "@open-space/shared/domain";
 import {
   agentFixture,
   agentGroupFixture,
   officeFixture,
   taskFixture,
-} from "@/testing/organisation-fixtures";
+} from "../../../testing/organisation-fixtures";
 import { dispatchWaitReason, selectDispatchable, taskCandidates } from "./dispatch";
-import type { Task } from "./task";
+import { DISPATCH_LEASE_MS, type Task } from "./task";
 
 // Répartition d'une tâche confiée à un groupe (#415). Les règles des tâches confiées à un agent sont
 // vérifiées par `dispatch.test.ts`, inchangé.

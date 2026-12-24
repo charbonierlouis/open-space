@@ -1,4 +1,5 @@
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { AgentGroup } from "@/features/organisation/domain/agent-group";
 import type { Office } from "@/features/organisation/domain/office";
 import type { Routine } from "@/features/organisation/domain/routine";
 import type { Task } from "@/features/organisation/domain/task";
@@ -24,6 +25,7 @@ export function createOrganisationWorld() {
     async put(entities: {
       offices?: Office[];
       agents?: Agent[];
+      groups?: AgentGroup[];
       tasks?: Task[];
       routines?: Routine[];
       tools?: ToolRef[];
@@ -34,6 +36,7 @@ export function createOrganisationWorld() {
         for (const tool of entities.tools ?? []) await tx.tools.save(tool);
         for (const office of entities.offices ?? []) await tx.offices.save(office);
         for (const agent of entities.agents ?? []) await tx.agents.save(agent);
+        for (const group of entities.groups ?? []) await tx.agentGroups.save(group);
         for (const routine of entities.routines ?? []) await tx.routines.save(routine);
         for (const workflow of entities.workflows ?? []) await tx.workflows.save(workflow);
         for (const task of entities.tasks ?? []) await tx.tasks.save(task);

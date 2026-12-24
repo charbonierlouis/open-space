@@ -955,7 +955,7 @@ export const getTask = (request: Request, deps: OrganisationHttpDeps, params: { 
   });
 
 /**
- * Titre et description, plus `agentId` (`null` = désaffecter) : `ReviseTask`, une seule transaction,
+ * Titre et description, plus `agentId` (`null` = désaffecter) ou `groupId` (#415) : `ReviseTask`, une seule transaction,
  * donc atomique (comme `updateAgent`).
  */
 export const updateTask = (
@@ -968,8 +968,8 @@ export const updateTask = (
     if (!id.ok) return id.response;
     const body = await validateBody(request, taskUpdateSchema);
     if (!body.ok) return body.response;
-    const { agentId, ...changes } = body.value;
-    const result = await cases.reviseTask.execute(id.value, { changes, agentId });
+    const { agentId, groupId, ...changes } = body.value;
+    const result = await cases.reviseTask.execute(id.value, { changes, agentId, groupId });
     return respond(result, (task) => jsonResponse(200, { task: taskDto(task) }));
   });
 

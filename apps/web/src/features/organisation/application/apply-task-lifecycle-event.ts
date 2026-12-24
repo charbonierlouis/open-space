@@ -34,8 +34,10 @@ export class ApplyTaskLifecycleEvent {
       if (!known) return ok({ outcome: "ignored" });
       // `started` verrouille dans l'ordre bureau, agent puis tâche (comme `AssignTask`) : le bureau
       // sérialise le démarrage avec `UpdateOffice` (changement de dossier de travail).
-      if (event.type === "started") await tx.offices.getForUpdate(known.officeId);
-      const agent = event.type === "started" ? await tx.agents.getForUpdate(event.agentId) : null;
+      // Une tâche de groupe (#415) lit aussi l'agent de l'événement : il peut l'avoir gardée en cours.
+      const needsAgent = event.type === "started" || known.groupId !== null;
+      if (needsAgent) await tx.offices.getForUpdate(known.officeId);
+      const agent = needsAgent ? await tx.agents.getForUpdate(event.agentId) : null;
       const task = await tx.tasks.getForUpdate(event.taskId);
       if (!task) return ok({ outcome: "ignored" });
       const run = await tx.workflowRuns.getActiveByTask(task.id);

@@ -1,5 +1,6 @@
 import type { Id, SkillLevels, StepKind, ToolApprovalPolicy } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { AgentGroup } from "./agent-group";
 import { protectOfficeGuidelines, renderSessionPrompt } from "./agent-prompt";
 import type { OrganisationContext } from "./agent-task-creation";
 import { isCeoAgent } from "./ceo";
@@ -51,12 +52,35 @@ export function dispatchView<T extends Pick<Task, "status">>(
   return step === "paused" ? [] : [{ ...task, status: "todo" }];
 }
 
+/** Ce que la répartition lit d'un groupe : ses membres, dans l'ordre affiché. */
+export type DispatchGroup = Pick<AgentGroup, "id" | "memberIds">;
+
 /**
- * Tâches à envoyer au bridge, dans l'ordre. Une tâche est choisie si elle est `todo` avec un agent
- * présent dans le bureau (existant) de la tâche, sans réservation active, que son agent est libre
- * (aucune tâche en cours ou qui tourne ailleurs, aucune réservation active) et qu'elle n'a pas de motif bloquant (échec,
- * session perdue, refus définitif : il faut un `retry`). Bornes : une tâche par agent (la plus
- * ancienne) et au plus `capacity − tâches en cours (ou qui tournent ailleurs) − réservations actives`.
+ * Qui peut prendre la tâche, par ordre de préférence. Confiée à un agent : lui seul. Confiée à un
+ * groupe (#415) : tous ses membres, sauf si un membre l'a déjà eue (retour de revue, réponse à sa
+ * question), auquel cas lui seul. Une réservation expirée ne compte pas : l'agent n'a jamais démarré.
+ */
+export function taskCandidates(
+  task: Pick<Task, "agentId" | "groupId" | "attempt">,
+  groups: readonly DispatchGroup[],
+  now: number,
+): readonly Id[] {
+  if (task.groupId === null) return task.agentId === null ? [] : [task.agentId];
+  const members = groups.find((group) => group.id === task.groupId)?.memberIds ?? [];
+  const expired = task.attempt !== null && !isClaimLive(task, now);
+  return task.agentId !== null && !expired && members.includes(task.agentId)
+    ? [task.agentId]
+    : members;
+}
+
+/**
+ * Tâches à envoyer au bridge, dans l'ordre, chacune avec l'agent qui la prend. Une tâche est choisie
+ * si elle est `todo`, sans réservation active ni motif bloquant (échec, session perdue, refus
+ * définitif : il faut un `retry`), et si l'un de ses candidats (`taskCandidates`) est présent dans le
+ * bureau (existant) de la tâche et libre (aucune tâche en cours ou qui tourne ailleurs, aucune
+ * réservation active). Un seul parcours, de la plus ancienne à la plus récente : le premier candidat
+ * libre la prend, et n'est plus libre pour les suivantes. Au plus `capacity − tâches en cours (ou qui
+ * tournent ailleurs) − réservations actives`.
  */
 export function selectDispatchable(
   allTasks: readonly Task[],
@@ -64,6 +88,7 @@ export function selectDispatchable(
   offices: readonly Pick<Office, "id" | "workingDirectory">[],
   capacity: number,
   now: number,
+  groups: readonly DispatchGroup[] = [],
 ): Task[] {
   // Une question ouverte (#327) suspend la tâche : jamais envoyée, et sans session elle n'occupe ni son
   // agent ni la capacité (comme un workflow en pause).
@@ -88,23 +113,23 @@ export function selectDispatchable(
     .filter(
       (task) =>
         task.status === "todo" &&
-        task.agentId !== null &&
-        !ceoIds.has(task.agentId) &&
-        !busyAgents.has(task.agentId) &&
         !isClaimLive(task, now) &&
         officeIds.has(task.officeId) &&
-        agentOffice.get(task.agentId) === task.officeId &&
         (task.failure === null || !isBlockingFailure(task.failure)),
     )
     .sort(byAge);
 
-  const oldestPerAgent = new Map<Id, Task>();
+  const chosen: Task[] = [];
   for (const task of eligible) {
-    if (task.agentId !== null && !oldestPerAgent.has(task.agentId)) {
-      oldestPerAgent.set(task.agentId, task);
-    }
+    if (chosen.length === budget) break;
+    const agentId = taskCandidates(task, groups, now).find(
+      (id) => !ceoIds.has(id) && !busyAgents.has(id) && agentOffice.get(id) === task.officeId,
+    );
+    if (agentId === undefined) continue;
+    busyAgents.add(agentId);
+    chosen.push(task.agentId === agentId ? task : { ...task, agentId });
   }
-  return [...oldestPerAgent.values()].sort(byAge).slice(0, budget);
+  return chosen;
 }
 
 /**
@@ -117,13 +142,14 @@ export function selectDispatchable(
 export type DispatchWaitReason = "waiting_for_project";
 
 export function dispatchWaitReason(
-  task: Pick<Task, "status" | "agentId">,
+  task: Pick<Task, "status" | "agentId"> & Partial<Pick<Task, "groupId">>,
   office: Pick<Office, "workingDirectory">,
   awaitingStep = false,
 ): DispatchWaitReason | null {
   // Une étape de workflow en attente de départ laisse sa tâche « En cours » : elle compte comme « à faire ».
   const pending = task.status === "todo" || (task.status === "in_progress" && awaitingStep);
-  return pending && task.agentId !== null && !hasProject(office) ? "waiting_for_project" : null;
+  const assigned = task.agentId !== null || (task.groupId ?? null) !== null;
+  return pending && assigned && !hasProject(office) ? "waiting_for_project" : null;
 }
 
 export const FEEDBACK_START = "--- Retour de la relecture ---";

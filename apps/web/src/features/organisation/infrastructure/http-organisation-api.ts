@@ -523,6 +523,9 @@ export function toTask(raw: unknown): TaskView | null {
   if (!isString(id) || !isString(title) || !isString(description)) return null;
   if (!isString(status) || !TASK_STATUSES.includes(status as TaskStatus)) return null;
   if (!isString(officeId) || (agentId !== null && !isString(agentId))) return null;
+  // Absent (serveur plus ancien) : tâche confiée à un agent, ou au backlog.
+  const groupId = raw.groupId ?? null;
+  if (groupId !== null && !isString(groupId)) return null;
   if ((result !== null && !isString(result)) || (feedback !== null && !isString(feedback))) {
     return null;
   }
@@ -556,6 +559,7 @@ export function toTask(raw: unknown): TaskView | null {
     status: status as TaskStatus,
     officeId,
     agentId,
+    groupId,
     result,
     resultTruncated: raw.resultTruncated,
     failure,

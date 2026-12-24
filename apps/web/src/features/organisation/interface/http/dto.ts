@@ -117,6 +117,8 @@ export const taskDto = (task: Task) => ({
   status: task.status,
   officeId: task.officeId,
   agentId: task.agentId,
+  /** Groupe d'agents (#415) à qui la tâche est confiée ; `agentId` est alors le membre qui l'a prise. */
+  groupId: task.groupId,
   result: task.result,
   resultTruncated: task.resultTruncated,
   failure: task.failure,

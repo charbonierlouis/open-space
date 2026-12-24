@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, agentGroupFixture, taskFixture } from "@/testing/organisation-fixtures";
+import {
+  agentFixture,
+  agentGroupFixture,
+  taskFixture,
+} from "../../../testing/organisation-fixtures";
 import { ensureGroupDeletable } from "./agent-group";
 import type { Result } from "./result";
 import {

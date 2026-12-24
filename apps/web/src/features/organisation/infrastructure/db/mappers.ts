@@ -265,6 +265,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   status: row.status as Task["status"],
   officeId: row.officeId,
   agentId: row.agentId,
+  groupId: row.groupId,
   result: row.result,
   resultTruncated: row.resultTruncated,
   failure: row.failure,

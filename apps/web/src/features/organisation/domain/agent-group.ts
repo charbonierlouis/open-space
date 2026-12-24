@@ -5,6 +5,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
+import type { Task } from "./task";
 
 /**
  * Groupe d'agents (#413) : des agents d'un même bureau qui savent faire le même travail. Un agent
@@ -115,4 +116,25 @@ export function reviseAgentGroup(
   const kept = group.memberIds.filter((id) => members.value.includes(id));
   const added = members.value.filter((id) => !group.memberIds.includes(id));
   return ok({ ...group, name: name.value, memberIds: [...kept, ...added], updatedAt: now });
+}
+
+/** Titres cités dans le refus de suppression ; au-delà, « et N autres ». */
+const MAX_LISTED_TASKS = 3;
+
+/**
+ * Supprimer un groupe (#415) : refusé tant que des tâches pas encore terminées lui sont confiées, en
+ * les nommant. `tasks` : les tâches du groupe. Celles déjà terminées perdent seulement sa mention.
+ */
+export function ensureGroupDeletable(
+  tasks: readonly Pick<Task, "title" | "status">[],
+): Result<void, OrganisationError> {
+  const open = tasks.filter((task) => task.status !== "done");
+  if (open.length === 0) return ok(undefined);
+  const listed = open.slice(0, MAX_LISTED_TASKS).map((task) => `« ${task.title} »`);
+  const more = open.length - listed.length;
+  const names = `${listed.join(", ")}${more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""}`;
+  return conflict(
+    "group_has_open_tasks",
+    `Ce groupe a encore des tâches : ${names}. Terminez-les ou confiez-les à un autre destinataire.`,
+  );
 }

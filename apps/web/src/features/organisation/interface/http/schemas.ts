@@ -224,12 +224,20 @@ export const customProfileCreateSchema = z.strictObject({
 
 // --- Tâches --------------------------------------------------------------------------------------
 
-export const taskCreateSchema = z.strictObject({
-  officeId: id,
-  title: z.string(),
-  description: z.string(),
-  agentId: id.nullable().optional(),
-});
+/** Une tâche est confiée à un agent ou à un groupe (#415), jamais aux deux. */
+const oneAssignee = (value: { agentId?: string | null; groupId?: string | null }) =>
+  !value.agentId || !value.groupId;
+const ONE_ASSIGNEE = "Choisissez un agent ou un groupe, pas les deux.";
+
+export const taskCreateSchema = z
+  .strictObject({
+    officeId: id,
+    title: z.string(),
+    description: z.string(),
+    agentId: id.nullable().optional(),
+    groupId: id.nullable().optional(),
+  })
+  .refine(oneAssignee, ONE_ASSIGNEE);
 /**
  * Suite d'une étape d'un workflow créé par un agent (#213) : « Terminer » ou une autre étape. Forme
  * seulement ; l'existence de l'étape est une règle du domaine.
@@ -296,9 +304,10 @@ export const agentActionRequestSchema = z.strictObject({
   ]),
 });
 export const taskUpdateSchema = z
-  .strictObject({ title: z.string(), description: z.string(), agentId: id.nullable() })
+  .strictObject({ title: z.string(), description: z.string(), agentId: id.nullable(), groupId: id })
   .partial()
-  .refine(nonEmpty, NON_EMPTY);
+  .refine(nonEmpty, NON_EMPTY)
+  .refine((value) => value.agentId === undefined || value.groupId === undefined, ONE_ASSIGNEE);
 /**
  * `feedback` (retour de relecture) n'existe que pour `rework` ; sa longueur est une règle du domaine.
  * Toute autre action le refuse (clé inconnue).

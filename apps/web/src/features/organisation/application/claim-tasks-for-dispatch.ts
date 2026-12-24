@@ -82,21 +82,23 @@ export class ClaimTasksForDispatch {
         (task): Task[] => dispatchView(task, stepState(runs.get(task.id))),
       );
       const allOffices = await tx.offices.list();
-      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
+      const groups = await tx.agentGroups.list();
+      const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now, groups);
       const assignments: TaskAssignment[] = [];
       const companyTools = chosen.length === 0 ? [] : await tx.tools.list();
       // Catalogue des workflows de l'entreprise (#213), lu une fois pour toutes les affectations.
       const companyWorkflows = chosen.length === 0 ? [] : await tx.workflows.list();
       for (const candidate of chosen) {
         const task = await tx.tasks.getForUpdate(candidate.id);
-        if (!task || task.agentId === null) continue;
-        const agent = await tx.agents.get(task.agentId);
+        if (!task || candidate.agentId === null) continue;
+        // L'agent choisi par la sélection : celui de la tâche, ou le membre du groupe (#415).
+        const agent = await tx.agents.get(candidate.agentId);
         const office = await tx.offices.get(task.officeId);
         if (!agent || !office) continue;
         const run = await tx.workflowRuns.getActiveByTask(task.id);
         // Revalide sur l'état verrouillé : seul cet état fait foi (la sélection date de la lecture).
         const view = dispatchView(task, stepState(run ?? undefined));
-        if (selectDispatchable(view, [agent], [office], 1, now).length === 0) continue;
+        if (selectDispatchable(view, [agent], [office], 1, now, groups).length === 0) continue;
         const attemptId = this.ids.newId();
         if (run) {
           const started = stepStarted(run, attemptId, now);
@@ -126,7 +128,7 @@ export class ClaimTasksForDispatch {
           );
           continue;
         }
-        const claimed = claimTask(task, attemptId, now);
+        const claimed = claimTask(task, attemptId, now, agent.id);
         if (!claimed.ok) continue;
         await tx.tasks.save(claimed.value);
         const tools = effectiveTools(companyTools, office, agent);

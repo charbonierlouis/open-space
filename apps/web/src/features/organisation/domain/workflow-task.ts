@@ -37,6 +37,7 @@ export function beginWorkflowTask(
     ...task,
     status: "in_progress",
     agentId: agent.id,
+    groupId: null,
     officeId: agent.officeId,
     attempt: null,
     failure: null,
@@ -58,6 +59,7 @@ export function advanceWorkflowTask(task: Task, agent: AgentRef, now: number): T
   return {
     ...task,
     agentId: agent.id,
+    groupId: null,
     officeId: agent.officeId ?? task.officeId,
     attempt: null,
     failure: null,

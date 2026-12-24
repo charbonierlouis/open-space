@@ -470,6 +470,8 @@ export const tasks = pgTable(
     // Vidé par `AgentRepository.delete` avant la suppression de l'agent (la clé composite ne peut pas
     // faire « SET NULL » sans toucher à company_id).
     agentId: uuid("agent_id"),
+    // Groupe à qui la tâche est confiée (#415) ; nul pour une tâche confiée à un agent ou au backlog.
+    groupId: uuid("group_id"),
     result: text("result"),
     resultTruncated: boolean("result_truncated").notNull(),
     failure: jsonb("failure").$type<TaskFailure>(),
@@ -519,6 +521,11 @@ export const tasks = pgTable(
       columns: [table.companyId, table.agentId],
       foreignColumns: [agents.companyId, agents.id],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "tasks_company_group_fk",
+      columns: [table.companyId, table.groupId],
+      foreignColumns: [agentGroups.companyId, agentGroups.id],
+    }).onDelete("restrict"),
     // Cible de la clé étrangère composite des exécutions de workflow (#73).
     unique("tasks_company_id_id_unique").on(table.companyId, table.id),
     foreignKey({
@@ -556,6 +563,7 @@ export const tasks = pgTable(
     index("tasks_company_id_idx").on(table.companyId),
     index("tasks_office_id_status_idx").on(table.officeId, table.status),
     index("tasks_agent_id_idx").on(table.agentId),
+    index("tasks_group_id_idx").on(table.groupId),
     check(
       "tasks_status_check",
       sql`${table.status} IN ('backlog', 'todo', 'in_progress', 'review', 'done')`,

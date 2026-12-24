@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DISPATCH_LEASE_MS } from "@open-space/shared/domain";
 import {
   agentFixture,
   agentGroupFixture,
@@ -12,6 +11,7 @@ import {
   createOrganisationWorld,
   type OrganisationWorld,
 } from "../../../testing/organisation-world";
+import { DISPATCH_LEASE_MS } from "../domain/task";
 import { ApplyTaskLifecycleEvent } from "./apply-task-lifecycle-event";
 import { AssignTask } from "./assign-task";
 import { ChangeTaskStatus } from "./change-task-status";
