@@ -278,8 +278,8 @@ export function stepAgentProblem(
 /**
  * Lance une exécution. Un workflow par défaut est générique (sans agent) : il se duplique d'abord. Pour
  * un workflow de l'entreprise, chaque étape désigne un agent embauché (pas le CEO) rangé dans un bureau, ou
- * un groupe qui a au moins un membre (#417) ; sinon le lancement est refusé, l'erreur désignant l'étape (`steps.N.agentId`). L'affectation est
- * l'instantané des étapes : elle ne change plus pour cette exécution.
+ * un groupe qui a au moins un membre (#417) ; sinon le lancement est refusé, l'erreur désignant l'étape
+ * (`steps.N.agentId`). L'affectation est l'instantané des étapes : elle ne change plus pour cette exécution.
  */
 export function startWorkflowRun(
   { id, now }: Creation,

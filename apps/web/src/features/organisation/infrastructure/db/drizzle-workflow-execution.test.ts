@@ -7,6 +7,7 @@ import { FakeClock } from "../../../../testing/fake-clock";
 import { uid } from "../../../../testing/organisation-repository-contract";
 import {
   agentFixture,
+  agentGroupFixture,
   officeFixture,
   taskFixture,
 } from "../../../../testing/organisation-fixtures";
@@ -178,6 +179,49 @@ describe(
         verdict: OK,
       });
       expect(replay).toMatchObject({ ok: true, value: { outcome: "ignored" } });
+    });
+
+    it("étape confiée à un groupe (#417) : relue avec son groupe, tenue par le membre libre", async () => {
+      const { uow, deps } = await setup();
+      const group = uid("group-dev");
+      await uow.run(async (tx) => {
+        await tx.agentGroups.save(
+          agentGroupFixture({
+            id: group,
+            officeId: OFFICE_DEV,
+            memberIds: [AGENTS.developer, AGENTS["qa-tester"]],
+          }),
+        );
+        const flow = exampleWorkflow();
+        await tx.workflows.save({
+          ...flow,
+          steps: flow.steps.map((step) =>
+            step.id === "develop" ? { ...step, agentId: null, groupId: group } : step,
+          ),
+        });
+        await tx.tasks.save(
+          taskFixture({
+            id: uid("busy"),
+            officeId: OFFICE_DEV,
+            agentId: AGENTS.developer,
+            status: "in_progress",
+            attempt: { id: uid("attempt"), claimedAt: 1_000 },
+          }),
+        );
+      });
+      const started = await new StartWorkflowRun(...deps).execute(TASK, { workflowId: EXAMPLE });
+      expect(started.ok).toBe(true);
+      expect(await uow.run((tx) => tx.tasks.get(TASK))).toMatchObject({
+        status: "in_progress",
+        agentId: null,
+        groupId: group,
+      });
+      const claimed = await new ClaimTasksForDispatch(...deps).execute(5);
+      expect(claimed).toMatchObject({ ok: true, value: [{ agent: { id: AGENTS["qa-tester"] } }] });
+      const run = await uow.run((tx) => tx.workflowRuns.getActiveByTask(TASK));
+      expect(run?.steps[0]).toMatchObject({ agentId: null, groupId: group });
+      expect(run?.steps[1]).not.toHaveProperty("groupId");
+      expect(run?.history).toMatchObject([{ agentId: AGENTS["qa-tester"], issue: "running" }]);
     });
 
     it("un seul workflow actif par tâche, même contre l'index unique de la base", async () => {

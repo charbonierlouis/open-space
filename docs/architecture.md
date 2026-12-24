@@ -1126,6 +1126,16 @@ au premier membre libre dans l'ordre du groupe ; la réservation fixe cet agent,
   bureau dont le démarrage ou la fin arrive, même s'il n'est pas celui de la dernière réservation.
 - **Suppression du groupe** refusée (`group_has_open_tasks`) tant qu'une tâche non terminée le désigne ; les
   tâches terminées perdent sa mention (`detachGroup`).
+- **Étape de workflow confiée à un groupe (#417)** : `WorkflowStep.groupId` à la place d'`agentId` (qui vaut
+  alors `null`) ; absent d'une étape d'agent, dont le JSON ne change pas (aucune migration). `stepHolder`
+  (`domain/workflow-run.ts`) dit qui tient l'étape : au lancement, la tâche est « En cours » chez le groupe,
+  **sans agent** ; la répartition le choisit quand l'étape démarre et l'inscrit dans `history`. Dans une
+  boucle, l'étape revient à celui qui l'avait tenue, quitte à l'attendre ; un contrôle passe d'abord à un
+  autre membre libre que l'auteur du travail (`authorToAvoid`), sinon à l'auteur ; « Relancer » rend l'étape
+  à tout le groupe. Groupe supprimé : étape « à réparer ». Groupe vide : enregistrable, lancement refusé, et
+  une exécution en cours passe en pause avec son motif.
+- **Lancement par un agent** : le protocole attend l'agent de la première étape ; pour un groupe,
+  `firstStepAgentId` annonce son premier membre, sans le réserver.
 - **Retour arrière** : avant de remettre en ligne une version sans groupes, lancer
   `apps/web/scripts/rollback-group-tasks.sql`, qui renvoie au backlog les tâches de groupe en attente.
 
@@ -3363,7 +3373,7 @@ cookie valide peut écrire (il est alors l'utilisateur).
   grand public (« étape », « si c'est bon / si ce n'est pas bon ») ; jamais « graphe », « nœud »,
   « transition ». Invariants (`checkWorkflowDraft`, messages en français, `field` précis) : au moins une
   étape et au plus 20, titre 1 à 80 caractères, consignes 1 à 4000, description au plus 500, identifiants
-  d'étape uniques (1 à 40 caractères `[A-Za-z0-9_-]`), un agent par étape, départ défini et existant, toutes les
+  d'étape uniques (1 à 40 caractères `[A-Za-z0-9_-]`), un agent ou un groupe (#417) par étape, départ défini et existant, toutes les
   suites existent, **aucune étape inaccessible** depuis le départ, **toute boucle passe par un contrôle**
   (un cycle composé uniquement d'étapes de travail est refusé), `maxLoops` entier de 1 à 10. **Une étape désigne
   directement un agent de l'entreprise** (`agentId`, #74), plus un « rôle d'étape » : `checkWorkflowDraft` exige
