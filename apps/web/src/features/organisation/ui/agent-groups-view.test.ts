@@ -6,11 +6,13 @@ import {
   taskFixture,
 } from "@/testing/organisation-fixtures";
 import {
+  assignedMessage,
   availabilityLine,
   choiceLine,
   deletionView,
   describeGroupFailure,
   groupCards,
+  groupChoices,
   groupOffices,
   groupsSummary,
   leavingGroupsNotice,
@@ -202,5 +204,43 @@ describe("échecs et avertissement", () => {
     );
     expect(leavingGroupsNotice(lina, "a", [devs])).toBeNull();
     expect(leavingGroupsNotice(agentFixture({ id: "z" }), "b", [devs])).toBeNull();
+  });
+});
+
+describe("groupe comme destinataire (#416)", () => {
+  it("les groupes du bureau, avec leurs libres ; un groupe vide est montré avec sa raison", () => {
+    const ghosts = agentGroupFixture({ id: "g4", officeId: "a", name: "Fantômes", memberIds: [] });
+    const busy = taskFixture({ status: "in_progress", agentId: "sam" });
+    expect(
+      groupChoices({
+        task: { officeId: "a", groupId: "g1" },
+        groups: [devs, writers, ghosts],
+        tasks: [busy],
+      }),
+    ).toEqual([
+      {
+        groupId: "g1",
+        name: "Développeurs",
+        text: "2 membres, dont 1 libre",
+        tone: "success",
+        disabled: false,
+        current: true,
+      },
+      {
+        groupId: "g4",
+        name: "Fantômes",
+        text: "Aucun membre : ajoutez un agent",
+        tone: "warning",
+        disabled: true,
+        current: false,
+      },
+    ]);
+  });
+
+  it("annonce : confiée à un agent ou à un groupe", () => {
+    expect(assignedMessage("Tarifs", { agent: "Lina" })).toBe("« Tarifs » est confiée à Lina.");
+    expect(assignedMessage("Tarifs", { group: "Développeurs" })).toBe(
+      "« Tarifs » est confiée au groupe « Développeurs » : le premier agent libre la prend.",
+    );
   });
 });
