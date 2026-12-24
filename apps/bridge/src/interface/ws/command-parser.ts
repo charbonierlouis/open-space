@@ -81,6 +81,7 @@ import type {
 } from "../../domain/organisation/organisation-context";
 import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { truncate } from "./truncate";
+import { parseAgentChat, parseAgentChatCancel, type AgentChatCommand } from "./agent-chat-parser";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
 import type { ToolRef } from "../../domain/tools/tool-ref";
 import { parseToolRef, parseToolRefs } from "./tool-ref-parser";
@@ -96,6 +97,7 @@ export type ParsedCommand =
   /** `ceo.decide` lisible (requestId, task.id) mais hors contrat : refusé en `invalid_request`. */
   | { kind: "decideCeoInvalid"; requestId: Id; taskId: Id; message: string }
   /** `ceo.message` (#126) : discussion avec le CEO. */
+  | AgentChatCommand
   | { kind: "chatWithCeo"; request: CeoChatRequest }
   /** `ceo.message` lisible (requestId) mais hors contrat : refusé en `invalid_request`. */
   | { kind: "chatWithCeoInvalid"; requestId: Id; message: string }
@@ -960,6 +962,10 @@ export function parseAppCommand(raw: string): ParseResult {
       return parseCeoMessage(data, raw);
     case "ceo.chat_cancel":
       return parseCeoChatCancel(data);
+    case "agent.chat":
+      return parseAgentChat(data, raw);
+    case "agent.chat_cancel":
+      return parseAgentChatCancel(data);
     case "task.assign": {
       // Validation de forme uniquement : le confinement de workingDirectory à la racine
       // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).

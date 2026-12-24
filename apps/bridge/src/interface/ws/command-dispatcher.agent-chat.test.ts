@@ -36,6 +36,7 @@ function setup() {
     decideCeo: { execute: () => Promise.resolve(), reject: () => {} },
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
+    chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     chatWithAgent: {
       execute: (connectionId, request, emit) => {
         calls.push(["execute", connectionId, request.requestId]);

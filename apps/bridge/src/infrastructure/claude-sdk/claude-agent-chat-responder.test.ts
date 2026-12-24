@@ -7,6 +7,11 @@ import { ClaudeAgentChatResponder } from "./claude-agent-chat-responder";
 
 const session = (message = "Bonjour") => ({ ...agentChatRequest({ message }), cwd: "/p" });
 const success = { type: "result", subtype: "success", is_error: false, result: "ok" };
+const searchCall = {
+  type: "assistant",
+  parent_tool_use_id: null,
+  message: { content: [{ type: "tool_use", id: "t1", name: "Grep", input: {} }] },
+};
 const toolResult = (content: string) => ({
   type: "user",
   parent_tool_use_id: null,
@@ -139,7 +144,7 @@ describe("ClaudeAgentChatResponder", () => {
   });
 
   it("abandonne la réponse si un nom sensible atteint quand même le modèle", async () => {
-    const { queryFn } = fakeQuery([toolResult("Found 1 file\nsrc/.env"), success]);
+    const { queryFn } = fakeQuery([searchCall, toolResult("Found 1 file\nsrc/.env"), success]);
     await expect(
       new ClaudeAgentChatResponder(queryFn).respond(
         session(),

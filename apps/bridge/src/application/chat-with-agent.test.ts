@@ -3,34 +3,44 @@ import {
   MAX_AGENT_CHAT_DELTA_LENGTH,
   MAX_AGENT_CHAT_REPLY_LENGTH,
 } from "@open-space/shared/domain";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAX_AGENT_CHATS_PER_BRIDGE } from "../domain/agent-chat/agent-chat-limits";
 import type { AgentChatEvent } from "../domain/agent-chat/events";
 import { agentChatRequest } from "../testing/agent-chat-fixtures";
 import { FakeAgentChatResponder } from "../testing/fake-agent-chat-responder";
 import { FakeLogger } from "../testing/fake-logger";
-import { InMemoryWorkspaceFileSystem } from "../testing/in-memory-workspace-file-system";
 import { ManualScheduler } from "../testing/manual-scheduler";
 import { ChatWithAgent } from "./chat-with-agent";
 import { AgentChatUsageLimitError } from "./ports/agent-chat-responder";
+import type { WorkspaceFileSystem } from "./ports/workspace-file-system";
+
+const root = path.resolve("/racine");
+const project = path.join(root, "projet");
+
+/** Faux minimal, indépendant de la plateforme : la racine et un seul bureau existent. */
+const fs = {
+  realPath: (target: string) =>
+    [root, project].includes(path.resolve(target)) ? path.resolve(target) : null,
+  isDirectory: () => true,
+} as unknown as WorkspaceFileSystem;
 
 function setup() {
   const responder = new FakeAgentChatResponder();
   const scheduler = new ManualScheduler();
   const logger = new FakeLogger();
-  const fs = new InMemoryWorkspaceFileSystem().addDir("/racine/projet");
   const chat = new ChatWithAgent({
     responder,
     scheduler,
     logger,
     fs,
-    workspaceRoot: "/racine",
+    workspaceRoot: root,
   });
   const emitted: AgentChatEvent[] = [];
   const emit = (event: AgentChatEvent) => emitted.push(event);
   const start = (requestId = "m1", agentId = "a1", connectionId = "c1") =>
     chat.execute(connectionId, agentChatRequest({ requestId, agentId }), emit);
-  return { responder, scheduler, logger, fs, chat, emitted, emit, start };
+  return { responder, scheduler, logger, chat, emitted, emit, start };
 }
 
 const failed = (requestId: string, reason: string) =>
@@ -41,7 +51,7 @@ describe("ChatWithAgent", () => {
     const { responder, start, emitted } = setup();
     const done = start();
     const { session, hooks, resolve } = responder.calls[0]!;
-    expect(session.cwd).toBe("/racine/projet");
+    expect(session.cwd).toBe(project);
     hooks.onText("Bonjour\u0007");
     resolve();
     await done;
@@ -66,13 +76,12 @@ describe("ChatWithAgent", () => {
   });
 
   it.each(["absent", "../ailleurs"])(
-    "refuse le dossier %s sans le créer ni ouvrir de session",
+    "refuse le dossier %s sans ouvrir de session (le faux ne sait rien créer)",
     async (workingDirectory) => {
-      const { chat, responder, fs, emit, emitted } = setup();
+      const { chat, responder, emit, emitted } = setup();
       await chat.execute("c1", agentChatRequest({ workingDirectory }), emit);
       expect(emitted).toEqual([failed("m1", "project_unavailable")]);
       expect(responder.calls).toEqual([]);
-      expect(fs.created).toEqual([]);
     },
   );
 
@@ -96,7 +105,8 @@ describe("ChatWithAgent", () => {
   it("arrête au bout du délai", () => {
     const { start, scheduler, emitted, responder } = setup();
     void start();
-    scheduler.advance(AGENT_CHAT_TIMEOUT_MS);
+    expect(scheduler.pendingDelays).toEqual([AGENT_CHAT_TIMEOUT_MS]);
+    scheduler.fireAll();
     expect(emitted).toEqual([failed("m1", "timeout")]);
     expect(responder.calls[0]!.signal.aborted).toBe(true);
   });
