@@ -242,3 +242,18 @@ describe("agentLiveView : limite d'utilisation (#15)", () => {
     expect(v.footer).toBe("Aujourd'hui : 1 h 12 de travail · 42 % de l'utilisation");
   });
 });
+
+describe("« Interrompre » avant le démarrage (#467)", () => {
+  it("n'est pas proposé tant que la session n'a pas démarré", () => {
+    const waiting = view({ tasks: [task({ notStarted: true })], activity: undefined });
+    expect(waiting.current?.interruptible).toBe(false);
+  });
+
+  it("est proposé une fois la session démarrée", () => {
+    expect(view({ activity: undefined }).current?.interruptible).toBe(true);
+  });
+
+  it("est proposé dès que la session agit, même si l'exécution n'est pas encore relue", () => {
+    expect(view({ tasks: [task({ notStarted: true })] }).current?.interruptible).toBe(true);
+  });
+});
