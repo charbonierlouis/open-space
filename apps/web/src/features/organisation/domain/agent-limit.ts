@@ -1,12 +1,13 @@
+import { DEFAULT_AGENT_LIMIT } from "@open-space/shared/domain";
 import { invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 
 // Nombre maximal d'agents au travail en même temps dans une entreprise (#396). À ne pas confondre avec
-// la capacité de l'ordinateur relié (`DEFAULT_MAX_CONCURRENT_AGENTS` du shared kernel), annoncée par
+// la capacité de l'ordinateur relié (`DEFAULT_BRIDGE_CAPACITY` du shared kernel), annoncée par
 // le bridge : les deux ont leur propre défaut.
 export const MIN_AGENT_LIMIT = 1;
 export const MAX_AGENT_LIMIT = 10;
-export const DEFAULT_AGENT_LIMIT = 3;
+export { DEFAULT_AGENT_LIMIT };
 
 /** Limite valide : un entier de 1 à 10. */
 export function agentLimit(value: number): Result<number, OrganisationError> {

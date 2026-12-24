@@ -30,10 +30,17 @@ export interface TaskUsage {
 }
 
 /**
- * Nombre maximal de sessions d'agents exécutées en parallèle par défaut. Le bridge le rend
- * configurable via la variable d'environnement `OPEN_SPACE_MAX_CONCURRENT_AGENTS`.
+ * Défaut du réglage « agents au travail en même temps » d'une entreprise (#396), appliqué par le
+ * serveur à la répartition. Distinct de `DEFAULT_BRIDGE_CAPACITY`.
  */
-export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
+export const DEFAULT_AGENT_LIMIT = 3;
+
+/**
+ * Capacité par défaut de l'ordinateur relié : nombre maximal de sessions d'agents simultanées que le
+ * bridge accepte et annonce, configurable par `OPEN_SPACE_MAX_CONCURRENT_AGENTS`. C'est un plafond
+ * local : le réglage de l'entreprise, plus bas par défaut, décide du nombre d'agents lancés.
+ */
+export const DEFAULT_BRIDGE_CAPACITY = 10;
 
 /**
  * Forme d'un identifiant de modèle du SDK (`claude-sonnet-4-5`, `opus`, `us.anthropic…:0`) : commence
@@ -69,7 +76,7 @@ export type TaskRejectionReason =
   | "agent_busy"
   /** Une tâche portant ce `taskId` est déjà en cours (sur cet agent ou un autre). */
   | "task_already_running"
-  /** `DEFAULT_MAX_CONCURRENT_AGENTS` (ou la limite configurée) sessions sont déjà actives. */
+  /** `DEFAULT_BRIDGE_CAPACITY` (ou la limite configurée) sessions sont déjà actives. */
   | "capacity_reached"
   /** `workingDirectory` hors de la racine autorisée, inexistant ou n'étant pas un dossier. */
   | "invalid_working_directory";

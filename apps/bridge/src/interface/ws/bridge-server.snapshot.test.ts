@@ -178,7 +178,7 @@ describe("bridge.snapshot via WebSocket", () => {
 
     const late = await authed(s.port);
     const snapshot = snapshotOf(late)!;
-    expect(snapshot.capacity).toBe(3);
+    expect(snapshot.capacity).toBe(10);
     expect(snapshot.finished).toEqual([]);
     expect(snapshot.running).toEqual([
       {

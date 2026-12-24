@@ -311,7 +311,7 @@ packages/shared/src/
     sessions.ts      AgentActivity, TaskUsage, TaskRejectionReason, TaskFailureReason,
                      TASK_FAILURE_REASONS, ClaudeLoginFailureReason,
                      CLAUDE_LOGIN_FAILURE_REASONS (#216),
-                     DEFAULT_MAX_CONCURRENT_AGENTS, MODEL_ID_PATTERN (#5), StepKind,
+                     DEFAULT_AGENT_LIMIT, DEFAULT_BRIDGE_CAPACITY (#410), MODEL_ID_PATTERN (#5), StepKind,
                      StepOutcome, StepVerdict, STEP_KINDS, STEP_OUTCOMES, DEFAULT_STEP_KIND,
                      MAX_STEP_VERDICT_COMMENT_LENGTH, MISSING_VERDICT_COMMENT (#72),
                      MODEL_ALIASES, ModelAlias (#125)
@@ -385,7 +385,8 @@ packages/shared/src/
   de main), `HANDSHAKE_TIMEOUT_MS`, `HEARTBEAT_TIMEOUT_MS` (chien de garde web, refus
   `handshake_timeout`), `HEARTBEAT_INTERVAL_MS` (dont `HEARTBEAT_TIMEOUT_MS` dérive : le domaine
   ne pouvant pas importer `contracts/`, la période vit avec le délai) et
-  `DEFAULT_MAX_CONCURRENT_AGENTS` (capacité par défaut) vont dans
+  `DEFAULT_BRIDGE_CAPACITY` (capacité par défaut du bridge, 10) et `DEFAULT_AGENT_LIMIT` (défaut du
+  réglage de l'entreprise, 3) vont dans
   `shared/domain` (`connection.ts`, `sessions.ts`), **pas** injectées par la racine de composition.
   Raison : ce sont des règles du langage ubiquitaire que les deux apps doivent partager à l'identique
   (une version ou un délai qui diverge entre web et bridge est un bug), pas des réglages
