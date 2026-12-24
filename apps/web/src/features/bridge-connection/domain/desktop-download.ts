@@ -49,3 +49,11 @@ export function downloadOffer(platform: Platform): DownloadOffer {
     others: DESKTOP_SYSTEMS.filter((system) => system !== platform),
   };
 }
+
+/** Ce que la fenêtre de liaison affiche (#252) ; un système non détecté vaut un ordinateur. */
+export type DeviceKind = "detecting" | "mobile" | "computer";
+
+export function deviceKind(offer: DownloadOffer | null): DeviceKind {
+  if (offer === null) return "detecting";
+  return offer.kind === "mobile" ? "mobile" : "computer";
+}

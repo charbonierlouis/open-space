@@ -5,6 +5,7 @@ import {
   isTokenTooLong,
   isValidPort,
   pairingAfterConnect,
+  pairingCodeFrom,
   parsePairingInput,
 } from "./pairing";
 
@@ -124,4 +125,17 @@ describe("pairingAfterConnect : appairage affiché après une demande de connexi
       port: 4400,
     });
   });
+});
+
+describe("pairingCodeFrom (#252)", () => {
+  it.each(["K7M4QX", "K7M-4QX", "k7m 4qx", "  k7m-4qx  "])("accepte « %s »", (raw) => {
+    expect(pairingCodeFrom(raw)).toBe("K7M4QX");
+  });
+
+  it.each(["", "   ", "K7M", "K7M-4QXZ", "K7M-4Q!", "un-long-code-durable-colle-ici"])(
+    "refuse « %s »",
+    (raw) => {
+      expect(pairingCodeFrom(raw)).toBeNull();
+    },
+  );
 });
