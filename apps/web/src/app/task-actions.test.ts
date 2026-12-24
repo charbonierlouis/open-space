@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { err, ok } from "@/features/organisation/domain/result";
 import { taskFixture } from "@/testing/organisation-fixtures";
-import { answeringThenDispatch, requestingDispatch, type BoardActions } from "./task-actions";
+import {
+  answeringThenDispatch,
+  requestingDispatch,
+  type BoardActions,
+  limitThenDispatch,
+} from "./task-actions";
 
 const view = (({ attempt: _attempt, ...rest }) => (void _attempt, rest))(taskFixture());
 
@@ -74,5 +79,17 @@ describe("requestingDispatch : la répartition est demandée après un travail c
     await actions.updateTask("t", { title: "x" });
     expect(await actions.deleteTask("t")).toEqual(ok(undefined));
     expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("limitThenDispatch : nombre d'agents au travail (#411)", () => {
+  it("demande une répartition après un enregistrement réussi, jamais après un échec", async () => {
+    const requestDispatch = vi.fn();
+    const failed = { ok: false, error: { kind: "unavailable" } } as const;
+    expect(await limitThenDispatch(async () => failed, requestDispatch)(8)).toEqual(failed);
+    expect(requestDispatch).not.toHaveBeenCalled();
+    const saved = { ok: true, value: "entreprise" } as const;
+    expect(await limitThenDispatch(async () => saved, requestDispatch)(8)).toEqual(saved);
+    expect(requestDispatch).toHaveBeenCalledTimes(1);
   });
 });

@@ -39,6 +39,8 @@ export interface UseCompany {
   rename: (name: string) => Promise<Result<CompanyView, CompanyApiFailure>>;
   /** Règle « Laisser le CEO confier directement » ; le réglage affiché suit le succès. */
   setCeoAutoAssign: (enabled: boolean) => Promise<Result<CompanyView, CompanyApiFailure>>;
+  /** Nombre d'agents au travail en même temps (#411) ; la valeur affichée suit le succès. */
+  setAgentLimit: (limit: number) => Promise<Result<CompanyView, CompanyApiFailure>>;
   /** La fenêtre d'accueil a été vue : elle ne reviendra pas sur cet appareil. */
   acknowledgeWelcome: () => void;
 }
@@ -132,14 +134,24 @@ export function CompanyProvider({
     [services, router],
   );
 
+  const setAgentLimit = useCallback(
+    async (limit: number) => {
+      const result = await services.setAgentLimit.execute(limit);
+      if (result.ok) dispatch({ type: "updated", company: result.value });
+      else if (result.error.kind === "unauthenticated") router.replace(SIGN_IN_URL);
+      return result;
+    },
+    [services, router],
+  );
+
   const acknowledgeWelcome = useCallback(() => {
     if (state.status === "ready") services.load.acknowledge(state.company.id);
     dispatch({ type: "welcome-acknowledged" });
   }, [services, state]);
 
   const value = useMemo(
-    () => ({ state, rename, setCeoAutoAssign, acknowledgeWelcome }),
-    [state, rename, setCeoAutoAssign, acknowledgeWelcome],
+    () => ({ state, rename, setCeoAutoAssign, setAgentLimit, acknowledgeWelcome }),
+    [state, rename, setCeoAutoAssign, setAgentLimit, acknowledgeWelcome],
   );
 
   return (

@@ -13,6 +13,7 @@ function world(outcome: CompanyOutcome = "existing") {
       name: "Studio Louis",
       claimedLegacy: outcome === "claimed_legacy",
       ceoAutoAssign: false,
+      maxConcurrentAgents: 3,
     },
     outcome,
   });
@@ -33,6 +34,7 @@ describe("LoadCompany : retrouver son entreprise au chargement", () => {
           name: "Studio Louis",
           claimedLegacy: false,
           ceoAutoAssign: false,
+          maxConcurrentAgents: 3,
         },
         welcome: null,
       },

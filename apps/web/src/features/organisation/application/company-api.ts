@@ -9,6 +9,8 @@ export interface CompanyView {
   readonly claimedLegacy: boolean;
   /** « Laisser le CEO confier directement » (#88) : appliquer la décision du CEO sans confirmation. */
   readonly ceoAutoAssign: boolean;
+  /** Nombre maximal d'agents au travail en même temps (#411), de 1 à 10. */
+  readonly maxConcurrentAgents: number;
 }
 
 /** Ce que la connexion a fait : retrouvé, créé (entreprise vide) ou données d'avant les comptes rattachées. */
@@ -41,4 +43,6 @@ export interface CompanyApi {
   rename(name: string): Promise<Result<CompanyView, CompanyApiFailure>>;
   /** Règle « Laisser le CEO confier directement » (`PATCH /api/company { ceoAutoAssign }`). */
   setCeoAutoAssign(enabled: boolean): Promise<Result<CompanyView, CompanyApiFailure>>;
+  /** Agents au travail en même temps (`PATCH /api/company { maxConcurrentAgents }`). */
+  setAgentLimit(limit: number): Promise<Result<CompanyView, CompanyApiFailure>>;
 }

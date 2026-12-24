@@ -15,6 +15,7 @@ export class FakeCompanyApi implements CompanyApi {
       name: "Mon entreprise",
       claimedLegacy: false,
       ceoAutoAssign: false,
+      maxConcurrentAgents: 3,
     },
     outcome: "existing",
   });
@@ -30,6 +31,14 @@ export class FakeCompanyApi implements CompanyApi {
     if (this.renameResult) return this.renameResult;
     return this.access.ok
       ? ok({ ...this.access.value.company, ceoAutoAssign: enabled })
+      : err(this.access.error);
+  }
+
+  async setAgentLimit(limit: number): Promise<Result<CompanyView, CompanyApiFailure>> {
+    this.calls.push(`agentLimit:${limit}`);
+    if (this.renameResult) return this.renameResult;
+    return this.access.ok
+      ? ok({ ...this.access.value.company, maxConcurrentAgents: limit })
       : err(this.access.error);
   }
 
