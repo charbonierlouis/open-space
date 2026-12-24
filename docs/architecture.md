@@ -5672,6 +5672,25 @@ bridge (`DesktopConnectorSummary`, `domain/connectors/desktop/`) restent tels qu
   le lien entre contextes passant par `src/app`. Valeurs NON fiables : `claude.login_failed.reason`
   hors union ⇒ `no_terminal` ; raisons d'échec validées par les listes exhaustives du shared kernel.
 
+### Discussion avec un agent, côté bridge (#329, #402)
+
+`agent.chat` (protocole 33) fait répondre un agent hors de toute tâche : cas d'usage
+`ChatWithAgent`, port `AgentChatResponder`, hors `SessionPool` et hors snapshot. Une réponse à la
+fois par agent, 2 par bridge, 120 s ; le dossier du bureau n'est jamais créé.
+
+**Lecture seule garantie par le bridge** (essai : `docs/essais/401-discussion-lecture-seule.md`),
+quels que soient les droits de l'agent :
+
+1. `tools: ["Read", "Glob", "Grep"]`, aucun réglage, mémoire automatique, connecteur ni sous-agent.
+2. Hook `PreToolUse` (`guard-agent-chat-tool.ts`) : confinement et chemins sensibles sur le chemin
+   réel. `canUseTool` n'est pas consulté pour les lectures.
+3. `Grep` réduit à la liste des fichiers ; hook `PostToolUse` qui **filtre** les noms trouvés, et
+   abandon de la réponse si un nom sensible atteint quand même le modèle.
+4. Aucun `@` brut dans le message : `@chemin` joindrait le fichier sans passer par la garde.
+
+À rejouer à chaque montée de version du SDK. Limites : un secret écrit dans un fichier ordinaire
+reste lisible ; un lien physique vers un secret n'est pas reconnu.
+
 ## TDD
 
 1. **Rouge** : écrire d'abord un test qui échoue pour le comportement voulu (dans `domain` ou

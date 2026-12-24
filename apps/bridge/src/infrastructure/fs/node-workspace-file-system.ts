@@ -45,6 +45,14 @@ export class NodeWorkspaceFileSystem implements WorkspaceFileSystem {
     }
   }
 
+  canonicalPath(target: string): string | null {
+    try {
+      return realpathSync.native(target);
+    } catch {
+      return null;
+    }
+  }
+
   resolveTarget(cwd: string, target: string): string | null {
     if (target.includes("\0")) return null;
     let current = path.resolve(cwd, target);
