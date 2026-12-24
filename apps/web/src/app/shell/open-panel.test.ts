@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PANEL_IDS,
   PANEL_VIEWS,
+  connectionSubtitle,
   SETTINGS_HELP,
   acceptsBuiltRoom,
   announcementHost,
@@ -185,9 +186,20 @@ describe("fenêtre « Reliez votre ordinateur » (#46)", () => {
   it("titre et sous-titre du guide, en fenêtre large, sans mot technique", () => {
     expect(PANEL_VIEWS.connection).toEqual({
       title: "Reliez votre ordinateur",
-      subtitle: "Téléchargez l'application : elle relie votre ordinateur toute seule.",
+      subtitle: "Téléchargez l'application, puis saisissez le code qu'elle affiche.",
       wide: true,
     });
+  });
+});
+
+describe("sous-titre de la liaison selon l'appareil (#252)", () => {
+  it("garde le sous-titre ordinateur, y compris pendant la détection", () => {
+    expect(connectionSubtitle("computer")).toBe(PANEL_VIEWS.connection.subtitle);
+    expect(connectionSubtitle("detecting")).toBe(PANEL_VIEWS.connection.subtitle);
+  });
+
+  it("ne propose aucun téléchargement sur mobile", () => {
+    expect(connectionSubtitle("mobile")).toBe("La liaison se fait depuis votre ordinateur.");
   });
 });
 

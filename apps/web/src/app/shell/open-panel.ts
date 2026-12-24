@@ -2,6 +2,7 @@
  * État d'ouverture des fenêtres de la coque : état d'UI pur, sans React ni navigateur.
  * Une seule fenêtre est ouverte à la fois (`null` : aucune).
  */
+import type { DeviceKind } from "@/features/bridge-connection/domain/desktop-download";
 
 export const PANEL_IDS = [
   "shop",
@@ -74,7 +75,7 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
   },
   connection: {
     title: "Reliez votre ordinateur",
-    subtitle: "Téléchargez l'application : elle relie votre ordinateur toute seule.",
+    subtitle: "Téléchargez l'application, puis saisissez le code qu'elle affiche.",
     wide: true,
   },
   workflows: {
@@ -110,6 +111,13 @@ export const PANEL_VIEWS: Record<PanelId, { title: string; subtitle: string; wid
     wide: true,
   },
 };
+
+/** Sur mobile, rien à télécharger ni à saisir : le sous-titre de la liaison change (#252). */
+export function connectionSubtitle(device: DeviceKind): string {
+  return device === "mobile"
+    ? "La liaison se fait depuis votre ordinateur."
+    : PANEL_VIEWS.connection.subtitle;
+}
 
 /** Raison pour laquelle la fenêtre ne peut pas être fermée maintenant, `undefined` si elle le peut. */
 export function closeBlockedReason(

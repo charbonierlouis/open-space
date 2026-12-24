@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DESKTOP_SYSTEMS,
   detectPlatform,
+  deviceKind,
   downloadOffer,
   type PlatformSignals,
 } from "./desktop-download";
@@ -77,5 +78,22 @@ describe("downloadOffer : téléchargement principal et autres systèmes", () =>
 
   it("ne propose aucun téléchargement sur mobile", () => {
     expect(downloadOffer("mobile")).toEqual({ kind: "mobile" });
+  });
+});
+
+describe("deviceKind (#252)", () => {
+  it("attend la détection avant de choisir l'écran", () => {
+    expect(deviceKind(null)).toBe("detecting");
+  });
+
+  it("distingue le mobile de l'ordinateur", () => {
+    expect(deviceKind(downloadOffer("mobile"))).toBe("mobile");
+    expect(deviceKind(downloadOffer("windows"))).toBe("computer");
+    expect(deviceKind(downloadOffer("mac-arm64"))).toBe("computer");
+    expect(deviceKind(downloadOffer("linux"))).toBe("computer");
+  });
+
+  it("traite un système non détecté comme un ordinateur", () => {
+    expect(deviceKind(downloadOffer("unknown"))).toBe("computer");
   });
 });
