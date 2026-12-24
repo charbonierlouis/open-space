@@ -812,6 +812,25 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("exclut à la demande les tâches terminées avant un instant, sans les supprimer (#449)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          const put = (id: string, createdAt: number, changes: Partial<Task>) =>
+            tasks.save(taskFixture({ id: uid(id), createdAt, ...changes }));
+          await put("avant", 1, { status: "done", completedAt: 999, updatedAt: 5_000 });
+          await put("borne", 2, { status: "done", completedAt: 1_000 });
+          await put("relue", 3, { status: "review", completedAt: 1 });
+          const ids = async (filter?: Parameters<typeof tasks.list>[0]) =>
+            (await tasks.list(filter)).map((t) => t.id);
+          expect(await ids({ completedSince: 1_000 })).toEqual([uid("borne"), uid("relue")]);
+          expect(await ids({ completedSince: 1_000, limit: 1 })).toEqual([uid("borne")]);
+          expect(await ids()).toEqual([uid("avant"), uid("borne"), uid("relue")]);
+          expect(await tasks.get(uid("avant"))).toMatchObject({ completedAt: 999 });
+        });
+      });
+
       it("compte les tâches engagées d'un bureau : in_progress, ou todo avec un agent", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {
