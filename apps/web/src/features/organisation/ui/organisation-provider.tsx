@@ -17,6 +17,8 @@ import {
   type OrganisationSession,
   type OrganisationState,
 } from "../application/organisation-session";
+import type { AgentGroupFailure } from "../application/agent-groups-from-browser";
+import type { AgentGroup, AgentGroupDraft } from "../domain/agent-group";
 import type { BreakRoomFailure } from "../application/break-room-from-browser";
 import type { Agent } from "../domain/agent";
 import type { BreakRoom } from "../domain/break-room";
@@ -64,6 +66,9 @@ import { composeOrganisationSession } from "./compose-organisation-session";
  * - `addOfficeGuideline(officeId, text)`, `reviseOfficeGuideline(officeId, guidelineId, text)` et
  *   `removeOfficeGuideline(officeId, guidelineId)` : consignes d'un bureau (#445) ; le bureau à jour
  *   remplace l'ancien.
+ * - `groups` (et `groupsStatus`) : groupes d'agents de tous les bureaux (#414) ; `createAgentGroup`,
+ *   `updateAgentGroup` et `deleteAgentGroup` les modifient sans rechargement ;
+ *   `assignTaskToGroup(taskId, groupId)` confie une tâche au premier membre libre.
  * - `breakRoom` : la salle de pause (#250) ou `null` ; `addBreakRoom(slot)` et `removeBreakRoom()`.
  * - `duplicateAgent(sourceId, choices)` : copie un agent dans un bureau (#444) ; même file que les
  *   recrutements.
@@ -103,6 +108,15 @@ export interface UseOrganisation extends OrganisationState {
     officeId: Id,
     guidelineId: Id,
   ) => Promise<Result<Office, OfficeGuidelineFailure>>;
+  createAgentGroup: (
+    officeId: Id,
+    draft: AgentGroupDraft,
+  ) => Promise<Result<AgentGroup, AgentGroupFailure>>;
+  updateAgentGroup: (
+    groupId: Id,
+    changes: Partial<AgentGroupDraft>,
+  ) => Promise<Result<AgentGroup, AgentGroupFailure>>;
+  deleteAgentGroup: (groupId: Id) => Promise<Result<void, AgentGroupFailure>>;
   addBreakRoom: (slot: FloorSlot) => Promise<Result<BreakRoom, BreakRoomFailure>>;
   removeBreakRoom: () => Promise<Result<void, BreakRoomFailure>>;
   hireAgent: (
@@ -137,6 +151,7 @@ export interface UseOrganisation extends OrganisationState {
   createTask: (request: TaskCreationRequest) => Promise<Result<TaskView, TaskChangeFailure>>;
   updateTask: (id: Id, changes: Partial<TaskDraft>) => Promise<Result<TaskView, TaskChangeFailure>>;
   assignTask: (id: Id, agentId: Id) => Promise<Result<TaskView, TaskChangeFailure>>;
+  assignTaskToGroup: (id: Id, groupId: Id) => Promise<Result<TaskView, TaskChangeFailure>>;
   unassignTask: (id: Id) => Promise<Result<TaskView, TaskChangeFailure>>;
   changeTaskStatus: (
     id: Id,
@@ -205,6 +220,18 @@ export function useOrganisation(): UseOrganisation {
     (officeId: Id, guidelineId: Id) => session.removeOfficeGuideline(officeId, guidelineId),
     [session],
   );
+  const createAgentGroup = useCallback(
+    (officeId: Id, draft: AgentGroupDraft) => session.createAgentGroup(officeId, draft),
+    [session],
+  );
+  const updateAgentGroup = useCallback(
+    (groupId: Id, changes: Partial<AgentGroupDraft>) => session.updateAgentGroup(groupId, changes),
+    [session],
+  );
+  const deleteAgentGroup = useCallback(
+    (groupId: Id) => session.deleteAgentGroup(groupId),
+    [session],
+  );
   const addBreakRoom = useCallback((slot: FloorSlot) => session.addBreakRoom(slot), [session]);
   const removeBreakRoom = useCallback(() => session.removeBreakRoom(), [session]);
   const hireAgent = useCallback(
@@ -251,6 +278,10 @@ export function useOrganisation(): UseOrganisation {
     (id: Id, agentId: Id) => session.assignTask(id, agentId),
     [session],
   );
+  const assignTaskToGroup = useCallback(
+    (id: Id, groupId: Id) => session.assignTaskToGroup(id, groupId),
+    [session],
+  );
   const unassignTask = useCallback((id: Id) => session.unassignTask(id), [session]);
   const changeTaskStatus = useCallback(
     (id: Id, change: TaskStatusChange) => session.changeTaskStatus(id, change),
@@ -280,6 +311,9 @@ export function useOrganisation(): UseOrganisation {
       addOfficeGuideline,
       reviseOfficeGuideline,
       removeOfficeGuideline,
+      createAgentGroup,
+      updateAgentGroup,
+      deleteAgentGroup,
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
@@ -293,6 +327,7 @@ export function useOrganisation(): UseOrganisation {
       createTask,
       updateTask,
       assignTask,
+      assignTaskToGroup,
       unassignTask,
       changeTaskStatus,
       answerQuestion,
@@ -311,6 +346,9 @@ export function useOrganisation(): UseOrganisation {
       addOfficeGuideline,
       reviseOfficeGuideline,
       removeOfficeGuideline,
+      createAgentGroup,
+      updateAgentGroup,
+      deleteAgentGroup,
       addBreakRoom,
       removeBreakRoom,
       hireAgent,
@@ -324,6 +362,7 @@ export function useOrganisation(): UseOrganisation {
       createTask,
       updateTask,
       assignTask,
+      assignTaskToGroup,
       unassignTask,
       changeTaskStatus,
       answerQuestion,

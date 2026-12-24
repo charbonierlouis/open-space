@@ -528,6 +528,14 @@ export const removeOfficeGuideline = (
 
 // --- Groupes d'agents (#413) ---------------------------------------------------------------------
 
+/** `GET /api/groups` : les groupes de toute l'entreprise, lus en une fois par le navigateur (#414). */
+export const listAllAgentGroups = (request: Request, deps: OrganisationHttpDeps) =>
+  handle(request, deps, async (cases) =>
+    respond(await cases.listAgentGroups.execute(null), (groups) =>
+      jsonResponse(200, { groups: groups.map(agentGroupDto) }),
+    ),
+  );
+
 /** `GET /api/offices/:id/groups` : les groupes du bureau, dans l'ordre de création. */
 export const listAgentGroups = (
   request: Request,

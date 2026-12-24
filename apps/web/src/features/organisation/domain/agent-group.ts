@@ -37,16 +37,23 @@ export interface AgentGroupContext {
 export const normalizeGroupName = (name: string): string =>
   name.normalize("NFC").trim().toLowerCase();
 
+/** Le nom seul, nettoyé ; qu'il soit déjà pris se vérifie avec les groupes du bureau. */
+export function checkGroupName(raw: string): Result<string, OrganisationError> {
+  const name = raw.trim();
+  if (name === "") return invalid("name", "Donnez un nom au groupe.");
+  return name.length > MAX_NAME_LENGTH
+    ? invalid("name", `Le nom du groupe dépasse ${MAX_NAME_LENGTH} caractères.`)
+    : ok(name);
+}
+
 function checkName(
   raw: string,
   groupId: Id,
   siblings: AgentGroupContext["siblings"],
 ): Result<string, OrganisationError> {
-  const name = raw.trim();
-  if (name === "") return invalid("name", "Donnez un nom au groupe.");
-  if (name.length > MAX_NAME_LENGTH) {
-    return invalid("name", `Le nom du groupe dépasse ${MAX_NAME_LENGTH} caractères.`);
-  }
+  const checked = checkGroupName(raw);
+  if (!checked.ok) return checked;
+  const name = checked.value;
   const key = normalizeGroupName(name);
   const taken = siblings.some(
     (other) => other.id !== groupId && normalizeGroupName(other.name) === key,

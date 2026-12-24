@@ -14,6 +14,7 @@ import type {
 } from "@/features/organisation/application/organisation-api";
 import type { AlwaysAllowed } from "@/features/organisation/application/always-allow-tool";
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { AgentGroup } from "@/features/organisation/domain/agent-group";
 import type { CapabilityLevels } from "@/features/organisation/domain/tool-policy";
 import type { ModelChoice } from "@/features/organisation/domain/model-choice";
 import type { PendingQuestionItem } from "@/features/organisation/application/list-pending-questions";
@@ -156,6 +157,10 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return this.taskCall("assignTask", taskId, agentId);
   }
 
+  assignTaskToGroup(taskId: string, groupId: string): Promise<Reply<TaskView>> {
+    return this.taskCall("assignTaskToGroup", taskId, groupId);
+  }
+
   assignTaskFromCeo(taskId: string, request: CeoAssignmentRequest): Promise<Reply<TaskView>> {
     return this.taskCall("assignTaskFromCeo", taskId, request);
   }
@@ -260,6 +265,23 @@ export class ControllableOrganisationApi implements OrganisationApi {
   /** Sans salle de pause, tout de suite : elle ne retarde pas les courses rejouées ici. */
   async getBreakRoom(): Promise<Reply<BreakRoom | null>> {
     return ok(null);
+  }
+
+  /** Sans groupe, tout de suite, comme la salle de pause. */
+  async listGroups(): Promise<Reply<readonly AgentGroup[]>> {
+    return ok([]);
+  }
+
+  createGroup(): Promise<Reply<AgentGroup>> {
+    throw new Error("createGroup n'est pas utilisé par ce faux.");
+  }
+
+  updateGroup(): Promise<Reply<AgentGroup>> {
+    throw new Error("updateGroup n'est pas utilisé par ce faux.");
+  }
+
+  deleteGroup(): Promise<Reply<void>> {
+    throw new Error("deleteGroup n'est pas utilisé par ce faux.");
   }
 
   addBreakRoom(): Promise<Reply<BreakRoom>> {

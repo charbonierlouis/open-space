@@ -30,6 +30,7 @@ import type {
   TaskStatusChange,
 } from "../application/organisation-api";
 import type { AlwaysAllowed } from "../application/always-allow-tool";
+import type { AgentGroup, AgentGroupDraft } from "../domain/agent-group";
 import type { Agent, AlwaysAllowGrant } from "../domain/agent";
 import type { TaskDeliverable } from "../domain/deliverable";
 import type { PendingQuestionItem } from "../application/list-pending-questions";
@@ -672,7 +673,19 @@ function mapAll<T extends { id: string }>(
   return uniqueKey === undefined || distinct(uniqueKey) ? items : null;
 }
 
+const groupPath = (groupId: Id) => `/api/groups/${encodeURIComponent(groupId)}`;
+
 const taskPath = (taskId: Id) => `/api/tasks/${encodeURIComponent(taskId)}`;
+
+/** Groupe d'agents (#414) ; `null` si la réponse est mal formée. */
+function toAgentGroup(raw: unknown): AgentGroup | null {
+  if (!isObject(raw)) return null;
+  const { id, officeId, name, memberIds, createdAt, updatedAt } = raw;
+  if (!isString(id) || !isString(officeId) || !isString(name)) return null;
+  if (!Array.isArray(memberIds) || !memberIds.every(isString)) return null;
+  if (!isInteger(createdAt) || !isInteger(updatedAt)) return null;
+  return { id, officeId, name, memberIds: [...memberIds], createdAt, updatedAt };
+}
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
 export class HttpOrganisationApi implements OrganisationApi {
@@ -764,6 +777,39 @@ export class HttpOrganisationApi implements OrganisationApi {
       "la fermeture a été refusée",
     );
     return body.ok ? ok(undefined) : body;
+  }
+
+  async listGroups(): Promise<Result<readonly AgentGroup[], OrganisationApiFailure>> {
+    const body = await this.read("/api/groups");
+    const groups = isObject(body) ? mapAll(body.groups, toAgentGroup) : null;
+    return groups ? ok(groups) : err(UNAVAILABLE);
+  }
+
+  createGroup(officeId: Id, draft: AgentGroupDraft) {
+    const path = `/api/offices/${encodeURIComponent(officeId)}/groups`;
+    return this.sendGroup("POST", path, draft, "la création a été refusée");
+  }
+
+  updateGroup(groupId: Id, changes: Partial<AgentGroupDraft>) {
+    return this.sendGroup("PATCH", groupPath(groupId), changes, "la modification a été refusée");
+  }
+
+  async deleteGroup(groupId: Id): Promise<Result<void, OrganisationApiFailure>> {
+    const path = groupPath(groupId);
+    const body = await this.send("DELETE", path, undefined, "la suppression a été refusée");
+    return body.ok ? ok(undefined) : body;
+  }
+
+  private async sendGroup(
+    method: "POST" | "PATCH",
+    path: string,
+    payload: Partial<AgentGroupDraft>,
+    refusal: string,
+  ): Promise<Result<AgentGroup, OrganisationApiFailure>> {
+    const body = await this.send(method, path, payload, refusal);
+    if (!body.ok) return body;
+    const group = isObject(body.value) ? toAgentGroup(body.value.group) : null;
+    return group ? ok(group) : err(UNAVAILABLE);
   }
 
   async getBreakRoom(): Promise<Result<BreakRoom | null, OrganisationApiFailure>> {
@@ -982,6 +1028,10 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
     return this.sendTask("PATCH", taskPath(taskId), { agentId }, "l'affectation a été refusée");
+  }
+
+  assignTaskToGroup(taskId: Id, groupId: Id): Promise<Result<TaskView, OrganisationApiFailure>> {
+    return this.sendTask("PATCH", taskPath(taskId), { groupId }, "l'affectation a été refusée");
   }
 
   assignTaskFromCeo(
