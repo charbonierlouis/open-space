@@ -1118,9 +1118,9 @@ describe("tâche confiée à un groupe (#416)", () => {
     expect(groupCard([waiting()], { live: live({ usagePaused: true }) }).line?.text).toMatch(
       /Limite d'utilisation/,
     );
-    const failed: TaskFailure = { kind: "failed", reason: "error" };
+    const failed: TaskFailure = { kind: "failed", reason: "max_turns", message: "x" };
     expect(groupCard([waiting({ failure: failed })]).line?.tone).toBe("alert");
-    const busy: TaskFailure = { kind: "rejected", reason: "agent_busy" };
+    const busy: TaskFailure = { kind: "rejected", reason: "agent_busy", message: "x" };
     expect(groupCard([waiting({ failure: busy })]).line?.text).toBe("Démarre dans un instant");
   });
 

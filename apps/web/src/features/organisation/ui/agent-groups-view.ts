@@ -60,6 +60,54 @@ export function choiceLine(
     : { text, tone: "success", disabled: false };
 }
 
+/** Un groupe proposé dans « Confier à… » (#416). */
+export interface GroupChoice {
+  readonly groupId: Id;
+  readonly name: string;
+  readonly text: string;
+  readonly tone: AvailabilityLine["tone"];
+  readonly disabled: boolean;
+  /** La tâche attend déjà ce groupe. */
+  readonly current: boolean;
+}
+
+/** Les groupes du bureau de la tâche ; un groupe vide est montré, avec sa raison. */
+export function groupChoices(input: {
+  task: { readonly officeId: Id; readonly groupId: Id | null };
+  groups: readonly AgentGroup[];
+  tasks: readonly TaskView[];
+}): GroupChoice[] {
+  return input.groups
+    .filter((group) => group.officeId === input.task.officeId)
+    .map((group) => ({
+      groupId: group.id,
+      name: group.name,
+      ...choiceLine(groupAvailability(group, input.tasks)),
+      current: group.id === input.task.groupId,
+    }));
+}
+
+/** « Groupe Développeurs » tant que personne ne tient la tâche, puis « Lina · Développeurs ». */
+export function assigneeLabel(
+  task: Pick<TaskView, "groupId">,
+  agent: Pick<Agent, "name"> | null,
+  groups: readonly Pick<AgentGroup, "id" | "name">[],
+): string | null {
+  if (task.groupId === null) return agent?.name ?? null;
+  const name = groups.find((group) => group.id === task.groupId)?.name;
+  if (agent) return name === undefined ? agent.name : `${agent.name} · ${name}`;
+  return name === undefined ? "Groupe" : `Groupe ${name}`;
+}
+
+/** Annonce après « Confier à… ». */
+export const assignedMessage = (
+  title: string,
+  to: { readonly agent: string } | { readonly group: string },
+): string =>
+  "agent" in to
+    ? `« ${title} » est confiée à ${to.agent}.`
+    : `« ${title} » est confiée au groupe « ${to.group} » : le premier agent libre la prend.`;
+
 export interface GroupCardView {
   readonly id: Id;
   readonly name: string;

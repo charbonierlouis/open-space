@@ -1,8 +1,15 @@
 import type { AgentActivity, Id, TaskStatus } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
-import { dispatchView, dispatchWaitReason, occupiedSeats } from "../domain/dispatch";
+import type { AgentGroup } from "../domain/agent-group";
+import {
+  dispatchView,
+  dispatchWaitReason,
+  occupiedSeats,
+  selectDispatchable,
+} from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
+  EMPTY_GROUP_MESSAGE,
   isBlockingFailure,
   isAwaitingAnswer,
   isRunningElsewhere,
@@ -13,6 +20,7 @@ import {
 import type { CeoRequestEntry } from "../application/ceo-delegation";
 import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "./ceo-view";
 import type { WorkflowRunView } from "../application/workflow-run-api";
+import { assigneeLabel, WAITING_FOR_MEMBER } from "./agent-groups-view";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
 import {
@@ -99,9 +107,9 @@ export interface AgentChip {
 
 /** Actions proposées sur la carte (le serveur reste l'autorité : il peut refuser). */
 export interface CardActions {
-  /** « Confier à… » (Backlog). */
+  /** « Confier à… » (Backlog, et À faire tant qu'aucun membre du groupe n'a pris la tâche). */
   readonly assign: boolean;
-  /** « Retirer l'agent » (À faire). */
+  /** « Retirer l'agent » ou « Retirer le groupe » (À faire). */
   readonly unassign: boolean;
   /** « Voir le résultat » (À valider). */
   readonly viewResult: boolean;
@@ -135,6 +143,9 @@ export interface CardView {
   /** Vide quand le bureau a disparu. */
   readonly officeName: string;
   readonly agent: AgentChip | null;
+  /** « Groupe Développeurs », puis « Lina · Développeurs » (#416), ou « Lina » ; `null` : à personne. */
+  readonly assignee: string | null;
+  readonly unassignLabel: string;
   readonly line: LineView | null;
   /** Claude n'est pas connecté (#216) : la carte invite à « Se connecter à Claude ». */
   readonly needsClaudeLogin: boolean;
@@ -256,6 +267,8 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
 interface DispatchState {
   readonly tasks: readonly TaskView[];
   readonly occupied: readonly TaskView[];
+  /** Tâches de groupe qu'un membre libre prendrait au prochain passage, places mises à part. */
+  readonly startable: ReadonlySet<Id>;
 }
 
 const isAwaitingStep = (run: WorkflowRunView | undefined): boolean =>
@@ -264,6 +277,11 @@ const isAwaitingStep = (run: WorkflowRunView | undefined): boolean =>
 function dispatchState(
   tasks: readonly TaskView[],
   runs: Readonly<Record<Id, WorkflowRunView>>,
+  team: {
+    readonly agents: readonly Agent[];
+    readonly offices: readonly Office[];
+    readonly groups: readonly AgentGroup[];
+  },
 ): DispatchState {
   const seen = tasks.flatMap((task) => {
     const run = runs[task.id];
@@ -272,7 +290,34 @@ function dispatchState(
       isAwaitingStep(run) ? "awaiting" : run?.status === "paused" ? "paused" : null,
     );
   });
-  return { tasks: seen, occupied: occupiedSeats(seen) };
+  // La règle du serveur elle-même, sans limite de places : le tableau n'en invente pas une autre.
+  const startable = seen.some((task) => task.groupId !== null)
+    ? selectDispatchable(
+        seen.map((task) => ({ ...task, attempt: null })),
+        team.agents,
+        team.offices,
+        Infinity,
+        0,
+        team.groups,
+      )
+    : [];
+  return {
+    tasks: seen,
+    occupied: occupiedSeats(seen),
+    startable: new Set(startable.map((task) => task.id)),
+  };
+}
+
+/**
+ * L'agent qui tient la tâche. Une tâche de groupe à faire n'est plus tenue par un agent sorti du groupe :
+ * tout le groupe peut la prendre (même règle que `taskCandidates`).
+ */
+function holderOf(task: TaskView, groups: readonly AgentGroup[]): Id | null {
+  if (task.groupId === null || task.status !== "todo" || task.agentId === null) {
+    return task.agentId;
+  }
+  const group = groups.find((known) => known.id === task.groupId);
+  return group === undefined || group.memberIds.includes(task.agentId) ? task.agentId : null;
 }
 
 const byAge = (a: TaskView, b: TaskView): number =>
@@ -303,30 +348,45 @@ const seatLine = (working: number, max: number): LineView => ({
 function waitLine(
   task: TaskView,
   dispatch: DispatchState,
-  agentName: string,
+  /** `null` : confiée à un groupe, pas encore prise. */
+  agentName: string | null,
   live: BoardLive,
 ): LineView | null {
   if (live.usagePaused) return USAGE_LIMIT_LINE;
+  const working = dispatch.occupied.length;
+  const seats =
+    live.maxAgents !== undefined && working >= live.maxAgents
+      ? seatLine(working, live.maxAgents)
+      : null;
+  // Confiée à un groupe, prise par personne : c'est un membre libre qu'elle attend, puis une place.
+  if (agentName === null) {
+    return dispatch.startable.has(task.id) ? seats : { tone: "info", text: WAITING_FOR_MEMBER };
+  }
   const agentWorking = dispatch.occupied.some(
     (other) => other.id !== task.id && other.agentId === task.agentId,
   );
   if (agentWorking || waitsBehind(task, dispatch.tasks)) {
     return { tone: "info", text: `Démarre dès que ${agentName} a fini` };
   }
-  const working = dispatch.occupied.length;
-  return live.maxAgents !== undefined && working >= live.maxAgents
-    ? seatLine(working, live.maxAgents)
-    : null;
+  return seats;
 }
 
 function todoLine(
   task: TaskView,
   dispatch: DispatchState,
-  agentName: string,
+  agentName: string | null,
   live: BoardLive,
   office: Office | undefined,
+  group: AgentGroup | undefined,
 ): LineView {
-  if (task.failure) return failureLine(task.failure, agentName);
+  // Un membre occupé ne retient pas une tâche de groupe : un autre peut la prendre.
+  const anotherMayTake =
+    agentName === null && task.failure?.kind === "rejected" && task.failure.reason === "agent_busy";
+  if (task.failure && !anotherMayTake) return failureLine(task.failure, agentName ?? "l'agent");
+  // Rien d'autre ne la débloquerait : le dire avant le projet, l'ordinateur ou les places.
+  if (agentName === null && group?.memberIds.length === 0) {
+    return { tone: "warning", text: EMPTY_GROUP_MESSAGE };
+  }
   // Relier l'ordinateur ne suffirait pas : le projet du bureau passe avant (#138).
   if (office && dispatchWaitReason(task, office) === "waiting_for_project") {
     return { tone: "warning", text: "En attente : projet à choisir" };
@@ -351,12 +411,13 @@ function runningLine(task: TaskView, live: BoardLive): LineView {
 function lineFor(
   task: TaskView,
   dispatch: DispatchState,
-  agentName: string,
+  agentName: string | null,
   live: BoardLive,
   run: WorkflowRunView | undefined,
   office: Office | undefined,
+  group: AgentGroup | undefined,
 ): LineView | null {
-  if (task.status === "todo") return todoLine(task, dispatch, agentName, live, office);
+  if (task.status === "todo") return todoLine(task, dispatch, agentName, live, office, group);
   // L'agent attend une réponse (#328) : aucune session, même si l'ordinateur est déconnecté.
   if (isAwaitingAnswer(task)) return { tone: "waiting", text: "Attend votre réponse" };
   if (task.status === "in_progress") {
@@ -415,12 +476,15 @@ function actionsFor(
   task: TaskView,
   withCeo: boolean,
   run: WorkflowRunView | undefined,
+  waitsForGroup: boolean,
 ): CardActions {
   const { status } = task;
   const runActive = run !== undefined && (run.status === "running" || run.status === "paused");
   return {
     // Une tâche du bureau du CEO se confie au CEO (ou se range), pas à un agent du bureau.
-    assign: status === "backlog" && !withCeo,
+    assign:
+      (status === "backlog" && !withCeo) ||
+      (status === "todo" && waitsForGroup && !isRunningElsewhere(task)),
     // Une tâche qui tourne déjà ailleurs n'est pas retirable : le serveur refuserait.
     unassign: status === "todo" && !isRunningElsewhere(task) && !withCeo,
     viewResult: status === "review",
@@ -446,6 +510,7 @@ function toCard(
     dispatch: DispatchState;
     offices: readonly Office[];
     agents: readonly Agent[];
+    groups: readonly AgentGroup[];
     live: BoardLive;
     ceo: BoardCeoInfo;
     runs: Readonly<Record<Id, WorkflowRunView>>;
@@ -462,7 +527,10 @@ function toCard(
           input.offices.find((office) => office.id === task.officeId),
         )
       : null;
-  const agent = input.agents.find((candidate) => candidate.id === task.agentId);
+  const holder = holderOf(task, input.groups);
+  const agent = input.agents.find((candidate) => candidate.id === holder);
+  const group = input.groups.find((candidate) => candidate.id === task.groupId);
+  const waitsForGroup = task.groupId !== null && holder === null;
   const withCeo = isWithCeo(task, input.ceo) && task.status !== "backlog";
   const entry = input.ceo.requests[task.id];
   // Après la décision, la carte parle de l'agent (l'ancien statut « attend le CEO » n'a plus lieu).
@@ -484,15 +552,18 @@ function toCard(
     officeId: task.officeId,
     officeName: input.offices.find((office) => office.id === task.officeId)?.name ?? "",
     agent: agent ? toChip(agent) : null,
+    assignee: assigneeLabel(task, agent ?? null, input.groups),
+    unassignLabel: task.groupId === null ? "Retirer l'agent" : "Retirer le groupe",
     line: withCeo
       ? ceoEntryLine(entry)
       : lineFor(
           task,
           input.dispatch,
-          agent?.name ?? "l'agent",
+          waitsForGroup ? null : (agent?.name ?? "l'agent"),
           input.live,
           run,
           input.offices.find((office) => office.id === task.officeId),
+          group,
         ),
     needsClaudeLogin: withCeo
       ? entry?.phase === "failed" && entry.failure === "not_signed_in"
@@ -505,7 +576,7 @@ function toCard(
     draggable:
       !isWithCeo(task, input.ceo) &&
       (task.status === "backlog" || (task.status === "todo" && !isRunningElsewhere(task))),
-    actions: actionsFor(task, isWithCeo(task, input.ceo), run),
+    actions: actionsFor(task, isWithCeo(task, input.ceo), run, waitsForGroup),
     // La trace n'a de sens que tant que la tâche est chez l'agent désigné (pas après réaffectation).
     decision:
       task.ceoDecision && task.ceoDecision.agentId === task.agentId
@@ -536,6 +607,8 @@ export function taskBoardView(input: {
   tasks: readonly TaskView[];
   offices: readonly Office[];
   agents: readonly Agent[];
+  /** Les groupes d'agents (#416) ; absent : aucun n'est connu. */
+  groups?: readonly AgentGroup[];
   officeFilter: Id | null;
   live: BoardLive;
   /** Le CEO et ses décisions (#88) ; absent : aucune tâche n'est traitée comme celle du CEO. */
@@ -546,12 +619,13 @@ export function taskBoardView(input: {
   routines?: Readonly<Record<Id, RoutineLabelSource>>;
 }): BoardView {
   const { tasks, offices, officeFilter } = input;
+  const groups = input.groups ?? [];
   const ceo = input.ceo ?? NO_CEO;
   const runs = input.runs ?? NO_RUNS;
   const routines = input.routines ?? NO_ROUTINES;
   const createdIndex = indexCreatedTasks(tasks);
   // Les cartes se lisent sur toutes les tâches : files d'attente et places ne dépendent pas du filtre.
-  const dispatch = dispatchState(tasks, runs);
+  const dispatch = dispatchState(tasks, runs, { agents: input.agents, offices, groups });
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -569,7 +643,9 @@ export function taskBoardView(input: {
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, dispatch, ceo, runs, routines, createdIndex }));
+        .map((task) =>
+          toCard(task, { ...input, groups, dispatch, ceo, runs, routines, createdIndex }),
+        );
       return {
         status,
         title,

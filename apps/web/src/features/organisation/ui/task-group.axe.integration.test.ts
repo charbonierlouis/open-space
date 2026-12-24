@@ -231,7 +231,13 @@ describe.skipIf(!available)("tâche confiée à un groupe (#416) : Chromium rée
   const violations = async (page: Page) => {
     // Contraste mesuré animations terminées.
     await page.evaluate(() => {
-      for (const animation of document.getAnimations()) animation.finish();
+      for (const animation of document.getAnimations()) settle(animation);
+      // Une pastille qui pulse sans fin ne peut pas être terminée : on l'arrête.
+      function settle(animation: Animation) {
+        const endless = animation.effect?.getComputedTiming().endTime === Infinity;
+        if (endless) animation.cancel();
+        else animation.finish();
+      }
     });
     await page.addScriptTag({ content: axeSource });
     return page.evaluate(async (tags) => {
@@ -295,9 +301,6 @@ describe.skipIf(!available)("tâche confiée à un groupe (#416) : Chromium rée
 
       const shot = async (page: Page, name: string) => {
         if (screenshotDir) {
-          await page.evaluate(() => {
-            for (const animation of document.getAnimations()) animation.finish();
-          });
           await page.screenshot({ path: path.join(screenshotDir, `c416-${name}-${width}.png`) });
         }
       };
@@ -330,8 +333,8 @@ describe.skipIf(!available)("tâche confiée à un groupe (#416) : Chromium rée
           await page.keyboard.press("End");
           await page.keyboard.press("Enter");
           expect(await calls(page)).toEqual([]);
-          await shot(page, "confier");
           expect(await violations(page)).toEqual([]);
+          await shot(page, "confier");
           await page.keyboard.press("Home");
           await page.keyboard.press("Enter");
           await page
@@ -350,8 +353,9 @@ describe.skipIf(!available)("tâche confiée à un groupe (#416) : Chromium rée
           await card("Écrire la newsletter")
             .getByText("Groupe vide : ajoutez un agent ou choisissez un autre destinataire.")
             .waitFor();
-          await shot(page, "cartes");
           expect(await violations(page)).toEqual([]);
+          expect((await layout(page)).overflow).toBe(false);
+          await shot(page, "cartes");
           await button(page, "Confier à… (« Écrire la newsletter »)").click();
           await page.getByRole("button", { name: /^Lina/ }).click();
           expect(await calls(page)).toEqual([["agent", "empty", "lina"]]);
@@ -366,17 +370,19 @@ describe.skipIf(!available)("tâche confiée à un groupe (#416) : Chromium rée
           await page.getByLabel("Titre").fill("Accueil");
           await button(page, "Confier à…").click();
           await page.getByRole("button", { name: /^Développeurs/ }).waitFor();
-          await shot(page, "nouvelle");
           expect(await violations(page)).toEqual([]);
+          expect(await layout(page)).toEqual({ small: [], overflow: false });
+          await expectFocus(page, "Développeurs 2 membres, dont 1 libre");
+          await shot(page, "nouvelle");
           await button(page, "← Retour à la tâche").click();
-          await page.getByRole("radio", { name: "À une date" }).check();
+          await page.getByText("À une date", { exact: true }).click();
           await button(page, "Confier à…").click();
           await page
             .getByText("Une tâche programmée se confie à un agent, pas à un groupe.")
             .waitFor();
           expect(await page.getByRole("button", { name: /^Développeurs/ }).count()).toBe(0);
           await button(page, "← Retour à la tâche").click();
-          await page.getByRole("radio", { name: "Dès que possible" }).check();
+          await page.getByText("Dès que possible", { exact: true }).click();
           await button(page, "Confier à…").click();
           await page.getByRole("button", { name: /^Développeurs/ }).click();
           await page.getByText(/« Accueil » est confiée au groupe/).waitFor();
