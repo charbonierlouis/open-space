@@ -369,3 +369,46 @@ describe("workflows créés par un agent (#213)", () => {
     expect(MAX_WORKFLOW_DESCRIPTION_LENGTH).toBe(shared.MAX_WORKFLOW_DESCRIPTION_LENGTH);
   });
 });
+
+describe("étape confiée à un groupe (#417)", () => {
+  const isGroup = (groupId: string) => groupId === "devs";
+  const base = workflowFixture();
+  const withFirst = (holder: Partial<WorkflowStep>) => ({
+    ...draftOf(base),
+    steps: base.steps.map((step, index) => (index === 0 ? { ...step, ...holder } : step)),
+  });
+  const create = (holder: Partial<WorkflowStep>) =>
+    createWorkflow(creation, withFirst(holder), isAgent, isGroup);
+
+  it("un agent ou un groupe ; une étape d'agent garde exactement sa forme d'avant", () => {
+    const created = create({ agentId: null, groupId: "devs" });
+    if (!created.ok) throw new Error(created.error.message);
+    expect(created.value.steps[0]).toMatchObject({ agentId: null, groupId: "devs" });
+    expect(created.value.steps[1]).toEqual(base.steps[1]);
+    expect(create({ agentId: "agent-1", groupId: null })).toMatchObject({
+      ok: true,
+      value: { steps: base.steps },
+    });
+  });
+
+  it("refuse les deux à la fois, un groupe inconnu, ou personne", () => {
+    const field = "steps.0.agentId";
+    expect(create({ agentId: "agent-1", groupId: "devs" })).toMatchObject({
+      error: { code: "invalid", field, message: expect.stringMatching(/un agent ou un groupe/) },
+    });
+    expect(create({ agentId: null, groupId: "parti" })).toMatchObject({
+      error: { code: "invalid", field, message: expect.stringMatching(/^Groupe supprimé/) },
+    });
+    expect(create({ agentId: null, groupId: null })).toMatchObject({ error: { field } });
+    // Sans groupe connu, aucun n'est accepté.
+    expect(
+      createWorkflow(creation, withFirst({ agentId: null, groupId: "devs" }), isAgent).ok,
+    ).toBe(false);
+  });
+
+  it("groupe supprimé : étape à réparer", () => {
+    const steps = withFirst({ agentId: null, groupId: "devs" }).steps;
+    expect(stepsToRepair({ origin: "custom", steps }, isAgent, isGroup)).toEqual([]);
+    expect(stepsToRepair({ origin: "custom", steps }, isAgent, () => false)).toEqual([0]);
+  });
+});
