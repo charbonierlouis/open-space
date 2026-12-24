@@ -16,6 +16,7 @@ export * from "./claude-desktop-connectors";
 export * from "./tool-discovery";
 export * from "./browser";
 export * from "./ceo";
+export * from "./agent-chat";
 export * from "./deliverables";
 export * from "./usage";
 export * from "./connection";
