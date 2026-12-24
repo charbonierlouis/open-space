@@ -12,11 +12,17 @@ import { limitThenDispatch } from "./task-actions";
  */
 export function AgentLimitHost() {
   const { state, setAgentLimit } = useCompany();
-  const { requestDispatch } = useLiveWork();
+  const { requestDispatch, computerCapacity } = useLiveWork();
   const save = useMemo(
     () => limitThenDispatch(setAgentLimit, requestDispatch),
     [setAgentLimit, requestDispatch],
   );
   if (state.status !== "ready") return null;
-  return <AgentLimitSettingSection value={state.company.maxConcurrentAgents} onSave={save} />;
+  return (
+    <AgentLimitSettingSection
+      value={state.company.maxConcurrentAgents}
+      computerCapacity={computerCapacity}
+      onSave={save}
+    />
+  );
 }

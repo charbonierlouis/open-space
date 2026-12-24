@@ -3,7 +3,13 @@ import type { Agent } from "../domain/agent";
 import { dispatchCapacity } from "../domain/agent-limit";
 import { buildOrganisationContext } from "../domain/agent-task-creation";
 import { buildWorkflowContext } from "../domain/agent-workflow-actions";
-import { selectDispatchable, toTaskAssignment, type TaskAssignment } from "../domain/dispatch";
+import {
+  dispatchView,
+  selectDispatchable,
+  toTaskAssignment,
+  type StepDispatchState,
+  type TaskAssignment,
+} from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
 import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
@@ -20,7 +26,7 @@ import {
   type WorkflowRun,
 } from "../domain/workflow-run";
 import type { Workflow } from "../domain/workflow";
-import { claimWorkflowStep, workflowDispatchView } from "../domain/workflow-task";
+import { claimWorkflowStep } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
@@ -73,7 +79,7 @@ export class ClaimTasksForDispatch {
         if (paused) runs.set(run.taskId, paused);
       }
       const tasks = [...(await tx.tasks.list({ status: "todo" })), ...inProgress].flatMap(
-        (task): Task[] => dispatchView(task, runs.get(task.id)),
+        (task): Task[] => dispatchView(task, stepState(runs.get(task.id))),
       );
       const allOffices = await tx.offices.list();
       const chosen = selectDispatchable(tasks, agents, allOffices, capacity, now);
@@ -89,7 +95,7 @@ export class ClaimTasksForDispatch {
         if (!agent || !office) continue;
         const run = await tx.workflowRuns.getActiveByTask(task.id);
         // Revalide sur l'état verrouillé : seul cet état fait foi (la sélection date de la lecture).
-        const view = dispatchView(task, run ?? undefined);
+        const view = dispatchView(task, stepState(run ?? undefined));
         if (selectDispatchable(view, [agent], [office], 1, now).length === 0) continue;
         const attemptId = this.ids.newId();
         if (run) {
@@ -245,13 +251,9 @@ export class ClaimTasksForDispatch {
   }
 }
 
-/**
- * Ce que la sélection voit d'une tâche : une tâche d'un workflow actif qui attend son étape paraît
- * « à faire » ; en pause, elle disparaît (ni agent occupé ni capacité) ; sa session tourne : « en
- * cours », comme toute tâche. Hors workflow : inchangée.
- */
-function dispatchView(task: Task, run: WorkflowRun | undefined): Task[] {
-  if (!run || !isRunActive(run) || task.status !== "in_progress") return [task];
-  if (isAwaitingDispatch(run)) return [workflowDispatchView(task)];
-  return run.status === "paused" ? [] : [task];
+/** État de l'étape d'un workflow actif pour `dispatchView` ; `null` hors workflow ou session en cours. */
+function stepState(run: WorkflowRun | undefined): StepDispatchState {
+  if (!run || !isRunActive(run)) return null;
+  if (isAwaitingDispatch(run)) return "awaiting";
+  return run.status === "paused" ? "paused" : null;
 }

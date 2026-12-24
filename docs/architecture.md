@@ -3486,7 +3486,7 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   (`workflow_run_active`, 409).
 - **Étape suivante = nouvelle tentative, via la répartition #56 existante.** `ClaimTasksForDispatch`
   présente une tâche d'exécution `running` en attente comme une tâche « à faire »
-  (`workflowDispatchView`) : mêmes règles (agent libre, bureau, capacité, une tâche par agent), puis la
+  (`dispatchView`) : mêmes règles (agent libre, bureau, capacité, une tâche par agent), puis la
   réserve sous un `attemptId` neuf (`stepStarted` + `claimWorkflowStep`, dans la transaction) et renvoie
   une affectation dont le **prompt est composé côté serveur** (`stepPrompt`, `previousWork`,
   `koComment`) avec `stepKind`. Une exécution en pause n'occupe ni agent ni capacité. La réservation

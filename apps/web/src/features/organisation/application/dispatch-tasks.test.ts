@@ -37,6 +37,20 @@ describe("DispatchTasks", () => {
     expect(link.launched.map((a) => a.taskId)).toEqual(["t1", "t2"]);
   });
 
+  it("fait connaître la capacité de l'ordinateur, plafonnée, et son oubli à la fermeture (#412)", () => {
+    const seen: (number | null)[] = [];
+    const stop = dispatch.onCapacityChange(() => seen.push(dispatch.announcedCapacity()));
+    expect(dispatch.announcedCapacity()).toBeNull();
+    dispatch.open(3);
+    dispatch.open(3);
+    dispatch.open(1_000);
+    dispatch.close();
+    expect(seen).toEqual([3, MAX_DISPATCH_CAPACITY, null]);
+    stop();
+    dispatch.open(5);
+    expect(seen).toHaveLength(3);
+  });
+
   it("ne fait plus rien après close() (ordinateur déconnecté)", async () => {
     api.assignable = [assignmentFixture("t1")];
     dispatch.open(3);

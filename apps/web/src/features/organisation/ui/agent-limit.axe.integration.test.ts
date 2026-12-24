@@ -48,7 +48,7 @@ function App() {
     <main className="p-6">
       <h1 className="text-2xl font-bold">Open Space</h1>
       <h2 className="text-xl font-bold">Réglages</h2>
-      <AgentLimitSettingSection value={value} onSave={save} />
+      <AgentLimitSettingSection value={value} onSave={save} computerCapacity={3} />
     </main>
   );
 }
@@ -195,7 +195,8 @@ describe.skipIf(!available)("agents au travail en même temps : axe-core — Chr
           const field = page.getByRole("combobox", { name: "Agents au travail en même temps" });
           expect(await field.inputValue()).toBe("3");
           expect(await field.locator("option").count()).toBe(10);
-          const help = await field.getAttribute("aria-describedby");
+          const help = (await field.getAttribute("aria-describedby"))!.split(" ")[0];
+          expect(await page.getByText("Cet ordinateur limite").count()).toBe(0);
           expect(await page.locator(`[id="${help}"]`).textContent()).toMatch(
             /quota Claude.*De 1 à 10/,
           );
@@ -219,6 +220,11 @@ describe.skipIf(!available)("agents au travail en même temps : axe-core — Chr
           expect(await calls(page)).toEqual([8]);
           expect(await field.inputValue()).toBe("8");
           expect(await field.evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.getByText("Cet ordinateur limite à 3 agents en même temps").waitFor();
+          const described = (await field.getAttribute("aria-describedby"))!.split(" ");
+          expect(await page.locator(`[id="${described[1]}"]`).textContent()).toContain(
+            "Cet ordinateur limite à 3",
+          );
           await shot(page, "enregistre", width);
           expect((await violations(page)).violations).toEqual([]);
         } finally {

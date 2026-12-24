@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { SKILL_LEVELS_PROTOCOL_VERSION } from "@open-space/shared/domain";
@@ -85,6 +86,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
  *    (jamais un accord : il se donne sur l'ordinateur) et vérification d'état ;
  *  - `claudeImport` : « Importer depuis mon Claude » (#148) : disponible seulement si l'ordinateur est
  *    relié et que la version négociée du protocole connaît la découverte (v16) ;
+ *  - `computerCapacity` : nombre d'agents que l'ordinateur relié accepte (#412), `null` si inconnu ;
  *  - `requestDispatch()` : à appeler après un changement local des tâches (création, affectation…) ;
  *  - `ceo` : la répartition par le CEO (#88) : décisions en cours (par tâche) et leurs actions ;
  *  - `usage` : l'utilisation de Claude (#15) : jauge, alerte à 80 %, pause à 100 % (la répartition des
@@ -119,6 +121,7 @@ export interface LiveWork {
   readonly skillLevelsSupported: boolean;
   interrupt: (agentId: Id) => boolean;
   requestDispatch: () => void;
+  readonly computerCapacity: number | null;
 }
 
 /** Ce que la demande de permission sait des connecteurs de Claude Code (#298). */
@@ -249,6 +252,11 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
         currentVersion,
       ),
     [channel, session, usageStore, currentVersion],
+  );
+  const computerCapacity = useSyncExternalStore(
+    useCallback((listener: () => void) => execution.onCapacityChange(listener), [execution]),
+    () => execution.announcedCapacity(),
+    () => null,
   );
   const paused = usage.pause !== null;
   const liveUsage = useMemo<LiveUsage>(
@@ -433,6 +441,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
       requestDispatch: () => void execution.requestDispatch(),
+      computerCapacity,
     }),
     [
       state.status,
@@ -451,6 +460,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       connectorTrust,
       liveUsage,
       negotiatedVersion,
+      computerCapacity,
     ],
   );
 

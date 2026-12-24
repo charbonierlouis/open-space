@@ -8,6 +8,7 @@ import {
   AGENT_LIMIT_OPTIONS,
   AGENT_LIMIT_TEXT,
   agentLimitSavedMessage,
+  computerLimitMessage,
   createLatestSaver,
   describeAgentLimitFailure,
 } from "./agent-limit-view";
@@ -18,9 +19,12 @@ import {
  */
 export function AgentLimitSettingSection({
   value,
+  computerCapacity,
   onSave,
 }: {
   value: number;
+  /** Capacité de l'ordinateur relié ; `null` si aucun ne l'est. */
+  computerCapacity: number | null;
   onSave: (limit: number) => Promise<Result<unknown, CompanyApiFailure>>;
 }) {
   const uid = useId();
@@ -58,7 +62,7 @@ export function AgentLimitSettingSection({
         <select
           id={`${uid}-limit`}
           value={draft ?? value}
-          aria-describedby={`${uid}-help`}
+          aria-describedby={`${uid}-help ${uid}-computer`}
           onChange={(event) => choose(Number(event.target.value))}
           className={`min-h-11 shrink-0 rounded-xl border border-line-strong bg-night px-3 py-2 text-sm ${FOCUS_RING}`}
         >
@@ -69,6 +73,13 @@ export function AgentLimitSettingSection({
           ))}
         </select>
       </div>
+      <p
+        id={`${uid}-computer`}
+        aria-live="polite"
+        className="mt-1 text-sm font-medium text-warning"
+      >
+        {computerLimitMessage(draft ?? value, computerCapacity) ?? ""}
+      </p>
       {/* Région présente dès le rendu : le résultat de l'enregistrement est annoncé. */}
       <p role="status" className="mt-1 text-sm text-muted">
         {draft !== null

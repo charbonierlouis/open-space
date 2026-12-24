@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dispatchView } from "./dispatch";
 import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { DISPATCH_LEASE_MS, MAX_TASK_RESULT_LENGTH } from "./task";
 import {
@@ -7,7 +8,6 @@ import {
   beginWorkflowTask,
   claimWorkflowStep,
   finishWorkflowTask,
-  workflowDispatchView,
 } from "./workflow-task";
 
 const agent = agentFixture({ id: "agent-2", officeId: "office-2" });
@@ -110,7 +110,10 @@ describe("avancer la tâche d'un workflow", () => {
 
   it("vue de répartition : une tâche en attente ressemble à une tâche à faire", () => {
     const pending = advanceWorkflowTask(running, agent, 60);
-    expect(workflowDispatchView(pending)).toMatchObject({ status: "todo", agentId: "agent-2" });
+    expect(dispatchView(pending, "awaiting")[0]).toMatchObject({
+      status: "todo",
+      agentId: "agent-2",
+    });
   });
 });
 
