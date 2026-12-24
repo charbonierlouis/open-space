@@ -11,7 +11,6 @@ import {
   type Id,
   type StepKind,
   type TaskFailureReason,
-  type TaskRejectionReason,
   type TaskUsage,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -56,6 +55,7 @@ import type {
   TaskDraft,
   PendingQuestion,
   TaskExchange,
+  RejectionReason,
   TaskFailure,
   TaskStatus,
   TaskView,
@@ -438,7 +438,7 @@ function toFailure(raw: unknown): TaskFailure | undefined {
     if (!isString(raw.reason)) return undefined;
     return kind === "failed"
       ? { kind, reason: raw.reason as TaskFailureReason, message }
-      : { kind, reason: raw.reason as TaskRejectionReason, message };
+      : { kind, reason: raw.reason as RejectionReason, message };
   }
   if (kind === "lost") {
     return isString(raw.attemptId)
