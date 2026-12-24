@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   agentFixture,
+  agentGroupFixture,
+  deliverableFixture,
   officeFixture,
   routineFixture,
   taskFixture,
 } from "../../../testing/organisation-fixtures";
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { archiveCutoff } from "../domain/task";
 import { CloseOffice } from "./close-office";
 
 describe("CloseOffice", () => {
@@ -126,5 +129,56 @@ describe("CloseOffice : routines (#122)", () => {
       error: { code: "office_not_empty" },
     });
     expect(world.uow.snapshot().routines).toHaveLength(1);
+  });
+});
+
+describe("CloseOffice : tâches archivées (#449)", () => {
+  const ceoOffice = officeFixture({
+    id: "office-ceo",
+    kind: "ceo",
+    workingDirectory: "",
+    slot: { x: 1, y: 0 },
+  });
+  // Terminée il y a un peu plus de 24 h à l'heure du monde de test (1 000).
+  const archived = taskFixture({
+    agentId: null,
+    status: "done",
+    completedAt: archiveCutoff(1_000) - 1,
+  });
+  const deliverable = deliverableFixture({ agentId: null });
+
+  it("ferme un bureau qui n'a que des tâches archivées, rattachées au bureau du CEO", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture(), ceoOffice],
+      groups: [agentGroupFixture({ memberIds: [] })],
+      tasks: [{ ...archived, groupId: agentGroupFixture().id }],
+    });
+    await world.uow.run((tx) => tx.deliverables.saveAll([deliverable]));
+    expect(await new CloseOffice(...world.deps).execute("office-1")).toMatchObject({ ok: true });
+    const snapshot = world.uow.snapshot();
+    expect(snapshot.offices.map((o) => o.id)).toEqual(["office-ceo"]);
+    expect(snapshot.tasks).toEqual([{ ...archived, officeId: "office-ceo", groupId: null }]);
+    expect(snapshot.deliverables).toEqual([{ ...deliverable, officeId: "office-ceo" }]);
+  });
+
+  it("refuse sans rien déplacer s'il reste aussi une tâche de la vue courante", async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture(), ceoOffice],
+      tasks: [archived, { ...archived, id: "task-2", completedAt: archiveCutoff(1_000) }],
+    });
+    expect(await new CloseOffice(...world.deps).execute("office-1")).toMatchObject({
+      error: { code: "office_not_empty" },
+    });
+    expect(world.uow.snapshot().tasks.map((t) => t.officeId)).toEqual(["office-1", "office-1"]);
+  });
+
+  it("refuse s'il n'y a pas de bureau du CEO pour les accueillir", async () => {
+    const world = createOrganisationWorld();
+    await world.put({ offices: [officeFixture()], tasks: [archived] });
+    expect(await new CloseOffice(...world.deps).execute("office-1")).toMatchObject({
+      error: { code: "office_not_empty" },
+    });
   });
 });

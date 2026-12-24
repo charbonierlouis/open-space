@@ -232,6 +232,13 @@
       "when": 1798079066813,
       "tag": "0032_task_group",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798117863042,
+      "tag": "0033_task_completed_at",
+      "breakpoints": true
     }
   ]
 }

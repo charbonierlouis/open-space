@@ -135,6 +135,7 @@ export const taskDto = (task: Task) => ({
   routine: task.routine,
   /** Agent (#212) qui a créé la tâche : `{ agentId, sourceTaskId, depth, requestId }`, ou `null`. */
   createdByAgent: task.createdByAgent === null ? null : { ...task.createdByAgent },
+  completedAt: task.completedAt,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });

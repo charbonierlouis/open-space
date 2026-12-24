@@ -301,7 +301,7 @@ function createUseCases(
     createTaskFromAgent: new CreateTaskFromAgent(uow, ids, clock),
     createWorkflowFromAgent: new CreateWorkflowFromAgent(uow, ids, clock),
     startWorkflowFromAgent: new StartWorkflowFromAgent(uow, ids, clock),
-    listTasks: new ListTasks(uow),
+    listTasks: new ListTasks(uow, clock),
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),
     assignTask: new AssignTask(uow, ids, clock),
