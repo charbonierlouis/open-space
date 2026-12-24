@@ -55,6 +55,18 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.reviseOfficeGuideline(r, d, { officeId: ID, guidelineId: ID }),
   ],
   [
+    "POST /api/offices/:id/groups",
+    "POST",
+    `/api/offices/${ID}/groups`,
+    (d, r) => handlers.createAgentGroup(r, d, { officeId: ID }),
+  ],
+  [
+    "PATCH /api/groups/:id",
+    "PATCH",
+    `/api/groups/${ID}`,
+    (d, r) => handlers.updateAgentGroup(r, d, { groupId: ID }),
+  ],
+  [
     "POST /api/agents/:id/duplicate",
     "POST",
     `/api/agents/${ID}/duplicate`,

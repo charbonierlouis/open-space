@@ -1,4 +1,5 @@
 import type { Agent } from "@/features/organisation/domain/agent";
+import type { AgentGroup } from "@/features/organisation/domain/agent-group";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type { TaskDeliverable } from "@/features/organisation/domain/deliverable";
 import type { Office } from "@/features/organisation/domain/office";
@@ -47,6 +48,16 @@ export const agentFixture = (override: Partial<Agent> = {}): Agent => ({
   officeId: "office-1",
   appearance: { color: "#aabbcc" },
   toolAccess: { mode: "inherit" },
+  createdAt: 1,
+  updatedAt: 1,
+  ...override,
+});
+
+export const agentGroupFixture = (override: Partial<AgentGroup> = {}): AgentGroup => ({
+  id: "group-1",
+  officeId: "office-1",
+  name: "Développeurs",
+  memberIds: ["agent-1"],
   createdAt: 1,
   updatedAt: 1,
   ...override,

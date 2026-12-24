@@ -459,6 +459,36 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "GET /api/offices/:id/groups",
+      (d) =>
+        handlers.listAgentGroups(request(`/api/offices/${UNKNOWN}/groups`, "GET"), d, {
+          officeId: UNKNOWN,
+        }),
+    ],
+    [
+      "POST /api/offices/:id/groups",
+      (d) =>
+        handlers.createAgentGroup(
+          request(`/api/offices/${UNKNOWN}/groups`, "POST", { name: "X", memberIds: [] }),
+          d,
+          { officeId: UNKNOWN },
+        ),
+    ],
+    [
+      "PATCH /api/groups/:id",
+      (d) =>
+        handlers.updateAgentGroup(request(`/api/groups/${UNKNOWN}`, "PATCH", { name: "X" }), d, {
+          groupId: UNKNOWN,
+        }),
+    ],
+    [
+      "DELETE /api/groups/:id",
+      (d) =>
+        handlers.deleteAgentGroup(request(`/api/groups/${UNKNOWN}`, "DELETE"), d, {
+          groupId: UNKNOWN,
+        }),
+    ],
+    [
       "POST /api/agents/:id/duplicate",
       (d) =>
         handlers.duplicateAgent(
