@@ -229,7 +229,7 @@ function checkStepFields(
     });
   }
   if (typeof raw.agentId !== "string") {
-    return invalid(at("agentId"), `Choisissez l'agent de « ${title} ».`);
+    return invalid(at("agentId"), `Choisissez un destinataire pour « ${title} ».`);
   }
   if (!isAgent(raw.agentId)) {
     return invalid(at("agentId"), `Agent renvoyé : choisissez-en un autre pour « ${title} ».`);

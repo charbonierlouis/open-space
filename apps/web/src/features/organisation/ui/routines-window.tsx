@@ -72,6 +72,7 @@ export function RoutinesWindow({
     names,
     agents,
     allAgents,
+    allGroups,
     catalogue,
     retryCatalogue,
     timeZone,
@@ -426,6 +427,7 @@ export function RoutinesWindow({
           routine={shown.routine}
           upcoming={cards.find((card) => card.id === shown.routine.id)?.upcoming ?? null}
           agents={allAgents}
+          groups={allGroups}
           history={history}
           runOf={runOf}
           onAct={actOnBlocked}

@@ -197,7 +197,7 @@ describe("createWorkflow : refus avec un message clair", () => {
     refused(
       { steps: [step("a", null, { agentId: null })], startStepId: "a" },
       "steps.0.agentId",
-      /choisissez l'agent/i,
+      /choisissez un destinataire/i,
     );
   });
 

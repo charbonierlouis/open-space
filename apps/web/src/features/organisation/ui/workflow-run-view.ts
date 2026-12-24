@@ -2,8 +2,9 @@ import type { Id } from "@open-space/shared/domain";
 import type { RunHistoryEntry, WorkflowRunView } from "../application/workflow-run-api";
 import { dispatchWaitReason } from "../domain/dispatch";
 import type { Office } from "../domain/office";
-import type { WorkflowStep } from "../domain/workflow";
+import { groupOfStep, type WorkflowStep } from "../domain/workflow";
 import { clockLabel } from "./clock-label";
+import { groupLabel, type KnownGroups } from "./workflow-agents";
 import { stepNumber } from "./workflow-step-order";
 
 // Modèle de vue du suivi d'un workflow (#75) : résumé de carte, ligne du panneau agent, historique des
@@ -39,18 +40,43 @@ const isActive = (run: WorkflowRunView) => run.status === "running" || run.statu
 /** Une session tourne (ou vient d'être réservée) pour l'étape courante. */
 const hasLiveSession = (run: WorkflowRunView) => run.status === "running" && !run.awaitingDispatch;
 
-const currentAgent = (run: WorkflowRunView, agents: readonly AgentName[]) =>
-  agentName(agents, stepOf(run, run.currentStepId)?.agentId ?? null);
+/** « Léa · Développeurs » : l'agent qui a tenu l'étape, et son groupe si elle est confiée à un groupe (#418). */
+function takenBy(
+  step: WorkflowStep | undefined,
+  agentId: Id,
+  agents: readonly AgentName[],
+  groups: KnownGroups,
+): string {
+  const groupId = step ? groupOfStep(step) : null;
+  const group = groups?.find((candidate) => candidate.id === groupId);
+  return group ? `${agentName(agents, agentId)} · ${group.name}` : agentName(agents, agentId);
+}
+
+/** Qui tient l'étape courante : son agent, ou son groupe tant qu'aucun membre ne la fait. */
+function currentHolder(
+  run: WorkflowRunView,
+  agents: readonly AgentName[],
+  groups: KnownGroups,
+): string {
+  const step = stepOf(run, run.currentStepId);
+  const groupId = step ? groupOfStep(step) : null;
+  if (groupId === null) return agentName(agents, step?.agentId ?? null);
+  const last = run.history.at(-1);
+  return last?.issue === "running" && last.stepId === run.currentStepId
+    ? takenBy(step, last.agentId, agents, groups)
+    : groupLabel(groupId, groups);
+}
 
 /** Ligne de suivi de la carte « En cours » : l'étape, son agent et le tour de correction ; nulle hors exécution. */
 export function runCardLine(
   run: WorkflowRunView,
   agents: readonly AgentName[],
   office?: Pick<Office, "workingDirectory">,
+  groups: KnownGroups = null,
 ): { tone: RunTone; text: string } | null {
   if (!isActive(run)) return null;
   const position = stepPosition(run, run.currentStepId);
-  const agent = currentAgent(run, agents);
+  const agent = currentHolder(run, agents, groups);
   if (run.status === "paused") {
     const reason = run.pauseMessage ? ` ${run.pauseMessage}` : "";
     return { tone: "alert", text: `En pause à l'${position} (${agent}).${reason}` };
@@ -131,6 +157,7 @@ function toItem(
   run: WorkflowRunView,
   record: RunHistoryEntry,
   agents: readonly AgentName[],
+  groups: KnownGroups,
 ): HistoryItem {
   const step = stepOf(run, record.stepId);
   const kind = step?.type === "check" ? "Contrôle" : "Travail";
@@ -141,7 +168,7 @@ function toItem(
     position: stepNumber(run.steps, record.stepId),
     title: step?.title ?? record.stepId,
     kind,
-    agent: agentName(agents, record.agentId),
+    agent: takenBy(step, record.agentId, agents, groups),
     time: clockLabel(record.startedAt),
     ...outcomeOf(record, kind),
     result: record.result,
@@ -158,8 +185,12 @@ function toItem(
 }
 
 /** Les étapes dans l'ordre où elles ont eu lieu, puis l'étape en attente de départ s'il y en a une. */
-export function runHistory(run: WorkflowRunView, agents: readonly AgentName[]): HistoryItem[] {
-  const items = run.history.map((record) => toItem(run, record, agents));
+export function runHistory(
+  run: WorkflowRunView,
+  agents: readonly AgentName[],
+  groups: KnownGroups = null,
+): HistoryItem[] {
+  const items = run.history.map((record) => toItem(run, record, agents, groups));
   if (run.status === "running" && run.awaitingDispatch) {
     const step = stepOf(run, run.currentStepId);
     items.push({
@@ -167,7 +198,7 @@ export function runHistory(run: WorkflowRunView, agents: readonly AgentName[]): 
       position: stepNumber(run.steps, run.currentStepId),
       title: step?.title ?? run.currentStepId,
       kind: step?.type === "check" ? "Contrôle" : "Travail",
-      agent: currentAgent(run, agents),
+      agent: currentHolder(run, agents, groups),
       time: "",
       outcome: "En attente de départ",
       tone: "pending",

@@ -39,8 +39,19 @@ type Dialog =
  * le choix d'une tâche à confier s'ouvrent par-dessus.
  */
 export function WorkflowsWindow() {
-  const { state, agents, agentChoices, isAgent, withoutOffice, agentsReady, save, remove, retry } =
-    useWorkflows();
+  const {
+    state,
+    agents,
+    agentChoices,
+    isAgent,
+    groups,
+    offices,
+    withoutOffice,
+    agentsReady,
+    save,
+    remove,
+    retry,
+  } = useWorkflows();
   const uid = useId();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -72,7 +83,7 @@ export function WorkflowsWindow() {
   };
 
   const workflows = state.status === "ready" ? state.workflows : [];
-  const sections = workflowSections(workflows, isAgent, withoutOffice, { tasks, agents });
+  const sections = workflowSections(workflows, isAgent, withoutOffice, { tasks, agents }, groups);
   const find = (id: string) => workflows.find((workflow) => workflow.id === id) ?? null;
 
   // « Dupliquer » ne crée rien : la copie s'ouvre dans l'éditeur, à compléter (un agent par étape pour
@@ -128,8 +139,8 @@ export function WorkflowsWindow() {
         {card.origin && <WorkflowOriginLine origin={card.origin} />}
         {card.needsRepair && (
           <p className="mt-1 text-sm font-medium text-warning">
-            Un agent a été renvoyé ou n&apos;est pas choisi : modifiez le workflow pour en choisir
-            un autre. Il ne se lance pas tant que ce n&apos;est pas fait.
+            Une étape n&apos;a plus d&apos;agent ni de groupe pour la tenir : modifiez le workflow
+            pour en choisir un. Il ne se lance pas tant que ce n&apos;est pas fait.
           </p>
         )}
         {card.description && (
@@ -263,6 +274,8 @@ export function WorkflowsWindow() {
           editing={dialog.editing}
           agents={agentChoices}
           isAgent={isAgent}
+          groups={groups}
+          offices={offices}
           initial={dialog.initial}
           onSave={async (form) => {
             const saved = await save(form, dialog.editing);

@@ -7,6 +7,7 @@ import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import { StartedByNote } from "./agent-origin";
+import type { KnownGroups } from "./workflow-agents";
 import { WorkflowHistory } from "./workflow-history";
 import { runActions, runCardLine, runHistory } from "./workflow-run-view";
 
@@ -22,6 +23,7 @@ export function WorkflowRunDialog({
   run,
   startedBy = null,
   agents,
+  groups = null,
   office,
   pending,
   error,
@@ -37,6 +39,8 @@ export function WorkflowRunDialog({
   /** « Workflow lancé par Ada » (#213) ; `null` : lancé par l'utilisateur. */
   startedBy?: string | null;
   agents: readonly { readonly id: string; readonly name: string }[];
+  /** Les groupes, pour nommer une étape confiée à un groupe (#418) ; `null` : pas connus. */
+  groups?: KnownGroups;
   /** Bureau de la tâche : sans projet, l'étape en attente le dit (#138). */
   office?: Pick<Office, "workingDirectory">;
   pending: boolean;
@@ -54,7 +58,7 @@ export function WorkflowRunDialog({
     await onRetry();
     status.current?.focus();
   };
-  const line = runCardLine(run, agents, office);
+  const line = runCardLine(run, agents, office, groups);
   const actions = runActions(run);
 
   return (
@@ -97,7 +101,7 @@ export function WorkflowRunDialog({
           tabIndex={0}
           className={`max-h-[50vh] overflow-y-auto rounded-xl pr-1 ${FOCUS_RING}`}
         >
-          <WorkflowHistory items={runHistory(run, agents)} labelledBy={`${uid}-history`} />
+          <WorkflowHistory items={runHistory(run, agents, groups)} labelledBy={`${uid}-history`} />
         </div>
 
         {error && (

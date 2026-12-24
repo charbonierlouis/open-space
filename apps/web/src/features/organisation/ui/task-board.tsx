@@ -870,6 +870,7 @@ export function TaskBoard({
           run={overlayRun}
           startedBy={runStartedByLabel(overlayRun, agents)}
           agents={agents}
+          groups={groupsStatus === "ready" ? groups : null}
           office={offices.find((office) => office.id === overlayTask.officeId)}
           pending={busy}
           error={dialogError}
@@ -971,7 +972,7 @@ export function TaskBoard({
                 </h3>
                 {startedBy && <StartedByNote label={startedBy} />}
                 <WorkflowHistory
-                  items={runHistory(resultOf, agents)}
+                  items={runHistory(resultOf, agents, groups)}
                   labelledBy={`${uid}-result-history`}
                 />
               </section>

@@ -525,6 +525,7 @@ function toCard(
           run,
           input.agents,
           input.offices.find((office) => office.id === task.officeId),
+          input.groups,
         )
       : null;
   const holder = holderOf(task, input.groups);

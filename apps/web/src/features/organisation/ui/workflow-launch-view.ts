@@ -3,7 +3,12 @@ import type { CompanyApiFailure } from "../application/company-api";
 import type { Agent } from "../domain/agent";
 import { isRunningElsewhere, type TaskView } from "../domain/task";
 import type { Workflow, WorkflowStep } from "../domain/workflow";
-import { launchAgentsOf, launchProblem } from "./workflow-agents";
+import {
+  launchAgentsOf,
+  launchProblem,
+  stepHolderLabel,
+  type KnownGroups,
+} from "./workflow-agents";
 import { stepNumbers } from "./workflow-step-order";
 import { failureMessage, stepCountSummary } from "./workflows-view";
 
@@ -21,8 +26,13 @@ export interface LaunchChoice {
   readonly reason: string | null;
 }
 
-function toChoice(workflow: Workflow, agents: ReturnType<typeof launchAgentsOf>): LaunchChoice {
-  const reason = launchProblem(workflow, agents.isAgent, agents.withoutOffice)?.reason ?? null;
+function toChoice(
+  workflow: Workflow,
+  agents: ReturnType<typeof launchAgentsOf>,
+  groups: KnownGroups,
+): LaunchChoice {
+  const reason =
+    launchProblem(workflow, agents.isAgent, agents.withoutOffice, groups)?.reason ?? null;
   return {
     id: workflow.id,
     name: workflow.name,
@@ -40,9 +50,10 @@ function toChoice(workflow: Workflow, agents: ReturnType<typeof launchAgentsOf>)
 export function launchChoices(
   workflows: readonly Workflow[],
   agents: readonly Pick<Agent, "id" | "kind" | "officeId">[],
+  groups: KnownGroups = [],
 ): LaunchChoice[] {
   const known = launchAgentsOf(agents);
-  const choices = workflows.map((workflow) => toChoice(workflow, known));
+  const choices = workflows.map((workflow) => toChoice(workflow, known, groups));
   return [...choices.filter((c) => c.launchable), ...choices.filter((c) => !c.launchable)];
 }
 
@@ -59,10 +70,11 @@ export interface LaunchRecap {
   readonly loops: string;
 }
 
-/** Ce qui va se passer : les étapes dans l'ordre où elles sont écrites, chacune avec son agent. */
+/** Ce qui va se passer : les étapes dans l'ordre où elles sont écrites, chacune avec son agent ou son groupe. */
 export function launchRecap(
   workflow: Pick<Workflow, "name" | "steps" | "maxLoops">,
   agents: readonly Pick<Agent, "id" | "name">[],
+  groups: KnownGroups = [],
 ): LaunchRecap {
   const numbers = stepNumbers(workflow.steps);
   return {
@@ -71,7 +83,7 @@ export function launchRecap(
       position: numbers[step.id] ?? 0,
       title: step.title,
       kind: step.type === "check" ? "Contrôle" : "Travail",
-      agent: agents.find((agent) => agent.id === step.agentId)?.name ?? "un agent retiré",
+      agent: stepHolderLabel(step, agents, groups, "un agent retiré"),
     })),
     loops: `Jusqu'à ${workflow.maxLoops} ${workflow.maxLoops > 1 ? "tours" : "tour"} de correction avant de vous redonner la main.`,
   };

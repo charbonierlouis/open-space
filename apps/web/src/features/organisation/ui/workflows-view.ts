@@ -3,7 +3,7 @@ import { stepsToRepair, type AgentCheck, type Workflow } from "../domain/workflo
 import type { Agent } from "../domain/agent";
 import type { TaskView } from "../domain/task";
 import { workflowOriginView, type WorkflowOrigin } from "./agent-origin-view";
-import { launchProblem } from "./workflow-agents";
+import { groupCheckOf, launchProblem, type KnownGroups } from "./workflow-agents";
 
 // Modèle de vue de la fenêtre « Workflows » (#74) : sections, résumés et textes, purs.
 
@@ -16,7 +16,7 @@ export interface WorkflowCard {
   /** Les workflows par défaut se dupliquent, ils ne se modifient ni ne se suppriment. */
   readonly editable: boolean;
   readonly deletable: boolean;
-  /** Une étape a perdu son agent (renvoyé) ou n'en a pas : à réparer, le lancement est refusé. */
+  /** Une étape a perdu son agent ou son groupe, ou n'en a pas : à réparer, le lancement est refusé. */
   readonly needsRepair: boolean;
   /** « Créé par Ada » et « depuis « … » » : workflow créé par un agent (#213) ; `null` sinon. */
   readonly origin: WorkflowOrigin | null;
@@ -28,7 +28,7 @@ export interface WorkflowCard {
   };
 }
 
-export const USE_REPAIR_HINT = "À réparer : modifiez-le pour choisir les agents de ses étapes.";
+export const USE_REPAIR_HINT = "À réparer : modifiez-le pour choisir à qui confier ses étapes.";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
@@ -42,9 +42,10 @@ function usageOf(
   workflow: Workflow,
   isAgent: AgentCheck,
   withoutOffice: readonly string[],
+  groups: KnownGroups,
 ): WorkflowCard["use"] {
   if (workflow.origin === "builtin") return { mode: "duplicate", disabled: false, hint: null };
-  const problem = launchProblem(workflow, isAgent, withoutOffice);
+  const problem = launchProblem(workflow, isAgent, withoutOffice, groups);
   if (problem === null) return { mode: "launch", disabled: false, hint: null };
   return {
     mode: "launch",
@@ -64,8 +65,9 @@ const toCard = (
   isAgent: AgentCheck,
   withoutOffice: readonly string[],
   context: OriginContext,
+  groups: KnownGroups,
 ): WorkflowCard => {
-  const needsRepair = stepsToRepair(workflow, isAgent).length > 0;
+  const needsRepair = stepsToRepair(workflow, isAgent, groupCheckOf(groups)).length > 0;
   return {
     id: workflow.id,
     name: workflow.name,
@@ -78,7 +80,7 @@ const toCard = (
     deletable: workflow.origin === "custom",
     needsRepair,
     origin: workflowOriginView(workflow, context.tasks, context.agents),
-    use: usageOf(workflow, isAgent, withoutOffice),
+    use: usageOf(workflow, isAgent, withoutOffice, groups),
   };
 };
 
@@ -89,6 +91,7 @@ export function workflowSections(
   /** Identifiants des agents qui ne sont dans aucun bureau (le lancement les refuse). */
   withoutOffice: readonly string[] = [],
   context: OriginContext = { tasks: [], agents: [] },
+  groups: KnownGroups = [],
 ): {
   defaults: WorkflowCard[];
   mine: WorkflowCard[];
@@ -96,10 +99,10 @@ export function workflowSections(
   return {
     defaults: workflows
       .filter((w) => w.origin === "builtin")
-      .map((w) => toCard(w, isAgent, withoutOffice, context)),
+      .map((w) => toCard(w, isAgent, withoutOffice, context, groups)),
     mine: workflows
       .filter((w) => w.origin === "custom")
-      .map((w) => toCard(w, isAgent, withoutOffice, context)),
+      .map((w) => toCard(w, isAgent, withoutOffice, context, groups)),
   };
 }
 
