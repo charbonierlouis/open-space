@@ -1,4 +1,4 @@
-import type { Conversation, ConversationMessage } from "./conversation";
+import type { ConversationMessage } from "./conversation";
 import { proposalSummary, recruitmentRecall, type MessageProposal } from "./task-proposal";
 
 // Fenêtre de contexte envoyée au CEO à chaque message (#126) : les N derniers messages en clair plus
@@ -19,21 +19,36 @@ export const SUMMARY_EXCERPT_LENGTH = 200;
 
 const TRUNCATED_PREFIX = "[…]\n";
 
-export interface ContextWindow {
+/** Ce que le résumé et la fenêtre lisent d'un message, du CEO comme d'un agent (#403). */
+export interface ContextMessage {
+  readonly seq: number;
+  readonly author: keyof typeof AUTHOR_LABEL;
+  readonly content: string;
+  readonly proposal?: MessageProposal | null;
+}
+
+/** Ce que le résumé lit et écrit d'une conversation. */
+export interface SummarizedConversation {
+  readonly summary: string;
+  readonly summarizedThrough: number;
+  readonly updatedAt: number;
+}
+
+export interface ContextWindow<M extends ContextMessage = ConversationMessage> {
   /** Résumé des messages sortis de la fenêtre ; `null` s'il n'y en a pas. */
   readonly summary: string | null;
   /** Du plus ancien au plus récent, au plus `CONTEXT_WINDOW_MESSAGES`. */
-  readonly messages: readonly ConversationMessage[];
+  readonly messages: readonly M[];
 }
 
 /**
  * Fenêtre à envoyer au CEO. `unsummarized` : les messages que le résumé ne couvre pas (numéro d'ordre
  * croissant) ; seuls les N derniers sont gardés, même si le résumé avait du retard.
  */
-export function buildContextWindow(
-  conversation: Pick<Conversation, "summary">,
-  unsummarized: readonly ConversationMessage[],
-): ContextWindow {
+export function buildContextWindow<M extends ContextMessage>(
+  conversation: Pick<SummarizedConversation, "summary">,
+  unsummarized: readonly M[],
+): ContextWindow<M> {
   return {
     summary: conversation.summary === "" ? null : conversation.summary,
     messages: unsummarized.slice(-CONTEXT_WINDOW_MESSAGES),
@@ -44,11 +59,11 @@ export function buildContextWindow(
  * Fait passer dans le résumé les messages qui dépassent la fenêtre : appelée après chaque écriture
  * avec les messages non résumés. Sans dépassement, la conversation est rendue telle quelle.
  */
-export function compactConversation(
-  conversation: Conversation,
-  unsummarized: readonly ConversationMessage[],
+export function compactConversation<C extends SummarizedConversation>(
+  conversation: C,
+  unsummarized: readonly ContextMessage[],
   now: number,
-): Conversation {
+): C {
   const overflow = unsummarized.length - CONTEXT_WINDOW_MESSAGES;
   if (overflow <= 0) return conversation;
   const folded = unsummarized.slice(0, overflow);
@@ -60,7 +75,7 @@ export function compactConversation(
   };
 }
 
-const AUTHOR_LABEL = { user: "Utilisateur", ceo: "CEO" } as const;
+const AUTHOR_LABEL = { user: "Utilisateur", ceo: "CEO", agent: "Agent" } as const;
 const DECISION_LABEL = {
   pending: "en attente",
   accepted: "acceptée",
@@ -78,7 +93,7 @@ function recall(proposal: MessageProposal): string {
   return `[${kind === "routine" ? "routine" : "tâche"} proposée « ${excerpt(title)} » : ${DECISION_LABEL[proposal.decision.status]}]`;
 }
 
-function line(message: ConversationMessage): string {
+function line(message: ContextMessage): string {
   const proposal = message.proposal ? ` ${recall(message.proposal)}` : "";
   return `${AUTHOR_LABEL[message.author]} : ${excerpt(message.content)}${proposal}`;
 }
@@ -87,10 +102,7 @@ function line(message: ConversationMessage): string {
  * Ajoute une ligne par message au résumé existant. Au-delà de `MAX_SUMMARY_LENGTH`, les plus anciennes
  * lignes (entières) tombent et le résumé commence par « […] ».
  */
-export function summariseMessages(
-  previous: string,
-  messages: readonly ConversationMessage[],
-): string {
+export function summariseMessages(previous: string, messages: readonly ContextMessage[]): string {
   const lines = [
     ...(previous === "" ? [] : previous.replace(TRUNCATED_PREFIX, "").split("\n")),
     ...messages.map(line),

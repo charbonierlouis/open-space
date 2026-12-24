@@ -55,7 +55,7 @@ export type RequestableToolsContractTypeTests = [
   // v23 (#212, actions d'organisation), sans rapport avec les outils interdits.
   Expect<
     Equal<
-      Exclude<Extract<BridgeEventType, `agent.${string}`>, "agent.action">,
+      Exclude<Extract<BridgeEventType, `agent.${string}`>, "agent.action" | `agent.chat_${string}`>,
       "agent.status" | "agent.tool_use" | "agent.tool_result" | "agent.message"
     >
   >,

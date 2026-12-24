@@ -5,6 +5,7 @@ import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertConnectorDeps,
   inertUpdateDeps,
@@ -23,6 +24,7 @@ function setup(answer: () => Promise<ClaudeSignInCheck>) {
     ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

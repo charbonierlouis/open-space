@@ -171,6 +171,24 @@ const WRITE_ROUTES: [string, string, string, Run][] = [
     (d, r) => handlers.markConversationRead(r, d),
   ],
   [
+    "POST /api/agents/:id/conversation/messages",
+    "POST",
+    `/api/agents/${ID}/conversation/messages`,
+    (d, r) => handlers.sendAgentChatMessage(r, d, { agentId: ID }),
+  ],
+  [
+    "POST /api/agents/:id/conversation/replies",
+    "POST",
+    `/api/agents/${ID}/conversation/replies`,
+    (d, r) => handlers.recordAgentChatReply(r, d, { agentId: ID }),
+  ],
+  [
+    "POST /api/agents/:id/conversation/new",
+    "POST",
+    `/api/agents/${ID}/conversation/new`,
+    (d, r) => handlers.startAgentConversation(r, d, { agentId: ID }),
+  ],
+  [
     "POST /api/conversation/messages",
     "POST",
     "/api/conversation/messages",

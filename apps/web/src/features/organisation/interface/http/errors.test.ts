@@ -29,6 +29,7 @@ describe("table code d'erreur → statut HTTP", () => {
       guideline_limit_reached: 409,
       group_name_taken: 409,
       group_has_open_tasks: 409,
+      office_without_project: 409,
       slot_taken: 409,
       break_room_exists: 409,
       company_already_owned: 409,

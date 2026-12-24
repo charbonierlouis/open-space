@@ -1,3 +1,5 @@
+import { ChatWithAgent } from "./application/chat-with-agent";
+import { ClaudeAgentChatResponder } from "./infrastructure/claude-sdk/claude-agent-chat-responder";
 // Racine de composition du bridge : seul endroit qui connaît tous les adapters. Construit le disque,
 // l'horloge, les minuteries, les secrets, le journal, le SDK Claude, le cœur (cas d'usage), le
 // publieur d'événements et le serveur WebSocket. Utilisée par `index.ts` et par les tests de bout
@@ -356,6 +358,15 @@ export async function composeBridge(
     logger,
     authHealth: authStatus,
   });
+  // Discussion avec un agent (#329) : lecture seule, hors pool et hors snapshot.
+  const chatWithAgent = new ChatWithAgent({
+    responder: new ClaudeAgentChatResponder(options.queryFn, claude),
+    scheduler,
+    logger,
+    fs,
+    workspaceRoot: config.workspaceRoot,
+    authHealth: authStatus,
+  });
   const toolAdapters: ToolAdapters = {
     hasher: options.tools?.hasher ?? new NodeHasher(),
     resolver: options.tools?.resolver ?? new PathProgramResolver(),
@@ -516,7 +527,11 @@ export async function composeBridge(
   // sous-processus tourne encore, décision du CEO en cours et discussions avec le CEO (des sessions Claude).
   options.onRunningAgentsReader?.(
     () =>
-      core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0) + chatWithCeo.activeCount,
+      core.activeCount +
+      core.stoppingCount +
+      (decideCeo.busy ? 1 : 0) +
+      chatWithCeo.activeCount +
+      chatWithAgent.activeCount,
   );
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier » ; compilation locale
   // des composants React (#153).
@@ -563,6 +578,7 @@ export async function composeBridge(
     revealDeliverable,
     decideCeo,
     chatWithCeo,
+    chatWithAgent,
     updateBridge: new UpdateBridge({
       updater: options.updater,
       launchMode,
@@ -596,6 +612,7 @@ export async function composeBridge(
       revealDeliverable.release(connectionId);
       // Réponse du CEO en cours : la session s'arrête sans rien émettre (#126).
       chatWithCeo.release(connectionId);
+      chatWithAgent.release(connectionId);
       // Action d'organisation en attente : cette connexion n'est plus attendue (#212).
       core.agentActions.connectionClosed(connectionId);
       // Découverte Claude Desktop en cours de cette connexion (#358).
@@ -607,6 +624,7 @@ export async function composeBridge(
       core.usage.stop();
       decideCeo.abort();
       chatWithCeo.abort();
+      chatWithAgent.abort();
       // Les demandes de liaison, d'ajout et de retrait affichées sur l'ordinateur sont refusées.
       tools.abort();
       addConnector.abort();

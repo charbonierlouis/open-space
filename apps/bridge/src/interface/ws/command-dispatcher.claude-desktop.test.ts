@@ -9,6 +9,7 @@ import {
   inertClaudeSignInDeps,
   inertConnectorDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertUpdateDeps,
 } from "./testing/browser-deps";
@@ -23,6 +24,7 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     ...inertConnectorDeps,
     assignTask: { execute: () => {} },

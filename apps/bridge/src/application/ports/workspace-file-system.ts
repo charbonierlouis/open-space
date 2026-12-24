@@ -25,6 +25,11 @@ export interface WorkspaceFileSystem {
   /** Chemin réel (liens symboliques suivis) ; `null` s'il n'existe pas ou n'est pas résoluble. */
   realPath(path: string): string | null;
   /**
+   * Comme `realPath`, mais avec les noms tels qu'écrits sur le disque : sous Windows, `realPath`
+   * garde un nom abrégé « 8.3 » (`ENV~1` pour `.env`), qui échapperait aux règles sur les noms.
+   */
+  canonicalPath(path: string): string | null;
+  /**
    * Chemin réel visé par `target` (relatif à `cwd`, éventuellement inexistant) : `realpath` de
    * l'ancêtre existant le plus proche, puis reste du chemin rajouté. `null` si le chemin contient
    * un octet nul ou traverse un lien symbolique pendant (l'écriture créerait le fichier à sa cible).
