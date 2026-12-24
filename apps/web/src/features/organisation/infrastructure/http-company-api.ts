@@ -21,10 +21,11 @@ const isString = (value: unknown): value is string => typeof value === "string";
 
 function toCompany(raw: unknown): CompanyView | null {
   if (!isObject(raw)) return null;
-  const { id, name, claimedLegacy, ceoAutoAssign } = raw;
+  const { id, name, claimedLegacy, ceoAutoAssign, maxConcurrentAgents } = raw;
   if (!isString(id) || !isString(name) || typeof claimedLegacy !== "boolean") return null;
   if (typeof ceoAutoAssign !== "boolean") return null;
-  return { id, name, claimedLegacy, ceoAutoAssign };
+  if (typeof maxConcurrentAgents !== "number") return null;
+  return { id, name, claimedLegacy, ceoAutoAssign, maxConcurrentAgents };
 }
 
 /** Adapter du port `CompanyApi` : `GET` / `PATCH /api/company` par `fetch` (même origine). */
@@ -47,6 +48,10 @@ export class HttpCompanyApi implements CompanyApi {
 
   setCeoAutoAssign(enabled: boolean): Promise<Result<CompanyView, CompanyApiFailure>> {
     return this.patch({ ceoAutoAssign: enabled });
+  }
+
+  setAgentLimit(limit: number): Promise<Result<CompanyView, CompanyApiFailure>> {
+    return this.patch({ maxConcurrentAgents: limit });
   }
 
   private async patch(changes: Json): Promise<Result<CompanyView, CompanyApiFailure>> {

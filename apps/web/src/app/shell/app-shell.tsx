@@ -15,6 +15,7 @@ import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-
 import { ClaudeConnectedToast } from "@/features/bridge-connection/ui/claude-login-panel";
 import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
 import { DesktopDownloadPanel } from "@/features/bridge-connection/ui/desktop-download-panel";
+import { AgentLimitHost } from "../agent-limit-host";
 import { AmbianceSettingSection } from "@/features/settings/ui/ambiance-setting-section";
 import { SiteVersionBanner } from "@/features/site-version/ui/site-version-banner";
 import { createCameraCommands } from "@/features/office-scene/domain/camera-commands";
@@ -207,6 +208,7 @@ function PanelContent({
       return (
         <>
           <AmbianceSettingSection />
+          <AgentLimitHost />
           <p className="mt-6 text-sm text-muted">{SETTINGS_HELP}</p>
           <AdvancedConnectionSettings />
         </>

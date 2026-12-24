@@ -1,6 +1,7 @@
 import type { RedirectMarker } from "../application/ports";
 import { LoadCompany } from "../application/load-company";
 import { RenameMyCompany } from "../application/rename-my-company";
+import { SetAgentLimit } from "../application/set-agent-limit";
 import { SetCeoAutoAssign } from "../application/set-ceo-auto-assign";
 import { HttpCompanyApi } from "../infrastructure/http-company-api";
 import { LocalWelcomeMemory } from "../infrastructure/local-welcome-memory";
@@ -12,6 +13,7 @@ export function composeCompany(): {
   load: LoadCompany;
   rename: RenameMyCompany;
   setCeoAutoAssign: SetCeoAutoAssign;
+  setAgentLimit: SetAgentLimit;
   marker: RedirectMarker;
 } {
   const api = new HttpCompanyApi(browserFetch);
@@ -19,6 +21,7 @@ export function composeCompany(): {
     load: new LoadCompany(api, new LocalWelcomeMemory()),
     rename: new RenameMyCompany(api),
     setCeoAutoAssign: new SetCeoAutoAssign(api),
+    setAgentLimit: new SetAgentLimit(api),
     marker: new SessionStorageRedirectMarker(),
   };
 }

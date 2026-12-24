@@ -20,6 +20,18 @@ export function answeringThenDispatch(
   };
 }
 
+/** Nombre d'agents au travail (#411) : une fois enregistré, les tâches en attente peuvent partir. */
+export function limitThenDispatch<T, E>(
+  save: (limit: number) => Promise<Result<T, E>>,
+  requestDispatch: () => void,
+): (limit: number) => Promise<Result<T, E>> {
+  return async (limit) => {
+    const result = await save(limit);
+    if (result.ok) requestDispatch();
+    return result;
+  };
+}
+
 /**
  * Composition : demande une répartition au travail en direct dès qu'une tâche est prête à partir
  * (confiée, créée avec un agent, redemandée, relancée, remise à faire), sans attendre le passage
