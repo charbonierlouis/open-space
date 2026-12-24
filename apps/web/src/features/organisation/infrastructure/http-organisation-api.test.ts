@@ -2054,3 +2054,65 @@ describe("HttpOrganisationApi.duplicateAgent (#444)", () => {
     );
   });
 });
+
+describe("HttpOrganisationApi : groupes d'agents (#414)", () => {
+  const group = {
+    id: "g-1",
+    officeId: officeDto.id,
+    name: "Devs",
+    memberIds: ["a-1", "a-2"],
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const api = (respond: () => Response) => {
+    const { fetchFn, calls } = fakeFetch(respond);
+    return { api: new HttpOrganisationApi(fetchFn), calls };
+  };
+
+  it("lit tous les groupes en un seul appel, dans l'ordre des membres", async () => {
+    const { api: client, calls } = api(() => json(200, { groups: [{ ...group, extra: 1 }] }));
+    expect(await client.listGroups()).toEqual({ ok: true, value: [group] });
+    expect(calls.map((call) => call.url)).toEqual(["/api/groups"]);
+  });
+
+  it.each([
+    ["liste absente", {}],
+    ["sans nom", { groups: [{ ...group, name: undefined }] }],
+    ["membres illisibles", { groups: [{ ...group, memberIds: [1] }] }],
+    ["doublon", { groups: [group, group] }],
+  ])("réponse illisible (%s) : indisponible", async (_label, body) => {
+    expect(await api(() => json(200, body)).api.listGroups()).toEqual(unavailable);
+  });
+
+  it("crée, modifie et supprime aux bonnes adresses", async () => {
+    const { api: client, calls } = api(() => json(200, { group }));
+    const draft = { name: "Devs", memberIds: ["a-1"] };
+    expect(await client.createGroup("o/1", draft)).toEqual({ ok: true, value: group });
+    expect(await client.updateGroup("g/1", { name: "X" })).toEqual({ ok: true, value: group });
+    expect(await client.deleteGroup("g/1")).toEqual({ ok: true, value: undefined });
+    expect(calls.map(({ url, init }) => [init.method, url, init.body])).toEqual([
+      ["POST", "/api/offices/o%2F1/groups", JSON.stringify(draft)],
+      ["PATCH", "/api/groups/g%2F1", JSON.stringify({ name: "X" })],
+      ["DELETE", "/api/groups/g%2F1", undefined],
+    ]);
+  });
+
+  it("un refus garde le message du serveur ; un groupe illisible est indisponible", async () => {
+    const error = { code: "group_name_taken", message: "Nom pris.", field: "name" };
+    expect(
+      await api(() => json(409, { error })).api.createGroup("o", { name: "X", memberIds: [] }),
+    ).toEqual({ ok: false, error: { kind: "rejected", ...error } });
+    expect(await api(() => json(200, { group: {} })).api.updateGroup("g", { name: "X" })).toEqual(
+      unavailable,
+    );
+  });
+
+  it("confie une tâche à un groupe", async () => {
+    const { api: client, calls } = api(() => json(500, {}));
+    await client.assignTaskToGroup("t/1", "g-1");
+    expect(calls[0]).toMatchObject({
+      url: "/api/tasks/t%2F1",
+      init: { method: "PATCH", body: JSON.stringify({ groupId: "g-1" }) },
+    });
+  });
+});

@@ -80,6 +80,7 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "POST /api/offices/:id/guidelines", handler: "addOfficeGuideline" },
   { route: "PATCH /api/offices/:id/guidelines/:id", handler: "reviseOfficeGuideline" },
   { route: "DELETE /api/offices/:id/guidelines/:id", handler: "removeOfficeGuideline" },
+  { route: "GET /api/groups", handler: "listAllAgentGroups" },
   { route: "GET /api/offices/:id/groups", handler: "listAgentGroups" },
   { route: "POST /api/offices/:id/groups", handler: "createAgentGroup" },
   { route: "PATCH /api/groups/:id", handler: "updateAgentGroup" },
