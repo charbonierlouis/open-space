@@ -7,6 +7,7 @@ import {
   isClaimLive,
   isSessionLost,
   loseTask,
+  releaseToGroup,
   type AliveSession,
 } from "../domain/task";
 import { stepAbandoned, stepFailed, hasLiveAttempt } from "../domain/workflow-run";
@@ -60,7 +61,8 @@ export class ReconcileRunningTasks {
           if (run.history.at(-1)?.launchedAt == null) {
             if (isClaimLive(task, now)) continue;
             await tx.workflowRuns.save(stepAbandoned(run, now));
-            await tx.tasks.save({ ...task, attempt: null, updatedAt: now });
+            // Étape de groupe (#417) : l'agent n'a jamais démarré, un autre membre peut la prendre.
+            await tx.tasks.save({ ...releaseToGroup(task), attempt: null, updatedAt: now });
             continue;
           }
           const failed = stepFailed(

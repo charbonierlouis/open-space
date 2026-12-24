@@ -1,11 +1,13 @@
 import type { Id, StepVerdict } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { AgentGroup } from "./agent-group";
 import { isCeoAgent } from "./ceo";
 import type { Creation } from "./entity";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import { checkOutcome } from "./step-verdict";
-import type { Workflow, WorkflowStep } from "./workflow";
+import { groupOfStep, type Workflow, type WorkflowStep } from "./workflow";
+import type { StepHolder } from "./workflow-task";
 
 // Exécution d'un workflow sur une tâche (#73) : agrégat pur. Il porte l'étape courante, l'agent de
 // chaque étape (déduit des étapes au lancement), un instantané des étapes (modifier le workflow ensuite ne touche
@@ -57,7 +59,7 @@ export interface WorkflowRun {
   readonly id: Id;
   readonly taskId: Id;
   readonly workflowId: string;
-  /** Instantané des étapes au lancement, chacune avec son agent (`agentId` non nul). */
+  /** Instantané des étapes au lancement, chacune avec son agent ou son groupe. */
   readonly steps: readonly WorkflowStep[];
   readonly maxLoops: number;
   /** Étape à exécuter (ou en cours) ; l'exécution terminée garde la dernière. */
@@ -88,6 +90,13 @@ export type StepDecision =
   | { readonly kind: "too_many_loops" };
 
 type AgentRef = Pick<Agent, "id" | "officeId" | "kind">;
+type GroupRef = Pick<AgentGroup, "id" | "name" | "officeId" | "memberIds">;
+
+/** L'équipe au moment où une étape se prépare. */
+export interface StepTeam {
+  readonly agents: readonly AgentRef[];
+  readonly groups?: readonly GroupRef[];
+}
 
 export const isRunActive = (run: Pick<WorkflowRun, "status">): boolean =>
   run.status === "running" || run.status === "paused";
@@ -153,7 +162,7 @@ export const currentStepSince = (run: WorkflowRun): number =>
   run.history.findLast((record) => record.issue === "ok" || record.issue === "ko")?.finishedAt ??
   run.createdAt;
 
-/** Agent d'une étape de l'exécution (l'instantané donne un agent à chaque étape dès le lancement). */
+/** Agent d'une étape confiée à un agent (l'instantané le donne dès le lancement ; jamais pour un groupe). */
 export const agentOfStep = (_run: WorkflowRun, step: Pick<WorkflowStep, "agentId">): Id =>
   step.agentId as Id;
 
@@ -176,20 +185,90 @@ export function checkStepAgent(
   return ok(agent);
 }
 
+/** Un groupe peut tenir l'étape en cours : il existe encore et a au moins un membre (#417). */
+function checkStepGroup(
+  group: GroupRef | undefined,
+  step: Pick<WorkflowStep, "title">,
+  field: string,
+): Result<GroupRef, OrganisationError> {
+  if (!group) {
+    return unknownReference(
+      field,
+      `Le groupe de l'étape « ${step.title} » a été supprimé : arrêtez le workflow.`,
+    );
+  }
+  if (group.memberIds.length === 0) {
+    return invalid(
+      field,
+      `Le groupe « ${group.name} » est vide. Ajoutez un agent à ce groupe, puis relancez l'étape « ${step.title} ».`,
+    );
+  }
+  return ok(group);
+}
+
+/** Dernier agent à avoir terminé l'étape courante (tour précédent d'une boucle), s'il est encore membre. */
+function previousHolder(run: WorkflowRun, group: GroupRef): Id | null {
+  const last = run.history.findLast(
+    (record) =>
+      record.stepId === run.currentStepId && (record.issue === "ok" || record.issue === "ko"),
+  );
+  return last && group.memberIds.includes(last.agentId) ? last.agentId : null;
+}
+
+/**
+ * Qui tient l'étape courante, ou pourquoi personne ne le peut. Une étape de groupe (#417) n'a pas encore
+ * d'agent : la répartition le choisira. Dans une boucle, elle revient à celui qui l'avait tenue, sauf
+ * `fresh` (relance après une pause) : tout le groupe peut alors la prendre.
+ */
+export function stepHolder(
+  run: WorkflowRun,
+  team: StepTeam,
+  { fresh = false }: { readonly fresh?: boolean } = {},
+): Result<StepHolder, OrganisationError> {
+  const step = currentStep(run);
+  const field = stepAgentField(run.steps, step.id);
+  const groupId = groupOfStep(step);
+  if (groupId === null) {
+    return checkStepAgent(
+      team.agents.find((agent) => agent.id === agentOfStep(run, step)),
+      field,
+    );
+  }
+  const group = checkStepGroup(
+    team.groups?.find((candidate) => candidate.id === groupId),
+    step,
+    field,
+  );
+  if (!group.ok) return group;
+  return ok({
+    groupId,
+    officeId: group.value.officeId,
+    agentId: fresh ? null : previousHolder(run, group.value),
+  });
+}
+
+/** Contrôle : l'agent qui a fait le dernier travail, à qui l'on préfère un autre membre du groupe. */
+export function authorToAvoid(run: WorkflowRun): Id | null {
+  if (currentStep(run).type !== "check") return null;
+  const work = new Set(run.steps.filter((step) => step.type === "work").map((step) => step.id));
+  return (
+    run.history.findLast((record) => record.issue === "ok" && work.has(record.stepId))?.agentId ??
+    null
+  );
+}
+
 /**
  * L'étape en attente peut-elle être lancée ? Motif en français si son agent n'existe plus, n'a plus de
- * bureau, ou n'est plus dans le bureau de la tâche (il a changé de bureau) ; `null` sinon.
+ * bureau, ou n'est plus dans le bureau de la tâche (il a changé de bureau), ou si son groupe est vide ;
+ * `null` sinon.
  */
 export function stepAgentProblem(
   run: WorkflowRun,
   task: { readonly officeId: Id },
   agents: readonly AgentRef[],
+  groups: readonly GroupRef[] = [],
 ): string | null {
-  const agentId = agentOfStep(run, currentStep(run));
-  const checked = checkStepAgent(
-    agents.find((agent) => agent.id === agentId),
-    stepAgentField(run.steps, run.currentStepId),
-  );
+  const checked = stepHolder(run, { agents, groups });
   if (!checked.ok) return checked.error.message;
   return checked.value.officeId === task.officeId
     ? null
@@ -198,9 +277,9 @@ export function stepAgentProblem(
 
 /**
  * Lance une exécution. Un workflow par défaut est générique (sans agent) : il se duplique d'abord. Pour
- * un workflow de l'entreprise, chaque étape désigne un agent embauché (pas le CEO) rangé dans un bureau ;
- * sinon le lancement est refusé, l'erreur désignant l'étape (`steps.N.agentId`). L'affectation est
- * l'instantané des étapes : elle ne change plus pour cette exécution.
+ * un workflow de l'entreprise, chaque étape désigne un agent embauché (pas le CEO) rangé dans un bureau, ou
+ * un groupe qui a au moins un membre (#417) ; sinon le lancement est refusé, l'erreur désignant l'étape
+ * (`steps.N.agentId`). L'affectation est l'instantané des étapes : elle ne change plus pour cette exécution.
  */
 export function startWorkflowRun(
   { id, now }: Creation,
@@ -208,6 +287,7 @@ export function startWorkflowRun(
     taskId: Id;
     workflow: Pick<Workflow, "id" | "origin" | "steps" | "startStepId" | "maxLoops">;
     agents: readonly AgentRef[];
+    groups?: readonly GroupRef[];
     /** Trace de l'agent qui lance (#213) ; absente : lancement par l'utilisateur. */
     startedByAgent?: WorkflowRunStartedByAgent;
   },
@@ -220,6 +300,23 @@ export function startWorkflowRun(
   }
   for (const [index, step] of input.workflow.steps.entries()) {
     const field = `steps.${index}.agentId`;
+    const groupId = groupOfStep(step);
+    if (groupId !== null) {
+      const group = input.groups?.find((candidate) => candidate.id === groupId);
+      if (!group) {
+        return invalid(
+          field,
+          `Groupe supprimé : choisissez un autre destinataire pour l'étape « ${step.title} ».`,
+        );
+      }
+      if (group.memberIds.length === 0) {
+        return invalid(
+          field,
+          `Étape « ${step.title} » : le groupe « ${group.name} » est vide. Ajoutez-lui un agent ou choisissez un autre destinataire.`,
+        );
+      }
+      continue;
+    }
     if (step.agentId === null) {
       return invalid(field, `Choisissez un agent pour l'étape « ${step.title} ».`);
     }
@@ -259,17 +356,21 @@ export function startWorkflowRun(
 const refused = (message: string): Result<never, OrganisationError> =>
   conflict("invalid_transition", message);
 
-/** L'étape en attente est lancée sous une tentative neuve (réservée par la répartition). */
+/**
+ * L'étape en attente est lancée sous une tentative neuve (réservée par la répartition). `agentId` : l'agent
+ * qu'elle a choisi ; il n'est connu d'avance que pour une étape confiée à un agent.
+ */
 export function stepStarted(
   run: WorkflowRun,
   attemptId: Id,
   now: number,
+  agentId: Id = agentOfStep(run, currentStep(run)),
 ): Result<WorkflowRun, OrganisationError> {
   if (!isAwaitingDispatch(run)) return refused("Aucune étape n'attend d'être lancée.");
   const step = currentStep(run);
   const record: StepRecord = {
     stepId: step.id,
-    agentId: agentOfStep(run, step),
+    agentId,
     attemptId,
     startedAt: now,
     finishedAt: null,

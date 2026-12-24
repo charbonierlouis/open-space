@@ -23,6 +23,7 @@ import {
 import type { ResultTone } from "./routine-list-view";
 import { routineFailureMessage } from "./routine-save";
 import { TaskConfirmDialog } from "./task-confirm-dialog";
+import type { KnownGroups } from "./workflow-agents";
 import { WorkflowRunDialog } from "./workflow-run-dialog";
 
 /** Le résultat se lit par son icône et son texte, pas par la seule couleur. */
@@ -46,6 +47,7 @@ export function RoutineHistoryDialog({
   routine,
   upcoming,
   agents,
+  groups = null,
   history,
   runOf,
   onAct,
@@ -56,6 +58,8 @@ export function RoutineHistoryDialog({
   /** Prochaine échéance en toutes lettres (confirmation d'arrêt) ; `null` s'il n'y en a pas. */
   upcoming: string | null;
   agents: readonly { readonly id: Id; readonly name: string }[];
+  /** Les groupes, qui nomment les étapes confiées à un groupe (#418). */
+  groups?: KnownGroups;
   history: (id: Id, limit: number) => Promise<Result<RoutineRun[], CompanyApiFailure>>;
   runOf: (taskId: Id) => Promise<Result<WorkflowRunView | null, CompanyApiFailure>>;
   /** « Relancer l'étape » ou « Arrêter le workflow » depuis le détail. */
@@ -158,6 +162,7 @@ export function RoutineHistoryDialog({
         heading={`Exécution : ${detail.row.when}`}
         run={runState.run}
         agents={agents}
+        groups={groups}
         pending={pending}
         error={actionError}
         onRetry={() => act("retry")}

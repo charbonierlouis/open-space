@@ -77,10 +77,14 @@ export function WorkflowLaunchDialog({
     [catalogue],
   );
   const agents = useMemo(() => (catalogue.status === "ready" ? catalogue.agents : []), [catalogue]);
-  const choices = useMemo(() => launchChoices(workflows, agents), [workflows, agents]);
+  const groups = catalogue.status === "ready" ? catalogue.groups : null;
+  const choices = useMemo(
+    () => launchChoices(workflows, agents, groups),
+    [workflows, agents, groups],
+  );
   const selected = workflows.find((workflow) => workflow.id === chosenWorkflow) ?? null;
   const selectedChoice = choices.find((choice) => choice.id === chosenWorkflow) ?? null;
-  const recap = selected ? launchRecap(selected, agents) : null;
+  const recap = selected ? launchRecap(selected, agents, groups) : null;
   const canLaunch =
     catalogue.status === "ready" &&
     selected !== null &&

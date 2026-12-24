@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
-import { createAgentGroup, reviseAgentGroup, type AgentGroup } from "./agent-group";
+import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  createAgentGroup,
+  groupAvailability,
+  memberOrder,
+  reviseAgentGroup,
+  type AgentGroup,
+} from "./agent-group";
 
 const office = officeFixture();
 const agents = [
@@ -140,5 +146,47 @@ describe("reviseAgentGroup (#413)", () => {
       error: { code: "agent_not_in_office" },
     });
     expect(revise({ memberIds: ["ceo"] })).toMatchObject({ error: { code: "ceo_locked" } });
+  });
+});
+
+describe("groupAvailability (#414) : qui pourrait prendre une tâche tout de suite", () => {
+  const task = (id: string, override: Parameters<typeof taskFixture>[0]) =>
+    taskFixture({ id, ...override });
+
+  it("compte les membres sans tâche en cours ni tâche à faire", () => {
+    const trio = group({ memberIds: ["a", "b", "c"] });
+    expect(groupAvailability(trio, [])).toEqual({ members: 3, free: 3, waiting: 0 });
+    expect(
+      groupAvailability(trio, [
+        task("1", { status: "in_progress", agentId: "a" }),
+        task("2", { status: "todo", agentId: "b" }),
+        task("3", { status: "done", agentId: "c" }),
+        task("4", { status: "in_progress", agentId: "elsewhere" }),
+      ]),
+    ).toEqual({ members: 3, free: 1, waiting: 0 });
+  });
+
+  it("un agent qui attend une réponse est libre ; les tâches sans preneur attendent le groupe", () => {
+    expect(
+      groupAvailability(group({ memberIds: ["a"] }), [
+        task("1", {
+          status: "in_progress",
+          agentId: "a",
+          pendingQuestion: { attemptId: "x", text: "?", askedAt: 1 },
+        }),
+        task("2", { status: "todo", agentId: null, groupId: "group-1" }),
+        task("3", { status: "in_progress", agentId: null, groupId: "group-1" }),
+        task("4", { status: "todo", agentId: null, groupId: "autre" }),
+        task("5", { status: "done", agentId: "b", groupId: "group-1" }),
+      ]),
+    ).toEqual({ members: 1, free: 1, waiting: 2 });
+  });
+});
+
+describe("memberOrder (#414)", () => {
+  it("les membres conservés gardent leur place, les nouveaux suivent dans l'ordre choisi", () => {
+    expect(memberOrder(["b", "a"], ["c", "a", "b"])).toEqual(["b", "a", "c"]);
+    expect(memberOrder([], ["c", "a"])).toEqual(["c", "a"]);
+    expect(memberOrder(["b", "a"], ["a"])).toEqual(["a"]);
   });
 });

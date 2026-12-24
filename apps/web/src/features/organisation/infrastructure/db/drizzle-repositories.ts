@@ -598,7 +598,7 @@ export class DrizzleAgentGroupRepository implements AgentGroupRepository {
     private readonly companyId: Id,
   ) {}
 
-  private async select(filter: SQL): Promise<AgentGroup[]> {
+  private async select(filter?: SQL): Promise<AgentGroup[]> {
     const rows = await this.db
       .select({ group: agentGroups, agentId: agentGroupMembers.agentId })
       .from(agentGroups)
@@ -623,6 +623,10 @@ export class DrizzleAgentGroupRepository implements AgentGroupRepository {
 
   async get(id: Id): Promise<AgentGroup | null> {
     return (await this.select(eq(agentGroups.id, id)))[0] ?? null;
+  }
+
+  list(): Promise<AgentGroup[]> {
+    return this.select();
   }
 
   listByOffice(officeId: Id): Promise<AgentGroup[]> {
@@ -707,6 +711,7 @@ export class DrizzleTaskRepository implements TaskRepository {
     const conditions: SQL[] = [eq(tasks.companyId, this.companyId)];
     if (filter?.officeId !== undefined) conditions.push(eq(tasks.officeId, filter.officeId));
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
+    if (filter?.groupId !== undefined) conditions.push(eq(tasks.groupId, filter.groupId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
     const ordered = this.db
       .select()
@@ -744,6 +749,13 @@ export class DrizzleTaskRepository implements TaskRepository {
       .update(tasks)
       .set({ routineId: null, routineDueAt: null, routineManual: false })
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.routineId, routineId)));
+  }
+
+  async detachGroup(groupId: Id): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ groupId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.groupId, groupId)));
   }
 
   async findByAgentRequest(requestId: string): Promise<Task | null> {
@@ -801,7 +813,7 @@ export class DrizzleTaskRepository implements TaskRepository {
           eq(tasks.officeId, officeId),
           or(
             eq(tasks.status, "in_progress"),
-            and(eq(tasks.status, "todo"), isNotNull(tasks.agentId)),
+            and(eq(tasks.status, "todo"), or(isNotNull(tasks.agentId), isNotNull(tasks.groupId))),
           ),
         ),
       );

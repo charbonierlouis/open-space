@@ -79,6 +79,7 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   status: "todo",
   officeId: "office-1",
   agentId: "agent-1",
+  groupId: null,
   result: null,
   resultTruncated: false,
   failure: null,

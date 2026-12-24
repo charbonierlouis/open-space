@@ -2,14 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import { taskActivity } from "../domain/activity";
 import { notFound, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
-import {
-  agentOfStep,
-  checkStepAgent,
-  currentStep,
-  retryRun,
-  stepAgentField,
-  type WorkflowRun,
-} from "../domain/workflow-run";
+import { retryRun, stepHolder, type WorkflowRun } from "../domain/workflow-run";
 import { advanceWorkflowTask } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
 import { recordActivity } from "./record-activity";
@@ -17,7 +10,7 @@ import { recordActivity } from "./record-activity";
 /**
  * Cas d'usage : « Relancer l'étape » d'un workflow en pause (#73). La même étape repart sous une
  * nouvelle tentative, confiée à l'agent de son rôle (qui doit toujours exister : sinon l'exécution
- * reste en pause et l'erreur le dit).
+ * reste en pause et l'erreur le dit). Une étape de groupe est rendue à tout le groupe (#417).
  */
 export class RetryWorkflowRun {
   constructor(
@@ -36,13 +29,13 @@ export class RetryWorkflowRun {
       const now = this.clock.now();
       const retried = retryRun(run, now);
       if (!retried.ok) return retried;
-      const agentId = agentOfStep(run, currentStep(run));
-      const agent = checkStepAgent(
-        (await tx.agents.get(agentId)) ?? undefined,
-        stepAgentField(run.steps, run.currentStepId),
+      const holder = stepHolder(
+        run,
+        { agents: await tx.agents.list(), groups: await tx.agentGroups.list() },
+        { fresh: true },
       );
-      if (!agent.ok) return agent;
-      const moved = advanceWorkflowTask(task, agent.value, now);
+      if (!holder.ok) return holder;
+      const moved = advanceWorkflowTask(task, holder.value, now);
       await tx.tasks.save(moved);
       await tx.workflowRuns.save(retried.value);
       await recordActivity(tx, this.ids, taskActivity("workflow.resumed", moved, now));

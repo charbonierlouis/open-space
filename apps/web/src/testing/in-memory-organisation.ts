@@ -413,7 +413,14 @@ class Session {
           s.agentGroups.set(group.id, group);
         }),
       removeAgent: async (agentId) => this.write((s) => leaveGroups(s, agentId)),
-      delete: async (id) => this.write((s) => void s.agentGroups.delete(id)),
+      list: async () => byCreation(this.view().agentGroups.values()),
+      delete: async (id) =>
+        this.write((s) => {
+          if ([...s.tasks.values()].some((task) => task.groupId === id)) {
+            throw new Error("Clé étrangère : le groupe a encore des tâches.");
+          }
+          s.agentGroups.delete(id);
+        }),
     };
   }
 
@@ -580,6 +587,7 @@ class Session {
           (t) =>
             (filter?.officeId === undefined || t.officeId === filter.officeId) &&
             (filter?.agentId === undefined || t.agentId === filter.agentId) &&
+            (filter?.groupId === undefined || t.groupId === filter.groupId) &&
             (filter?.status === undefined || t.status === filter.status),
         );
         const offset = filter?.offset ?? 0;
@@ -614,13 +622,17 @@ class Session {
         [...this.view().tasks.values()].filter(
           (t) =>
             t.officeId === officeId &&
-            (t.status === "in_progress" || (t.status === "todo" && t.agentId !== null)),
+            (t.status === "in_progress" ||
+              (t.status === "todo" && (t.agentId !== null || t.groupId !== null))),
         ).length,
       save: async (task) =>
         this.write((s) => {
           if (!s.offices.has(task.officeId)) throw new Error("Clé étrangère : bureau inexistant.");
           if (task.agentId !== null && !s.agents.has(task.agentId)) {
             throw new Error("Clé étrangère : agent inexistant.");
+          }
+          if (task.groupId !== null && !s.agentGroups.has(task.groupId)) {
+            throw new Error("Clé étrangère : groupe inexistant.");
           }
           if (task.routine) {
             if (!s.routines.has(task.routine.routineId)) {
@@ -649,6 +661,12 @@ class Session {
             if (duplicate) throw new Error("Contrainte d'unicité : une demande, une tâche.");
           }
           s.tasks.set(task.id, task);
+        }),
+      detachGroup: async (groupId) =>
+        this.write((s) => {
+          for (const task of s.tasks.values()) {
+            if (task.groupId === groupId) s.tasks.set(task.id, { ...task, groupId: null });
+          }
         }),
       detachRoutine: async (routineId) =>
         this.write((s) => {

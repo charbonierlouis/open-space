@@ -458,6 +458,7 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
           { officeId: UNKNOWN, guidelineId: UNKNOWN },
         ),
     ],
+    ["GET /api/groups", (d) => handlers.listAllAgentGroups(request("/api/groups", "GET"), d)],
     [
       "GET /api/offices/:id/groups",
       (d) =>

@@ -195,10 +195,13 @@ export interface AgentGroupRepository {
   get(id: Id): Promise<AgentGroup | null>;
   /** Ordre de création. */
   listByOffice(officeId: Id): Promise<AgentGroup[]>;
+  /** Tous les groupes de l'entreprise, dans l'ordre de création. */
+  list(): Promise<AgentGroup[]>;
   /** Insertion ou mise à jour, membres compris (remplacés, dans l'ordre de `memberIds`). */
   save(group: AgentGroup): Promise<void>;
   /** Retire cet agent de tous ses groupes : il change de bureau. */
   removeAgent(agentId: Id): Promise<void>;
+  /** Une tâche qui désigne encore le groupe le refuse : `TaskRepository.detachGroup` d'abord. */
   delete(id: Id): Promise<void>;
 }
 
@@ -325,6 +328,7 @@ export interface RoutineRepository {
 export interface TaskFilter {
   officeId?: Id;
   agentId?: Id;
+  groupId?: Id;
   status?: TaskStatus;
   limit?: number;
   offset?: number;
@@ -352,6 +356,8 @@ export interface TaskRepository {
   listByRoutine(routineId: Id, limit: number): Promise<Task[]>;
   /** Détache toutes les tâches de la routine (elles survivent, sans lien) : avant de la supprimer. */
   detachRoutine(routineId: Id): Promise<void>;
+  /** Retire la mention du groupe (#415) de toutes ses tâches : avant de le supprimer. */
+  detachGroup(groupId: Id): Promise<void>;
   /**
    * La tâche créée par un agent pour cette demande (#212), `null` s'il n'y en a pas : clé
    * d'idempotence de `CreateTaskFromAgent`. Une demande ne crée jamais deux tâches (unicité).
@@ -365,8 +371,8 @@ export interface TaskRepository {
   countOpenByAgent(agentId: Id): Promise<number>;
   countByOffice(officeId: Id): Promise<number>;
   /**
-   * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent affecté (a pu être
-   * envoyée au bridge). Elles figent le dossier de travail du bureau.
+   * Tâches « engagées » d'un bureau : `in_progress`, ou `todo` avec un agent ou un groupe (a pu
+   * être envoyée au bridge). Elles figent le dossier de travail du bureau.
    */
   countEngagedByOffice(officeId: Id): Promise<number>;
   save(task: Task): Promise<void>;

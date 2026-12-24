@@ -25,6 +25,7 @@ import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
 import {
   approveTask,
   assignTask as applyTaskAssignment,
+  assignTaskToGroup as applyGroupAssignment,
   createTask as buildTask,
   ensureTaskDeletable,
   resetTask,
@@ -47,6 +48,13 @@ import {
   updateAgent as applyAgentChanges,
   type Agent,
 } from "@/features/organisation/domain/agent";
+import {
+  createAgentGroup,
+  ensureGroupDeletable,
+  reviseAgentGroup,
+  type AgentGroup,
+  type AgentGroupDraft,
+} from "@/features/organisation/domain/agent-group";
 import {
   ensureNameAvailable,
   reservedAgentNames,
@@ -130,6 +138,12 @@ function refusal(error: OrganisationError): OrganisationApiFailure {
 export class FakeOrganisationApi implements OrganisationApi {
   offices: Office[];
   agents: Agent[];
+  /** Groupes d'agents côté serveur (#414), pannes de leur lecture et de leurs écritures. */
+  groups: AgentGroup[];
+  groupFailure: OrganisationApiFailure | null = null;
+  groupWriteFailure: OrganisationApiFailure | null = null;
+  /** Nombre d'écritures de groupe reçues. */
+  groupWrites = 0;
   /** Tâches côté serveur (avec leur tentative : `listTasks` ne l'expose pas). */
   tasks: Task[];
   /** Panne des appels de tâche (lecture comprise) : rien n'est modifié. */
@@ -196,7 +210,15 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
   readonly reconciled: (readonly AliveSession[])[] = [];
 
-  constructor(initial: { offices?: Office[]; agents?: Agent[]; tasks?: Task[] } = {}) {
+  constructor(
+    initial: {
+      offices?: Office[];
+      agents?: Agent[];
+      groups?: AgentGroup[];
+      tasks?: Task[];
+    } = {},
+  ) {
+    this.groups = [...(initial.groups ?? [])];
     this.offices = [...(initial.offices ?? [])];
     this.agents = [...(initial.agents ?? [])];
     this.tasks = [...(initial.tasks ?? [])];
@@ -346,6 +368,53 @@ export class FakeOrganisationApi implements OrganisationApi {
     if (!written.ok) return err(refusal(written.error));
     this.offices[index] = written.value;
     return ok(written.value);
+  }
+
+  async listGroups(): Promise<Result<readonly AgentGroup[], OrganisationApiFailure>> {
+    const failure = this.readFailure ?? this.groupFailure;
+    return failure ? err(failure) : ok([...this.groups]);
+  }
+
+  async createGroup(officeId: string, draft: AgentGroupDraft) {
+    return this.writeGroup(officeId, (context) =>
+      createAgentGroup({ id: `group-${this.groups.length + 1}`, now: 1 }, draft, context),
+    );
+  }
+
+  async updateGroup(groupId: string, changes: Partial<AgentGroupDraft>) {
+    const group = this.groups.find((known) => known.id === groupId);
+    return this.writeGroup(group?.officeId, (context) =>
+      reviseAgentGroup(group!, changes, context, 1),
+    );
+  }
+
+  /** Comme l'API réelle : les règles du domaine, puis le groupe à jour. */
+  private writeGroup(
+    officeId: string | undefined,
+    write: (context: Parameters<typeof createAgentGroup>[2]) => ReturnType<typeof createAgentGroup>,
+  ): Result<AgentGroup, OrganisationApiFailure> {
+    this.groupWrites += 1;
+    if (this.groupWriteFailure) return err(this.groupWriteFailure);
+    const office = this.offices.find((known) => known.id === officeId);
+    if (!office) return err(NOT_FOUND);
+    const siblings = this.groups.filter((group) => group.officeId === office.id);
+    const written = write({ office, siblings, agents: this.agents });
+    if (!written.ok) return err(refusal(written.error));
+    const known = this.groups.some((group) => group.id === written.value.id);
+    this.groups = known
+      ? this.groups.map((group) => (group.id === written.value.id ? written.value : group))
+      : [...this.groups, written.value];
+    return ok(written.value);
+  }
+
+  async deleteGroup(groupId: string): Promise<Result<void, OrganisationApiFailure>> {
+    this.groupWrites += 1;
+    if (this.groupWriteFailure) return err(this.groupWriteFailure);
+    if (!this.groups.some((group) => group.id === groupId)) return err(NOT_FOUND);
+    const deletable = ensureGroupDeletable(this.tasks.filter((task) => task.groupId === groupId));
+    if (!deletable.ok) return err(refusal(deletable.error));
+    this.groups = this.groups.filter((group) => group.id !== groupId);
+    return ok(undefined);
   }
 
   /** Comme l'API réelle : bureau inconnu `not_found`, bureau occupé `office_not_empty`, sinon fermé. */
@@ -643,8 +712,9 @@ export class FakeOrganisationApi implements OrganisationApi {
         field: "agentId",
       });
     }
+    const group = this.groups.find((known) => known.id === request.groupId) ?? null;
     this.taskCounter += 1;
-    const created = buildTask({ id: `task-${this.taskCounter}`, now: 1 }, request, agent);
+    const created = buildTask({ id: `task-${this.taskCounter}`, now: 1 }, request, agent, group);
     if (!created.ok) return err(refusal(created.error));
     this.tasks.push(created.value);
     return ok(toTaskView(created.value));
@@ -673,6 +743,22 @@ export class FakeOrganisationApi implements OrganisationApi {
       });
     }
     return this.replaceTask(taskId, (task) => applyTaskAssignment(task, agent, 1));
+  }
+
+  async assignTaskToGroup(
+    taskId: string,
+    groupId: string,
+  ): Promise<Result<TaskView, OrganisationApiFailure>> {
+    const group = this.groups.find((known) => known.id === groupId);
+    if (!group) {
+      return err({
+        kind: "rejected",
+        code: "unknown_reference",
+        message: "Groupe introuvable.",
+        field: "groupId",
+      });
+    }
+    return this.replaceTask(taskId, (task) => applyGroupAssignment(task, group, 1));
   }
 
   async assignTaskFromCeo(

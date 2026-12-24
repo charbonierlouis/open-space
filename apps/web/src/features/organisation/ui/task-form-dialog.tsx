@@ -6,7 +6,8 @@ import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { SubDialog } from "@/shared/ui/sub-dialog";
 import type { Office } from "../domain/office";
-import { AgentChoiceList } from "./agent-choice-list";
+import { AssigneeChoices } from "./assignee-choices";
+import type { GroupChoice } from "./agent-groups-view";
 import { CEO_OPTION } from "./ceo-view";
 import { ChoiceGroup } from "./choice-group";
 import { RoutineLinkButton } from "./routine-link-button";
@@ -45,6 +46,8 @@ export interface TaskFormSubmission {
   readonly officeId: Id;
   /** Absent : la tâche est mise dans le Backlog. */
   readonly agentId?: Id;
+  /** Confiée à un groupe (#416) : le premier membre libre la prend. Jamais avec `agentId`. */
+  readonly groupId?: Id;
   /** « Laisser le CEO décider » : la tâche est confiée au CEO, qui choisit l'agent (le bureau est alors le sien). */
   readonly ceo?: true;
   /**
@@ -59,7 +62,7 @@ const REGULAR_KINDS: readonly ScheduleChoice[] = ["daily", "weekly", "monthly", 
 
 /**
  * Formulaire « Nouvelle tâche » (titre, ce qu'il faut faire, bureau) avec « Mettre dans le Backlog » ou
- * « Confier à un agent… » (le choix de l'agent suit, la tâche naît directement À faire), ou « Modifier
+ * « Confier à… » (le choix du groupe ou de l'agent suit, la tâche naît directement À faire), ou « Modifier
  * la tâche » (titre et description). La saisie est vérifiée avec les règles du domaine ; le refus de
  * l'API s'affiche sous le formulaire (`role="alert"`).
  */
@@ -68,6 +71,9 @@ export function TaskFormDialog({
   offices,
   initial,
   choicesFor,
+  groupsFor = () => [],
+  groupsUnavailable = false,
+  assignee = null,
   ceo = null,
   routines = null,
   routineLink = null,
@@ -84,6 +90,11 @@ export function TaskFormDialog({
   initial: { title: string; description: string; officeId: Id };
   /** Agents proposés pour un bureau (libres ou occupés). */
   choicesFor: (officeId: Id) => readonly AgentChoice[];
+  /** Groupes proposés pour un bureau (#416). */
+  groupsFor?: (officeId: Id) => readonly GroupChoice[];
+  groupsUnavailable?: boolean;
+  /** « Modifier la tâche » : à qui elle est confiée (« Groupe Développeurs »). */
+  assignee?: string | null;
   /** Le CEO existe : « Laisser le CEO décider » est proposé en premier ; `null` : pas d'option. */
   ceo?: { autoAssign: boolean; onAutoAssignChange: (enabled: boolean) => void } | null;
   /** Les routines sont disponibles : le choix « Quand ? » est proposé à la création (fuseau par défaut). */
@@ -160,6 +171,7 @@ export function TaskFormDialog({
   };
 
   const choices = choicesFor(officeId);
+  const groups = groupsFor(officeId);
   const office = offices.find((candidate) => candidate.id === officeId);
   const projectNotice = officeProjectNotice(office);
   const heading =
@@ -220,23 +232,31 @@ export function TaskFormDialog({
               )}
             </div>
           )}
-          {choices.length === 0 ? (
-            <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
-              Aucun agent dans ce bureau : embauchez-en un depuis la Boutique, ou mettez la tâche
-              dans la boîte à idées.
+          {scheduled && groups.length > 0 && (
+            <p className="text-sm text-muted">
+              Une tâche programmée se confie à un agent, pas à un groupe.
             </p>
-          ) : (
-            <AgentChoiceList
-              choices={choices}
-              label="Agents du bureau"
-              disabled={pending}
-              autoFocus={!ceo}
-              onChoose={(agentId) => {
-                const values = validated();
-                if (values) onSubmit(withSchedule({ ...values, agentId }));
-              }}
-            />
           )}
+          <AssigneeChoices
+            groups={scheduled ? [] : groups}
+            groupsUnavailable={groupsUnavailable && !scheduled}
+            choices={choices}
+            empty={
+              choices.length === 0
+                ? "Aucun agent dans ce bureau : embauchez-en un depuis la Boutique, ou mettez la tâche dans la boîte à idées."
+                : null
+            }
+            disabled={pending}
+            autoFocus={!ceo}
+            onChoose={(agentId) => {
+              const values = validated();
+              if (values) onSubmit(withSchedule({ ...values, agentId }));
+            }}
+            onChooseGroup={(groupId) => {
+              const values = validated();
+              if (values) onSubmit({ ...values, groupId });
+            }}
+          />
           {error && (
             <p
               role="alert"
@@ -256,6 +276,11 @@ export function TaskFormDialog({
         </div>
       ) : (
         <form onSubmit={toBacklog} noValidate className="flex flex-col gap-4">
+          {assignee && (
+            <p className="text-sm text-muted">
+              Confiée à : <span className="font-bold text-ink">{assignee}</span>
+            </p>
+          )}
           {routineLink && (
             <RoutineLinkButton label={routineLink.label} onOpen={routineLink.onOpen} />
           )}
@@ -396,7 +421,7 @@ export function TaskFormDialog({
                   onClick={chooseAgent}
                   className={BUTTON.primary}
                 >
-                  Confier à un agent…
+                  Confier à…
                 </button>
               </>
             ) : (

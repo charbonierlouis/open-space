@@ -8,6 +8,7 @@ import {
   type Id,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { AgentGroup } from "./agent-group";
 import {
   CONTROL_OR_BIDI,
   CONTROL_OR_BIDI_EXCEPT_NEWLINE,
@@ -19,8 +20,10 @@ import { err, ok, type Result } from "./result";
 import type { Task } from "./task";
 import {
   createWorkflow,
+  groupOfStep,
   stepsToRepair,
   workflowAgentChecker,
+  workflowGroupChecker,
   type Workflow,
   type WorkflowDraft,
 } from "./workflow";
@@ -162,9 +165,20 @@ export function createAgentWorkflow(
  * Agent de la première étape d'une exécution lancée par un agent (#213), celui chez qui la tâche part
  * « En cours » : l'agent du premier enregistrement de l'historique, sinon celui de l'étape courante
  * (encore la première). Sert à rejouer l'issue d'une demande déjà traitée.
+ * Première étape confiée à un groupe (#417) : personne ne la tient encore, mais le protocole attend un
+ * agent ; on annonce le membre qui passerait en premier (à défaut, celui qui a lancé).
  */
-export const firstStepAgentId = (run: WorkflowRun): Id =>
-  run.history[0]?.agentId ?? agentOfStep(run, currentStep(run));
+export function firstStepAgentId(
+  run: WorkflowRun,
+  groups: readonly Pick<AgentGroup, "id" | "memberIds">[] = [],
+): Id {
+  const step = currentStep(run);
+  const groupId = groupOfStep(step);
+  const started = run.history[0]?.agentId;
+  if (started !== undefined || groupId === null) return started ?? agentOfStep(run, step);
+  const first = groups.find((group) => group.id === groupId)?.memberIds[0];
+  return (first ?? run.startedByAgent?.agentId) as Id;
+}
 
 /** Refus du lancement quand le budget de lancements de la tâche source est épuisé. */
 export function checkWorkflowStartBudget(startedCount: number): AgentTaskRefusal | null {
@@ -211,6 +225,7 @@ export function checkLaunchableTarget(
 export function checkWorkflowLaunchable(
   workflow: Workflow | null,
   agents: readonly Agent[],
+  groups: readonly AgentGroup[] = [],
 ): AgentTaskRefusal | null {
   if (!workflow) return refusal("unknown_workflow", "Ce workflow n'existe pas dans l'entreprise.");
   if (workflow.origin === "builtin") {
@@ -219,12 +234,16 @@ export function checkWorkflowLaunchable(
       "Un workflow par défaut ne se lance pas tel quel : choisissez un workflow de l'entreprise.",
     );
   }
-  const broken = stepsToRepair(workflow, workflowAgentChecker(placed(agents)));
+  const broken = stepsToRepair(
+    workflow,
+    workflowAgentChecker(placed(agents)),
+    workflowGroupChecker(groups),
+  );
   if (broken.length === 0) return null;
   const titles = broken.map((index) => `« ${workflow.steps[index]?.title ?? index + 1} »`);
   return refusal(
     "workflow_not_launchable",
-    `Ce workflow est à réparer : l'agent des étapes ${titles.join(", ")} a été renvoyé, n'a pas de bureau ou reste à choisir.`,
+    `Ce workflow est à réparer : l'agent des étapes ${titles.join(", ")} a été renvoyé, n'a pas de bureau ou reste à choisir, ou leur groupe a été supprimé.`,
   );
 }
 
@@ -247,6 +266,7 @@ export function checkAgentWorkflowStart(
     readonly targetRunActive: boolean;
     readonly workflow: Workflow | null;
     readonly agents: readonly Agent[];
+    readonly groups?: readonly AgentGroup[];
   },
 ): AgentTaskRefusal | null {
   const checked = checkAgentSource(context.source, request);
@@ -254,7 +274,7 @@ export function checkAgentWorkflowStart(
   return (
     checkWorkflowStartBudget(context.startedCount) ??
     checkLaunchableTarget(checked.value, context.target, context.targetRunActive) ??
-    checkWorkflowLaunchable(context.workflow, context.agents)
+    checkWorkflowLaunchable(context.workflow, context.agents, context.groups)
   );
 }
 
@@ -281,7 +301,7 @@ export interface OrganisationWorkflowEntry {
   readonly name: string;
   readonly description: string;
   readonly stepCount: number;
-  /** Agents des étapes encore dans l'équipe transmise, distincts, dans l'ordre des étapes. */
+  /** Agents des étapes (membres compris pour un groupe) encore dans l'équipe transmise, distincts. */
   readonly agentIds: Id[];
   /** Au moins une étape à réparer : `start_workflow` serait refusé. */
   readonly needsRepair: boolean;
@@ -309,9 +329,15 @@ export function buildWorkflowContext(
   agents: readonly Agent[],
   team: readonly { readonly agentId: Id }[],
   counts: { readonly created: number; readonly started: number },
+  groups: readonly AgentGroup[] = [],
 ): WorkflowContext {
   const inTeam = new Set(team.map((member) => member.agentId));
   const isAgent = workflowAgentChecker(placed(agents));
+  const isGroup = workflowGroupChecker(groups);
+  const holders = (step: Workflow["steps"][number]): readonly Id[] => {
+    const group = groups.find((candidate) => candidate.id === groupOfStep(step));
+    return group?.memberIds ?? (step.agentId === null ? [] : [step.agentId]);
+  };
   const own = workflows
     .filter((workflow) => workflow.origin === "custom")
     .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
@@ -323,13 +349,9 @@ export function buildWorkflowContext(
       description: workflow.description,
       stepCount: workflow.steps.length,
       agentIds: [
-        ...new Set(
-          workflow.steps.flatMap((step) =>
-            step.agentId !== null && inTeam.has(step.agentId) ? [step.agentId] : [],
-          ),
-        ),
+        ...new Set(workflow.steps.flatMap((step) => holders(step).filter((id) => inTeam.has(id)))),
       ],
-      needsRepair: stepsToRepair(workflow, isAgent).length > 0,
+      needsRepair: stepsToRepair(workflow, isAgent, isGroup).length > 0,
     }));
   return {
     catalog,

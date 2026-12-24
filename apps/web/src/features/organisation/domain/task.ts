@@ -8,8 +8,9 @@ import {
   type TaskUsage,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { AgentGroup } from "./agent-group";
 import type { Creation, Timestamps } from "./entity";
-import { conflict, invalid, type OrganisationError } from "./errors";
+import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 
 /** Plafond du résultat et du message d'échec ; égal à `MAX_EVENT_TEXT_LENGTH` du protocole. */
@@ -130,6 +131,12 @@ export interface TaskExchange {
 
 export type Task = Readonly<SharedTask> &
   Timestamps & {
+    /**
+     * Groupe d'agents (#415) à qui la tâche est confiée ; `null` : elle est confiée à un agent, ou à
+     * personne. `agentId` désigne alors le membre qui l'a prise, `null` tant qu'elle attend. « À
+     * faire » veut donc dire : un agent **ou** un groupe.
+     */
+    readonly groupId: Id | null;
     readonly resultTruncated: boolean;
     readonly failure: TaskFailure | null;
     /** Consommation de la dernière session terminée. */
@@ -202,6 +209,25 @@ export const isWorkedOn = (task: Pick<Task, "status" | "pendingQuestion">): bool
   task.status === "in_progress" && !isAwaitingAnswer(task);
 
 type AgentRef = Pick<Agent, "id" | "officeId">;
+type GroupRef = Pick<AgentGroup, "id" | "officeId" | "memberIds">;
+
+/** Un groupe sans membre ne ferait jamais la tâche. */
+export const EMPTY_GROUP_MESSAGE =
+  "Groupe vide : ajoutez un agent ou choisissez un autre destinataire.";
+
+function ensureGroupCanTake(
+  task: { readonly officeId: Id },
+  group: GroupRef,
+): Result<void, OrganisationError> {
+  if (group.officeId !== task.officeId) {
+    return unknownReference("groupId", "Groupe introuvable dans le bureau de la tâche.");
+  }
+  return group.memberIds.length === 0 ? invalid("groupId", EMPTY_GROUP_MESSAGE) : ok(undefined);
+}
+
+/** Une tâche de groupe rendue à son groupe : n'importe quel membre pourra la prendre. */
+export const releaseToGroup = (task: Task): Task =>
+  task.groupId === null ? task : { ...task, agentId: null };
 
 export interface TaskDraft {
   readonly title: string;
@@ -266,13 +292,14 @@ function ensureEditable(task: Task): Result<void, OrganisationError> {
 }
 
 /**
- * Crée une tâche. Sans agent, elle est dans le backlog (notée, jamais envoyée au bridge) ; avec un
- * agent du même bureau, elle est à faire.
+ * Crée une tâche. Sans agent ni groupe, elle est dans le backlog (notée, jamais envoyée au bridge) ;
+ * avec un agent ou un groupe (#415) du même bureau, elle est à faire.
  */
 export function createTask(
   { id, now }: Creation,
   input: TaskDraft & { readonly officeId: Id },
   agent: AgentRef | null,
+  group: GroupRef | null = null,
 ): Result<Task, OrganisationError> {
   const title = validateTitle(input.title);
   if (!title.ok) return title;
@@ -282,13 +309,18 @@ export function createTask(
     const placed = ensureAgentInOffice(input, agent);
     if (!placed.ok) return placed;
   }
+  if (group) {
+    const taken = ensureGroupCanTake(input, group);
+    if (!taken.ok) return taken;
+  }
   return ok({
     id,
     title: title.value,
     description: description.value,
-    status: agent ? "todo" : "backlog",
+    status: agent || group ? "todo" : "backlog",
     officeId: input.officeId,
     agentId: agent?.id ?? null,
+    groupId: group?.id ?? null,
     result: null,
     resultTruncated: false,
     failure: null,
@@ -357,6 +389,57 @@ export function assignTask(
   agent: AgentRef | null,
   now: number,
 ): Result<Task, OrganisationError> {
+  const free = ensureAssignable(task, agent === null, now);
+  if (!free.ok) return free;
+  if (agent === null) {
+    return ok({
+      ...withoutPreviousRun(task, now),
+      status: "backlog",
+      agentId: null,
+      groupId: null,
+      updatedAt: now,
+    });
+  }
+  const placed = ensureAgentInOffice(task, agent);
+  if (!placed.ok) return placed;
+  const changed = task.agentId !== agent.id || task.groupId !== null;
+  return ok({
+    ...(changed ? withoutPreviousRun(task, now) : task),
+    status: "todo",
+    agentId: agent.id,
+    groupId: null,
+    updatedAt: now,
+  });
+}
+
+/**
+ * Confie la tâche à un groupe de son bureau (#415), aux mêmes conditions que `assignTask` : le
+ * premier membre libre la prendra. Un groupe vide est refusé.
+ */
+export function assignTaskToGroup(
+  task: Task,
+  group: GroupRef,
+  now: number,
+): Result<Task, OrganisationError> {
+  const free = ensureAssignable(task, false, now);
+  if (!free.ok) return free;
+  const taken = ensureGroupCanTake(task, group);
+  if (!taken.ok) return taken;
+  return ok({
+    ...withoutPreviousRun(task, now),
+    status: "todo",
+    agentId: null,
+    groupId: group.id,
+    updatedAt: now,
+  });
+}
+
+/** Le destinataire d'une tâche ne change que dans le backlog ou à faire, hors du bridge. */
+function ensureAssignable(
+  task: Task,
+  unassign: boolean,
+  now: number,
+): Result<void, OrganisationError> {
   if (task.status === "in_progress") {
     return conflict(
       "task_in_progress",
@@ -369,31 +452,13 @@ export function assignTask(
       "L'agent d'une tâche ne change que tant qu'elle est dans le backlog ou à faire.",
     );
   }
-  if (task.status === "backlog" && agent === null) {
+  if (task.status === "backlog" && unassign) {
     return conflict(
       "invalid_transition",
       "La tâche est déjà dans le backlog : elle n'a pas d'agent à retirer.",
     );
   }
-  const free = ensureNotEngaged(task, now, "son agent ne peut pas changer");
-  if (!free.ok) return free;
-  if (agent === null) {
-    return ok({
-      ...withoutPreviousRun(task, now),
-      status: "backlog",
-      agentId: null,
-      updatedAt: now,
-    });
-  }
-  const placed = ensureAgentInOffice(task, agent);
-  if (!placed.ok) return placed;
-  const changed = task.agentId !== agent.id;
-  return ok({
-    ...(changed ? withoutPreviousRun(task, now) : task),
-    status: "todo",
-    agentId: agent.id,
-    updatedAt: now,
-  });
+  return ensureNotEngaged(task, now, "son agent ne peut pas changer");
 }
 
 /**
@@ -464,12 +529,33 @@ export const canFinish = (task: Task, agentId: Id, attemptId: Id): boolean =>
 /**
  * Répartition : réserve une tâche à faire (avec agent, sans réservation active) sous une nouvelle
  * tentative. L'état reste `todo` : la tâche ne passe en cours qu'au `task.started` du bridge.
+ * `agentId` : le membre choisi pour une tâche de groupe (#415), fixé par la réservation.
  */
-export function claimTask(task: Task, attemptId: Id, now: number): Result<Task, OrganisationError> {
-  if (task.status !== "todo" || task.agentId === null || isClaimLive(task, now)) {
+export function claimTask(
+  task: Task,
+  attemptId: Id,
+  now: number,
+  agentId: Id | null = task.agentId,
+): Result<Task, OrganisationError> {
+  if (task.status !== "todo" || agentId === null || isClaimLive(task, now)) {
     return forbidden("réserver", task);
   }
-  return ok({ ...task, attempt: { id: attemptId, claimedAt: now }, updatedAt: now });
+  return ok({ ...task, agentId, attempt: { id: attemptId, claimedAt: now }, updatedAt: now });
+}
+
+/**
+ * Tâche de groupe qui « tourne ailleurs » (#415) : la réservation d'un membre a expiré, un autre l'a
+ * reprise et le bridge a refusé car la première session vit toujours. Celui qui la fait tourner
+ * devient son agent, pour que son démarrage ou sa fin soient acceptés. Il peut avoir quitté le groupe
+ * entre-temps : seul son bureau compte. Sans effet dans tous les autres cas.
+ */
+export function adoptRunningTask(task: Task, agent: AgentRef | null): Task {
+  return task.groupId !== null &&
+    isRunningElsewhere(task) &&
+    agent !== null &&
+    agent.officeId === task.officeId
+    ? { ...task, agentId: agent.id }
+    : task;
 }
 
 /**
@@ -551,7 +637,11 @@ export function completeTask(
   });
 }
 
-/** `task.failed` : in_progress (ou todo réservée) → todo, l'échec est conservé, tentative effacée. */
+/**
+ * `task.failed` : in_progress (ou todo réservée) → todo, l'échec est conservé, tentative effacée. Une
+ * tâche de groupe coupée par la limite d'utilisation retourne au groupe ; sur un vrai échec, elle garde
+ * son agent jusqu'à « Relancer ».
+ */
 export function failTask(
   task: Task,
   input: {
@@ -566,10 +656,15 @@ export function failTask(
   const usage = validateUsage(input.usage);
   if (!usage.ok) return usage;
   if (!canFinish(task, input.agentId, input.attemptId)) return forbidden("échouer", task);
+  const failure: TaskFailure = {
+    kind: "failed",
+    reason: input.reason,
+    message: truncate(input.message),
+  };
   return ok({
-    ...task,
+    ...(isSelfClearing(failure) ? releaseToGroup(task) : task),
     status: "todo",
-    failure: { kind: "failed", reason: input.reason, message: truncate(input.message) },
+    failure,
     usage: usage.value,
     attempt: null,
     updatedAt: now,
@@ -580,7 +675,8 @@ export function failTask(
  * `task.rejected` : todo → todo, la réservation est effacée. La tentative doit être celle de la
  * tâche : un second relais du même refus (réservation déjà effacée) est donc ignoré. Le motif est
  * enregistré ; `task_already_running` donne l'état « tourne ailleurs » (`running_elsewhere`) : la
- * tâche tourne déjà sous une autre tentative, elle n'est plus répartissable à l'aveugle.
+ * tâche tourne déjà sous une autre tentative, elle n'est plus répartissable à l'aveugle. Un refus
+ * passager rend une tâche de groupe à son groupe.
  */
 export function rejectTask(
   task: Task,
@@ -594,7 +690,8 @@ export function rejectTask(
     input.reason === "task_already_running"
       ? { kind: "running_elsewhere", message: RUNNING_ELSEWHERE_MESSAGE, since: now }
       : { kind: "rejected", reason: input.reason, message: truncate(input.message) };
-  return ok({ ...task, failure, attempt: null, updatedAt: now });
+  const kept = isSelfClearing(failure) ? releaseToGroup(task) : task;
+  return ok({ ...kept, failure, attempt: null, updatedAt: now });
 }
 
 /**
@@ -631,7 +728,7 @@ export function validateFeedback(
  * remplace le précédent. Le résultat est conservé (effacé au démarrage) et copié dans `reviewedResult`
  * quand il y a un retour : c'est lui que le prompt de la relance rappelle. Si l'agent de la tâche
  * n'est plus dans le bureau de la tâche (déplacé ou renvoyé pendant la relecture), elle n'a plus
- * d'agent : elle retourne dans le backlog.
+ * d'agent : elle retourne dans le backlog, ou à son groupe (#415).
  */
 export function reworkTask(
   task: Task,
@@ -649,7 +746,7 @@ export function reworkTask(
     agent.officeId === task.officeId;
   return ok({
     ...task,
-    status: stillInOffice ? "todo" : "backlog",
+    status: stillInOffice || task.groupId !== null ? "todo" : "backlog",
     agentId: stillInOffice ? task.agentId : null,
     feedback: checked.value,
     // Le retour commente le résultat relu : sans retour, rien à rappeler à l'agent.
@@ -667,7 +764,13 @@ export function reworkTask(
  */
 export function resetTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "in_progress"
-    ? ok({ ...task, status: "todo", attempt: null, pendingQuestion: null, updatedAt: now })
+    ? ok({
+        ...releaseToGroup(task),
+        status: "todo",
+        attempt: null,
+        pendingQuestion: null,
+        updatedAt: now,
+      })
     : forbidden("remettre à faire", task);
 }
 
@@ -694,14 +797,14 @@ export function loseTask(task: Task, now: number): Result<Task, OrganisationErro
 
 /**
  * Utilisateur : efface le motif d'une tâche à faire en échec, perdue ou refusée de façon bloquante,
- * ce qui la rend de nouveau répartissable.
+ * ce qui la rend de nouveau répartissable. Une tâche de groupe retourne au groupe.
  */
 export function retryTask(task: Task, now: number): Result<Task, OrganisationError> {
   return task.status === "todo" &&
     task.failure !== null &&
     isBlockingFailure(task.failure) &&
     !isRunningElsewhere(task)
-    ? ok({ ...task, failure: null, updatedAt: now })
+    ? ok({ ...releaseToGroup(task), failure: null, updatedAt: now })
     : forbidden("relancer", task);
 }
 

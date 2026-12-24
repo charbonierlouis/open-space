@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@open-space/shared/domain";
-import { agentFixture, workflowFixture } from "../../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  agentGroupFixture,
+  officeFixture,
+  workflowFixture,
+} from "../../../../testing/organisation-fixtures";
 import type { IdGenerator } from "../../application/ports";
 import { DEFAULT_WORKFLOWS } from "../../domain/default-workflows";
 import * as handlers from "./handlers";
@@ -314,5 +319,30 @@ describe("POST /api/workflows/:id/duplicate", () => {
       workflowId: UNKNOWN,
     });
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe("étape confiée à un groupe (#417)", () => {
+  const GROUP = "20000000-0000-4000-8000-000000000001";
+  const withGroup = (groupId: unknown) => ({
+    steps: steps.map((step) => ({ ...step, agentId: null, groupId })),
+  });
+
+  it("enregistrée puis relue avec son groupe", async () => {
+    const w = world();
+    await w.uowFor().run(async (tx) => {
+      await tx.offices.save(officeFixture());
+      await tx.agentGroups.save(agentGroupFixture({ id: GROUP, memberIds: [] }));
+    });
+    const { response, payload } = await created(w, withGroup(GROUP));
+    expect(response.status).toBe(201);
+    expect(payload.workflow.steps[0]).toMatchObject({ agentId: null, groupId: GROUP });
+  });
+
+  it("groupe inconnu : 422 sur l'étape ; mal formé : 400", async () => {
+    const { response, payload } = await created(world(), withGroup(GROUP));
+    expect(response.status).toBe(422);
+    expect(payload.error).toMatchObject({ code: "invalid", field: "steps.0.agentId" });
+    expect((await created(world(), withGroup(12))).response.status).toBe(400);
   });
 });

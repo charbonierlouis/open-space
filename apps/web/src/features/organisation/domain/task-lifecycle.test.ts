@@ -22,6 +22,7 @@ const task = (override: Partial<Task> = {}): Task => ({
   status: "todo",
   officeId: "o1",
   agentId: "a1",
+  groupId: null,
   result: null,
   resultTruncated: false,
   failure: null,

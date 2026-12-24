@@ -33,6 +33,7 @@ import { AgentPermissionsSection } from "./agent-permissions-section";
 import { AGENT_NAME_HINT } from "./agent-prompt-hint";
 import { AgentToolsSection } from "./agent-tools-section";
 import { ColorPalette } from "./color-palette";
+import { leavingGroupsNotice } from "./agent-groups-view";
 import { avatarBackground } from "./office-cards-view";
 import { useOrganisation } from "./organisation-provider";
 import type { TeamFocusRegistry } from "./team-focus";
@@ -80,7 +81,7 @@ export function AgentSheet({
   /** Ouvre « Mes bureaux » (lien vers le réglage des outils du bureau). */
   onOpenOffices?: () => void;
 }) {
-  const { offices, agentsByOffice, focusOffice, updateAgent } = useOrganisation();
+  const { offices, agentsByOffice, groups, focusOffice, updateAgent } = useOrganisation();
   const uid = useId();
   // Le CEO (agent système) n'a pas de fiche modifiable ; son bureau ne se choisit pas.
   const editable = isSheetEditable(agent);
@@ -114,6 +115,8 @@ export function AgentSheet({
   // Le bureau envoyé est celui affiché : un bureau disparu revient à celui de l'agent.
   const officeId = effectiveOfficeId(form.officeId, agent, offices);
   const changes = pendingChanges(agent, { ...form, officeId });
+  // Un groupe appartient à un bureau : le quitter fait sortir de ses groupes (#414).
+  const leavingNotice = leavingGroupsNotice(agent, officeId, groups);
   // Le brouillon des droits (#203) compte comme une modification non enregistrée.
   const [levelsDirty, setLevelsDirty] = useState(false);
   const hasChanges = changes.count > 0 || levelsDirty;
@@ -346,6 +349,12 @@ export function AgentSheet({
             </select>
             <p id={`${uid}-office-help`} className="mt-1 text-xs text-muted">
               Changer de bureau place l&apos;agent au premier poste libre.
+            </p>
+            <p
+              role="status"
+              className={leavingNotice ? "mt-1 text-sm font-medium text-warning" : "sr-only"}
+            >
+              {leavingNotice}
             </p>
           </div>
 

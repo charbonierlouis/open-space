@@ -72,7 +72,7 @@ export class StartWorkflowFromAgent {
           existing.taskId === targetId &&
           existing.workflowId === workflowId;
         return sameRequest
-          ? done(existing, firstStepAgentId(existing))
+          ? done(existing, firstStepAgentId(existing, await tx.agentGroups.list()))
           : {
               status: "refused",
               code: "invalid_action",
@@ -82,6 +82,7 @@ export class StartWorkflowFromAgent {
 
       const workflow = findDefaultWorkflow(workflowId) ?? (await tx.workflows.get(workflowId));
       const agents = await tx.agents.list();
+      const groups = await tx.agentGroups.list();
       const refused = checkAgentWorkflowStart(request, {
         source,
         startedCount: await tx.workflowRuns.countStartedFromSource(request.taskId),
@@ -91,6 +92,7 @@ export class StartWorkflowFromAgent {
           : false,
         workflow,
         agents,
+        groups,
       });
       if (refused) return { status: "refused", ...refused };
 
@@ -118,7 +120,7 @@ export class StartWorkflowFromAgent {
           planned.value.now,
         ),
       );
-      return done(planned.value.run, planned.value.task.agentId as string);
+      return done(planned.value.run, firstStepAgentId(planned.value.run, groups));
     });
   }
 }

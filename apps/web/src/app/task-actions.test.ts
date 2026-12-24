@@ -14,6 +14,7 @@ const base = (): BoardActions => ({
   createTask: vi.fn(async () => ok(view)),
   updateTask: vi.fn(async () => ok(view)),
   assignTask: vi.fn(async () => ok(view)),
+  assignTaskToGroup: vi.fn(async () => ok(view)),
   unassignTask: vi.fn(async () => ok(view)),
   changeTaskStatus: vi.fn(async () => ok(view)),
   deleteTask: vi.fn(async () => ok(undefined)),
@@ -91,5 +92,17 @@ describe("limitThenDispatch : nombre d'agents au travail (#411)", () => {
     const saved = { ok: true, value: "entreprise" } as const;
     expect(await limitThenDispatch(async () => saved, requestDispatch)(8)).toEqual(saved);
     expect(requestDispatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("requestingDispatch : tâche confiée à un groupe (#416)", () => {
+  it("à la création comme ensuite, le premier membre libre est cherché aussitôt", async () => {
+    const dispatch = vi.fn();
+    const actions = requestingDispatch(base(), dispatch);
+    await actions.assignTaskToGroup("t", "g");
+    await actions.createTask({ officeId: "a", title: "x", description: "", groupId: "g" });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    await actions.createTask({ officeId: "a", title: "x", description: "" });
+    expect(dispatch).toHaveBeenCalledTimes(2);
   });
 });

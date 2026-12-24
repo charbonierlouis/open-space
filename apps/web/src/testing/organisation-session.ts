@@ -1,5 +1,6 @@
 import { AlwaysAllowFromBrowser } from "@/features/organisation/application/always-allow-from-browser";
 import { BreakRoomFromBrowser } from "@/features/organisation/application/break-room-from-browser";
+import { AgentGroupsFromBrowser } from "@/features/organisation/application/agent-groups-from-browser";
 import { DuplicateAgentFromBrowser } from "@/features/organisation/application/duplicate-agent-from-browser";
 import { ChangeAgentModelFromBrowser } from "@/features/organisation/application/change-agent-model-from-browser";
 import { ChangeOfficeFromBrowser } from "@/features/organisation/application/change-office-from-browser";
@@ -32,4 +33,5 @@ export const createTestSession = (api: OrganisationApi): OrganisationSession =>
     new AlwaysAllowFromBrowser(api),
     new BreakRoomFromBrowser(api),
     new DuplicateAgentFromBrowser(api),
+    new AgentGroupsFromBrowser(api),
   );

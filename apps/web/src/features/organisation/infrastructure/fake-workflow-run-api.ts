@@ -2,6 +2,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { WorkflowRunApi, WorkflowRunView } from "../application/workflow-run-api";
 import { findDefaultWorkflow } from "../domain/default-workflows";
+import type { AgentGroup } from "../domain/agent-group";
 import type { OrganisationError } from "../domain/errors";
 import { err, ok, type Result } from "../domain/result";
 import type { Workflow } from "../domain/workflow";
@@ -67,6 +68,7 @@ export class FakeWorkflowRunApi implements WorkflowRunApi {
     private readonly options: {
       readonly workflows?: readonly Workflow[];
       readonly agentIds?: readonly string[];
+      readonly groups?: readonly AgentGroup[];
       readonly failure?: CompanyApiFailure;
     } = {},
   ) {}
@@ -130,6 +132,7 @@ export class FakeWorkflowRunApi implements WorkflowRunApi {
       {
         taskId,
         workflow,
+        groups: this.options.groups ?? [],
         agents: (this.options.agentIds ?? ["agent-1"]).map((id) => ({
           id,
           kind: "hired" as const,

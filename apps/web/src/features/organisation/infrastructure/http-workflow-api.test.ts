@@ -228,3 +228,18 @@ describe("HttpWorkflowApi.duplicate : POST /api/workflows/:id/duplicate", () => 
     expect(JSON.parse(calls[0]!.init?.body as string)).toEqual({ name: "Ma version" });
   });
 });
+
+describe("HttpWorkflowApi : étape confiée à un groupe (#417)", () => {
+  const withGroup = (groupId: unknown) => ({
+    ...workflow,
+    steps: workflow.steps.map((step) => ({ ...step, agentId: null, groupId })),
+  });
+  const list = (raw: unknown) =>
+    new HttpWorkflowApi(fakeFetch(() => json(200, { workflows: [raw] })).fetchFn).list();
+
+  it("lit le groupe ; une étape d'agent n'en porte pas ; mal formé : illisible", async () => {
+    expect(await list(withGroup("devs"))).toEqual({ ok: true, value: [withGroup("devs")] });
+    expect(await list(workflow)).toEqual({ ok: true, value: [workflow] });
+    expect(await list(withGroup(3))).toMatchObject({ ok: false });
+  });
+});

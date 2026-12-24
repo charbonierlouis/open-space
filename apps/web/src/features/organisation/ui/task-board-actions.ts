@@ -22,6 +22,8 @@ export interface BoardActions {
   createTask: (request: TaskCreationRequest) => Outcome;
   updateTask: (taskId: Id, changes: Partial<TaskDraft>) => Outcome;
   assignTask: (taskId: Id, agentId: Id) => Outcome;
+  /** Le premier membre libre du groupe prendra la tâche (#416). */
+  assignTaskToGroup: (taskId: Id, groupId: Id) => Outcome;
   unassignTask: (taskId: Id) => Outcome;
   changeTaskStatus: (taskId: Id, change: TaskStatusChange) => Outcome;
   deleteTask: (taskId: Id) => Outcome<void>;

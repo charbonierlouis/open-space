@@ -1,15 +1,13 @@
 import type { Id } from "@open-space/shared/domain";
 import { taskActivity, type ActivityDraft } from "../domain/activity";
-import type { Agent } from "../domain/agent";
 import { findDefaultWorkflow } from "../domain/default-workflows";
 import { conflict, notFound, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { Task } from "../domain/task";
 import type { Workflow } from "../domain/workflow";
 import {
-  agentOfStep,
-  currentStep,
   startWorkflowRun,
+  stepHolder,
   type WorkflowRun,
   type WorkflowRunStartedByAgent,
 } from "../domain/workflow-run";
@@ -28,7 +26,7 @@ export interface StartPlan {
 
 /**
  * Cas d'usage : confie une tâche à un workflow de l'entreprise (#73). L'affectation se déduit des
- * étapes (chacune désigne son agent) ; un workflow par défaut ou une étape dont l'agent a été renvoyé,
+ * étapes (chacune désigne son agent, ou un groupe : #417) ; un workflow par défaut ou une étape dont l'agent a été renvoyé,
  * est sans bureau ou à choisir est refusé. La tâche (backlog ou à faire) passe « En cours » chez l'agent de la
  * première étape ; l'étape attend la répartition, qui la réserve et l'envoie au bridge. La tâche
  * est verrouillée : deux lancements simultanés se sérialisent, le second est refusé (une seule
@@ -76,19 +74,20 @@ export class StartWorkflowRun {
       return conflict("workflow_run_active", "Cette tâche a déjà un workflow en cours.");
     }
     const now = this.clock.now();
+    const team = { agents: await tx.agents.list(), groups: await tx.agentGroups.list() };
     const run = startWorkflowRun(
       { id: this.ids.newId(), now },
       {
         taskId: task.id,
         workflow,
-        agents: await tx.agents.list(),
+        ...team,
         ...(startedByAgent && { startedByAgent }),
       },
     );
     if (!run.ok) return run;
-    // `startWorkflowRun` a vérifié que l'agent de la première étape existe.
-    const first = (await tx.agents.get(agentOfStep(run.value, currentStep(run.value)))) as Agent;
-    const begun = beginWorkflowTask(task, first, now);
+    const first = stepHolder(run.value, team);
+    if (!first.ok) return first;
+    const begun = beginWorkflowTask(task, first.value, now);
     if (!begun.ok) return begun;
     return ok({ task: begun.value, run: run.value, workflow, now });
   }

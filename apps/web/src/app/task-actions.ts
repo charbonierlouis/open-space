@@ -34,7 +34,7 @@ export function limitThenDispatch<T, E>(
 
 /**
  * Composition : demande une répartition au travail en direct dès qu'une tâche est prête à partir
- * (confiée, créée avec un agent, redemandée, relancée, remise à faire), sans attendre le passage
+ * (confiée à un agent ou à un groupe, créée avec un destinataire, redemandée, relancée, remise à faire), sans attendre le passage
  * périodique de 30 s. Les autres actions passent telles quelles.
  */
 export function requestingDispatch(
@@ -48,8 +48,13 @@ export function requestingDispatch(
   };
   return {
     ...actions,
-    createTask: (request) => then(actions.createTask(request), request.agentId !== undefined),
+    createTask: (request) =>
+      then(
+        actions.createTask(request),
+        request.agentId !== undefined || request.groupId !== undefined,
+      ),
     assignTask: (taskId, agentId) => then(actions.assignTask(taskId, agentId), true),
+    assignTaskToGroup: (taskId, groupId) => then(actions.assignTaskToGroup(taskId, groupId), true),
     changeTaskStatus: (taskId, change) =>
       then(actions.changeTaskStatus(taskId, change), change.action !== "approve"),
   };

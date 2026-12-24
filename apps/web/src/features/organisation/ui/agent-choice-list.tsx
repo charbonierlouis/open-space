@@ -17,19 +17,21 @@ import {
  * « Occupé(e) · commencera après « … » ». Au clavier : les flèches (et Début / Fin) déplacent le choix,
  * Entrée ou Espace le valide ; le premier agent libre reçoit le focus à l'ouverture (`autoFocus`).
  * À partir de `SEARCH_THRESHOLD` agents, un champ filtre sur le nom ou le rôle ; la flèche bas y mène
- * à la liste filtrée.
+ * à la liste filtrée. Le choix proposé d'emblée est encadré, sauf si `suggest` est faux.
  */
 export function AgentChoiceList({
   choices,
   label,
   disabled,
   autoFocus = true,
+  suggest = true,
   onChoose,
 }: {
   choices: readonly AgentChoice[];
   label: string;
   disabled: boolean;
   autoFocus?: boolean;
+  suggest?: boolean;
   onChoose: (agentId: string) => void;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -100,7 +102,7 @@ export function AgentChoiceList({
               title={agentLabel(choice)}
               onClick={() => onChoose(choice.agentId)}
               className={`flex min-h-12 items-center gap-3 rounded-xl border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING} ${
-                index === initial
+                suggest && index === initial
                   ? "border-accent bg-accent/10"
                   : "border-transparent hover:bg-surface2"
               }`}

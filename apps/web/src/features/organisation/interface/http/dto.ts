@@ -117,6 +117,8 @@ export const taskDto = (task: Task) => ({
   status: task.status,
   officeId: task.officeId,
   agentId: task.agentId,
+  /** Groupe d'agents (#415) à qui la tâche est confiée ; `agentId` est alors le membre qui l'a prise. */
+  groupId: task.groupId,
   result: task.result,
   resultTruncated: task.resultTruncated,
   failure: task.failure,
@@ -295,6 +297,8 @@ const workflowStepDto = (step: WorkflowStep) => {
     title: step.title,
     instructions: step.instructions,
     agentId: step.agentId,
+    // Présent seulement pour une étape confiée à un groupe (#417).
+    ...(step.groupId ? { groupId: step.groupId } : {}),
   };
   return step.type === "work"
     ? { ...base, next: continuationDto(step.next) }

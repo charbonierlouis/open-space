@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentFixture,
+  agentGroupFixture,
   officeFixture,
   routineListingFixture,
   runHistoryFixture,
@@ -1030,5 +1031,123 @@ describe("taskBoardView : tâches créées indexées (#212)", () => {
     expect(src.createdTasks).toHaveLength(300);
     expect(src.createdTasks[0]?.id).toBe("c0");
     expect(cards.find((c) => c.id === "c1")?.createdTasks).toEqual([]);
+  });
+});
+
+describe("tâche confiée à un groupe (#416)", () => {
+  const devs = agentGroupFixture({
+    id: "g",
+    officeId: "a",
+    name: "Développeurs",
+    memberIds: ["rose", "camille"],
+  });
+  const waiting = (override = {}) => todo({ agentId: null, groupId: "g", ...override });
+  const groupCard = (
+    tasks: Parameters<typeof view>[0],
+    options: { groups?: (typeof devs)[]; live?: BoardLive; id?: string } = {},
+  ) =>
+    taskBoardView({
+      tasks,
+      offices: [studio, data],
+      agents,
+      groups: options.groups ?? [devs],
+      officeFilter: null,
+      live: options.live ?? offline,
+    })
+      .columns.flatMap((column) => column.cards)
+      .find((candidate) => candidate.id === (options.id ?? "todo")) as CardView;
+  const busyWith = (agentId: string, override = {}) =>
+    running({ id: `run-${agentId}`, agentId, createdAt: 0, ...override });
+
+  it("le groupe d'abord, puis l'agent et son groupe", () => {
+    expect(groupCard([waiting()])).toMatchObject({ assignee: "Groupe Développeurs", agent: null });
+    expect(groupCard([running({ agentId: "rose", groupId: "g" })], { id: "run" })).toMatchObject({
+      assignee: "Rose · Développeurs",
+      agent: { name: "Rose" },
+    });
+    expect(groupCard([todo()])).toMatchObject({ assignee: "Rose" });
+    expect(groupCard([idea], { id: "idea" }).assignee).toBeNull();
+  });
+
+  it("un membre libre : départ immédiat ; aucun : attente d'un agent du groupe", () => {
+    expect(groupCard([waiting(), busyWith("rose")]).line).toEqual({
+      tone: "info",
+      text: "Démarre dans un instant",
+    });
+    expect(groupCard([waiting(), busyWith("rose"), busyWith("camille")]).line).toEqual({
+      tone: "info",
+      text: "En attente d'un agent du groupe",
+    });
+  });
+
+  it("le seul membre libre est pris par une tâche plus ancienne : la suivante attend", () => {
+    const older = waiting({ id: "older", createdAt: 1 });
+    const newer = waiting({ createdAt: 2 });
+    const tasks = [newer, older, busyWith("rose")];
+    expect(groupCard(tasks, { id: "older" }).line?.text).toBe("Démarre dans un instant");
+    expect(groupCard(tasks).line?.text).toBe("En attente d'un agent du groupe");
+  });
+
+  it("un membre libre mais plus de place : le message des places (#412)", () => {
+    expect(
+      groupCard([waiting(), busyWith("rose")], { live: live({ maxAgents: 1 }) }).line?.text,
+    ).toBe("En attente d'une place (1 agent au travail, maximum 1)");
+  });
+
+  it("groupe vidé : le motif et quoi faire, avant toute autre attente", () => {
+    const empty = { ...devs, memberIds: [] };
+    for (const state of [offline, live({ linked: false }), live({ usagePaused: true })]) {
+      expect(groupCard([waiting()], { groups: [empty], live: state }).line).toEqual({
+        tone: "warning",
+        text: "Groupe vide : ajoutez un agent ou choisissez un autre destinataire.",
+      });
+    }
+  });
+
+  it("groupes pas encore lus : jamais annoncé vide", () => {
+    expect(groupCard([waiting()], { groups: [] })).toMatchObject({
+      assignee: "Groupe",
+      line: { text: "En attente d'un agent du groupe" },
+    });
+  });
+
+  it("projet, ordinateur, limite de Claude et échec passent avant l'attente du groupe", () => {
+    expect(groupCard([waiting()], { live: live({ linked: false }) }).line?.text).toMatch(
+      /ordinateur à relier/,
+    );
+    expect(groupCard([waiting()], { live: live({ usagePaused: true }) }).line?.text).toMatch(
+      /Limite d'utilisation/,
+    );
+    const failed: TaskFailure = { kind: "failed", reason: "max_turns", message: "x" };
+    expect(groupCard([waiting({ failure: failed })]).line?.tone).toBe("alert");
+    const busy: TaskFailure = { kind: "rejected", reason: "agent_busy", message: "x" };
+    expect(groupCard([waiting({ failure: busy })]).line?.text).toBe("Démarre dans un instant");
+  });
+
+  it("retour de revue : la tâche attend l'agent qui l'a faite, puis le groupe s'il en est sorti", () => {
+    const back = waiting({ agentId: "rose" });
+    expect(groupCard([back, busyWith("rose")])).toMatchObject({
+      assignee: "Rose · Développeurs",
+      line: { text: "Démarre dès que Rose a fini" },
+    });
+    expect(
+      groupCard([back, busyWith("rose"), busyWith("camille")], {
+        groups: [{ ...devs, memberIds: ["camille"] }],
+      }),
+    ).toMatchObject({
+      assignee: "Groupe Développeurs",
+      line: { text: "En attente d'un agent du groupe" },
+    });
+  });
+
+  it("en attente, elle se confie à quelqu'un d'autre ou se retire du groupe", () => {
+    expect(groupCard([waiting()])).toMatchObject({
+      actions: { assign: true, unassign: true },
+      unassignLabel: "Retirer le groupe",
+    });
+    expect(groupCard([todo()])).toMatchObject({
+      actions: { assign: false },
+      unassignLabel: "Retirer l'agent",
+    });
   });
 });

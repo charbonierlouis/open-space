@@ -308,7 +308,7 @@ describe("agentProblem : l'état de l'agent d'une étape, étape par étape", ()
   });
 
   it("sans agent (copie d'un workflow par défaut) : à choisir, le titre de l'étape sert d'indication", () => {
-    expect(agentProblem(step(null), isAgent)).toBe("Choisissez l'agent de cette étape");
+    expect(agentProblem(step(null), isAgent)).toBe("Choisissez un destinataire pour cette étape");
   });
 });
 

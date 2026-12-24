@@ -121,6 +121,7 @@ describe("DTO JSON", () => {
       status: "review",
       officeId: "office-1",
       agentId: "agent-1",
+      groupId: null,
       result: "fait",
       resultTruncated: false,
       failure,

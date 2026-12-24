@@ -51,7 +51,7 @@ export class ChangeTaskStatus {
       // pour qu'un déplacement concurrent de l'agent soit vu avant de réaffecter la tâche, et que
       // la tâche qui redevient « à faire avec agent » se sérialise avec le changement de dossier.
       const reworkAgentId = action === "rework" ? known.agentId : null;
-      if (reworkAgentId !== null) await tx.offices.getForUpdate(known.officeId);
+      if (action === "rework") await tx.offices.getForUpdate(known.officeId);
       const agent = reworkAgentId !== null ? await tx.agents.getForUpdate(reworkAgentId) : null;
       const task = await tx.tasks.getForUpdate(taskId);
       if (!task) return notFound("Tâche introuvable.");
@@ -68,13 +68,14 @@ export class ChangeTaskStatus {
       const changed = transition(task, agent, now, feedback);
       if (!changed.ok) return changed;
       await tx.tasks.save(changed.value);
-      const unassigned = task.agentId !== null && changed.value.agentId === null;
+      const released = task.agentId !== null && changed.value.agentId === null;
+      const unassigned = released && changed.value.status === "backlog";
       const detail = unassigned
         ? "renvoyée dans le backlog : l'agent a changé de bureau"
         : undefined;
-      // L'entrée décrit la tâche d'avant : en cas de désaffectation, elle garde l'agent qui l'avait
-      // (comme `AssignTask` pour `task.unassigned`).
-      const subject = unassigned ? task : changed.value;
+      // L'entrée décrit la tâche d'avant : en cas de désaffectation, ou de retour au groupe (#415), elle
+      // garde l'agent qui l'avait (comme `AssignTask` pour `task.unassigned`).
+      const subject = released ? task : changed.value;
       await recordActivity(tx, this.ids, taskActivity(kind, subject, now, detail));
       return ok(changed.value);
     });

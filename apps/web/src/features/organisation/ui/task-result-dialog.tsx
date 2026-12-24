@@ -22,6 +22,7 @@ export function TaskResultDialog({
   taskId,
   view,
   agent,
+  assignee = null,
   pending,
   error,
   labels = DEFAULT_LABELS,
@@ -39,6 +40,8 @@ export function TaskResultDialog({
   taskId: string;
   view: TaskResultView;
   agent: AgentChip | null;
+  /** Tâche confiée à un groupe (#416) : « Lina · Développeurs ». */
+  assignee?: string | null;
   pending: boolean;
   error: string | null;
   /** « Valider quand même » et le motif quand le workflow s'est arrêté pour trop de corrections (#75). */
@@ -100,6 +103,7 @@ export function TaskResultDialog({
             )}
             {view.byline}
           </span>
+          {assignee && <span className="text-sm text-muted">Confiée à : {assignee}</span>}
         </div>
 
         {labels.note && (

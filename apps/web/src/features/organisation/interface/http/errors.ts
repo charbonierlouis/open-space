@@ -39,6 +39,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   proposal_decided: 409,
   guideline_limit_reached: 409,
   group_name_taken: 409,
+  group_has_open_tasks: 409,
   slot_taken: 409,
   break_room_exists: 409,
   company_already_owned: 409,

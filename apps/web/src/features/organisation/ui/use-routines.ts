@@ -8,6 +8,7 @@ import { err, ok, type Result } from "../domain/result";
 import type { TaskView } from "../domain/task";
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { Workflow } from "../domain/workflow";
 import { composeAgentsReader, composeWorkflows } from "./compose-workflows";
 import { composeRoutines } from "./compose-routines";
@@ -51,7 +52,12 @@ export function useRoutines() {
   const [agentsReader] = useState(composeAgentsReader);
   const [loaded, setLoaded] = useState<
     | { status: "loading" | "error" }
-    | { status: "ready"; workflows: readonly Workflow[]; agents: readonly Agent[] }
+    | {
+        status: "ready";
+        workflows: readonly Workflow[];
+        agents: readonly Agent[];
+        groups: readonly AgentGroup[] | null;
+      }
   >({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [timeZone] = useState(browserTimeZone);
@@ -67,11 +73,20 @@ export function useRoutines() {
       );
     });
     // Workflows et agents ensemble : sans les agents, on ne sait pas si un workflow est à réparer.
-    void Promise.all([workflowApi.list(), agentsReader.listAgents()]).then(([flows, people]) => {
+    void Promise.all([
+      workflowApi.list(),
+      agentsReader.listAgents(),
+      agentsReader.listGroups(),
+    ]).then(([flows, people, teams]) => {
       if (!active) return;
       setLoaded((current) =>
         flows.ok && people.ok
-          ? { status: "ready", workflows: flows.value, agents: people.value }
+          ? {
+              status: "ready",
+              workflows: flows.value,
+              agents: people.value,
+              groups: teams.ok ? teams.value : null,
+            }
           : current.status === "ready"
             ? current
             : { status: "error" },
@@ -85,7 +100,10 @@ export function useRoutines() {
   const catalogue = useMemo<WorkflowCatalogue>(
     () =>
       loaded.status === "ready"
-        ? { status: "ready", options: workflowOptions(loaded.workflows, loaded.agents) }
+        ? {
+            status: "ready",
+            options: workflowOptions(loaded.workflows, loaded.agents, loaded.groups),
+          }
         : { status: loaded.status },
     [loaded],
   );
@@ -221,6 +239,8 @@ export function useRoutines() {
     agents,
     /** Tous les agents de l'entreprise, sans bureau compris : ils nomment les étapes d'une exécution. */
     allAgents: loaded.status === "ready" ? loaded.agents : agents,
+    /** Les groupes, qui nomment aussi les étapes ; `null` : pas lus. */
+    allGroups: loaded.status === "ready" ? loaded.groups : null,
     catalogue,
     retryCatalogue,
     timeZone,

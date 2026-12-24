@@ -2,7 +2,8 @@
 
 import { useId } from "react";
 import { FloatingPanel } from "@/shared/ui/floating-panel";
-import { AgentChoiceList } from "./agent-choice-list";
+import { AssigneeChoices } from "./assignee-choices";
+import type { GroupChoice } from "./agent-groups-view";
 import type { Anchor } from "./task-board-state";
 import type { AgentChoice, AssignPrompt } from "./task-assign-view";
 
@@ -14,17 +15,23 @@ export function TaskAssignPanel({
   anchor,
   prompt,
   choices,
+  groups,
+  groupsUnavailable,
   fromDrop,
   pending,
   onChoose,
+  onChooseGroup,
   onClose,
 }: {
   anchor: Anchor;
   prompt: AssignPrompt;
   choices: readonly AgentChoice[];
+  groups: readonly GroupChoice[];
+  groupsUnavailable: boolean;
   fromDrop: boolean;
   pending: boolean;
   onChoose: (agentId: string) => void;
+  onChooseGroup: (groupId: string) => void;
   onClose: () => void;
 }) {
   const titleId = useId();
@@ -34,16 +41,15 @@ export function TaskAssignPanel({
         {prompt.title}
       </h3>
       <p className="mb-2 px-1 text-xs text-muted">{prompt.subtitle}</p>
-      {prompt.empty ? (
-        <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">{prompt.empty}</p>
-      ) : (
-        <AgentChoiceList
-          choices={choices}
-          label={prompt.title}
-          disabled={pending}
-          onChoose={onChoose}
-        />
-      )}
+      <AssigneeChoices
+        groups={groups}
+        groupsUnavailable={groupsUnavailable}
+        choices={choices}
+        empty={prompt.empty}
+        disabled={pending}
+        onChoose={onChoose}
+        onChooseGroup={onChooseGroup}
+      />
       {fromDrop && (
         <p className="mt-2 px-1 text-xs text-muted">
           Au clavier : « Confier à… » sur la carte fait la même chose.

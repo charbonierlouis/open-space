@@ -15,15 +15,24 @@ function toContinuation(raw: unknown): Continuation | null {
 
 export function toStep(raw: unknown): WorkflowStep | null {
   if (!isObject(raw)) return null;
-  const { id, title, instructions, agentId } = raw;
+  const { id, title, instructions, agentId, groupId } = raw;
   if (![id, title, instructions].every(isString)) return null;
   // L'agent est nul pour un workflow par défaut (générique) ou une étape à réparer ; le champ est obligatoire.
   if (agentId !== null && !isString(agentId)) return null;
-  const base = { id, title, instructions, agentId } as {
+  // Étape confiée à un groupe (#417) : le champ est absent des étapes d'agent.
+  if (groupId !== undefined && groupId !== null && !isString(groupId)) return null;
+  const base = {
+    id,
+    title,
+    instructions,
+    agentId,
+    ...(isString(groupId) && { groupId }),
+  } as {
     id: string;
     title: string;
     instructions: string;
     agentId: string | null;
+    groupId?: string;
   };
   if (raw.type === "work") {
     const next = toContinuation(raw.next);

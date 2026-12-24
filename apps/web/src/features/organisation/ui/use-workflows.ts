@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { Result } from "../domain/result";
 import { workflowAgentChecker, type Workflow } from "../domain/workflow";
 import { composeAgentsReader, composeWorkflows } from "./compose-workflows";
 import { useOrganisation } from "./organisation-provider";
 import { agentChoices, type EditorError, type EditorForm } from "./workflow-editor-view";
+import { groupCheckOf } from "./workflow-agents";
 import { workflowsChanged } from "./workflows-changed";
 import { saveWorkflow } from "./workflow-save";
 import { removeWorkflow, upsertWorkflow } from "./workflows-view";
@@ -28,8 +30,11 @@ export function useWorkflows() {
   const { offices } = useOrganisation();
   const [state, setState] = useState<WorkflowsState>({ status: "loading" });
   const [agents, setAgents] = useState<readonly Agent[] | null>(null);
+  // `null` : pas lus ou illisibles ; une étape de groupe ne passe alors pas pour « à réparer ».
+  const [groups, setGroups] = useState<readonly AgentGroup[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const isAgent = useMemo(() => workflowAgentChecker(agents ?? []), [agents]);
+  const isGroup = useMemo(() => groupCheckOf(groups), [groups]);
   const withoutOffice = useMemo(
     () => (agents ?? []).filter((agent) => agent.officeId === null).map((agent) => agent.id),
     [agents],
@@ -49,6 +54,9 @@ export function useWorkflows() {
     void agentsReader.listAgents().then((result) => {
       if (active && result.ok) setAgents(result.value);
     });
+    void agentsReader.listGroups().then((result) => {
+      if (active && result.ok) setGroups(result.value);
+    });
     return () => {
       active = false;
     };
@@ -64,6 +72,9 @@ export function useWorkflows() {
         void agentsReader.listAgents().then((result) => {
           if (result.ok) setAgents(result.value);
         });
+        void agentsReader.listGroups().then((result) => {
+          if (result.ok) setGroups(result.value);
+        });
       }),
     [api, agentsReader],
   );
@@ -78,11 +89,11 @@ export function useWorkflows() {
 
   const save = useCallback(
     async (form: EditorForm, editing: Workflow | null): Promise<Result<Workflow, EditorError>> => {
-      const saved = await saveWorkflow({ api, form, editing, isAgent });
+      const saved = await saveWorkflow({ api, form, editing, isAgent, isGroup });
       if (saved.ok) change((list) => upsertWorkflow(list, saved.value));
       return saved;
     },
-    [api, isAgent, change],
+    [api, isAgent, isGroup, change],
   );
 
   const remove = useCallback(
@@ -105,6 +116,8 @@ export function useWorkflows() {
     agents: agents ?? [],
     agentChoices: choices,
     isAgent,
+    groups,
+    offices,
     withoutOffice,
     agentsReady: agents !== null,
     save,

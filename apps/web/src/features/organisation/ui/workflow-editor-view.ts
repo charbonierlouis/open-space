@@ -1,4 +1,5 @@
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import type { Office } from "../domain/office";
 import {
   DEFAULT_MAX_LOOPS,
@@ -7,8 +8,10 @@ import {
   checkWorkflowDraft,
   thenStep,
   duplicateWorkflow,
+  groupOfStep,
   type AgentCheck,
   type Continuation,
+  type GroupCheck,
   type Workflow,
   type WorkflowDraft,
   type WorkflowStep,
@@ -131,7 +134,7 @@ export function moveStep(form: EditorForm, index: number, direction: "up" | "dow
 export function updateStep(
   form: EditorForm,
   index: number,
-  patch: Partial<Pick<WorkflowStep, "title" | "instructions" | "agentId">>,
+  patch: Partial<Pick<WorkflowStep, "title" | "instructions" | "agentId" | "groupId">>,
 ): EditorForm {
   return {
     ...form,
@@ -246,6 +249,45 @@ export const agentChoices = (
     kind: agent.kind === "ceo" ? "ceo" : "agent",
   }));
 
+/** Un groupe de l'entreprise, tel que l'éditeur le propose (#418) ; son nom de bureau le situe. */
+type GroupChoice = Pick<AgentGroup, "id" | "name" | "officeId" | "memberIds">;
+
+/** Le destinataire d'une étape tel que la liste le désigne : un agent (son identifiant) ou un groupe. */
+const GROUP_PREFIX = "group:";
+export function holderValue(step: Pick<WorkflowStep, "agentId" | "groupId">): string | null {
+  const groupId = groupOfStep(step);
+  return groupId === null ? step.agentId : `${GROUP_PREFIX}${groupId}`;
+}
+
+/** Confie l'étape à un agent ou à un groupe : l'un remplace l'autre. */
+export const setHolder = (form: EditorForm, index: number, value: string): EditorForm =>
+  updateStep(
+    form,
+    index,
+    value.startsWith(GROUP_PREFIX)
+      ? { agentId: null, groupId: value.slice(GROUP_PREFIX.length) }
+      : { agentId: value, groupId: null },
+  );
+
+/** Les groupes proposés, avec leur effectif ; un groupe vide se choisit, mais le lancement attendra un membre. */
+export const groupOptions = (
+  groups: readonly GroupChoice[],
+  offices: readonly Pick<Office, "id" | "name">[],
+): AgentOption[] =>
+  groups.map((group) => {
+    const count = group.memberIds.length;
+    const members =
+      count === 0
+        ? "aucun membre (à compléter avant de lancer)"
+        : `${count} ${count > 1 ? "membres" : "membre"}`;
+    const office = offices.find((candidate) => candidate.id === group.officeId)?.name;
+    return {
+      value: `${GROUP_PREFIX}${group.id}`,
+      label: [`Groupe ${group.name}`, members, ...(office ? [office] : [])].join(" · "),
+      disabled: false,
+    };
+  });
+
 /** Règle du moteur (#73) rappelée dans l'éditeur : seul un agent installé dans un bureau peut travailler. */
 export const AGENT_OFFICE_HINT =
   "Seuls les agents installés dans un bureau peuvent tenir une étape : le lancement refuse les autres.";
@@ -275,9 +317,15 @@ export function agentOptions(agents: readonly AgentChoice[]): AgentOption[] {
     );
 }
 
-/** Ce qui cloche pour l'agent d'une étape (à réparer), ou `null` : propre à chaque étape, sans règle cachée. */
-export function agentProblem(step: WorkflowStep, isAgent: AgentCheck): string | null {
-  if (step.agentId === null) return "Choisissez l'agent de cette étape";
+/** Ce qui cloche pour l'agent ou le groupe d'une étape (à réparer), ou `null` : propre à chaque étape, sans règle cachée. */
+export function agentProblem(
+  step: WorkflowStep,
+  isAgent: AgentCheck,
+  isGroup: GroupCheck = () => false,
+): string | null {
+  const groupId = groupOfStep(step);
+  if (groupId !== null) return isGroup(groupId) ? null : "Groupe supprimé : choisissez-en un autre";
+  if (step.agentId === null) return "Choisissez un destinataire pour cette étape";
   return isAgent(step.agentId) ? null : "Agent renvoyé : choisissez-en un autre";
 }
 
@@ -331,8 +379,12 @@ export type EditorValidation =
   | { readonly draft: null; readonly error: EditorError };
 
 /** Les règles du domaine, sur le brouillon de l'éditeur ; la première erreur est placée sur son étape. */
-export function validateEditor(form: EditorForm, isAgent: AgentCheck): EditorValidation {
-  const checked = checkWorkflowDraft(toDraft(form), isAgent);
+export function validateEditor(
+  form: EditorForm,
+  isAgent: AgentCheck,
+  isGroup?: GroupCheck,
+): EditorValidation {
+  const checked = checkWorkflowDraft(toDraft(form), isAgent, isGroup);
   if (checked.ok) return { draft: checked.value, error: null };
   const { message } = checked.error;
   const field = "field" in checked.error ? checked.error.field : undefined;

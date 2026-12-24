@@ -14,6 +14,7 @@ import type { Id } from "@open-space/shared/domain";
 import type { CompanyApiFailure } from "../application/company-api";
 import type { WorkflowRunView } from "../application/workflow-run-api";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup } from "../domain/agent-group";
 import { err, ok, type Result } from "../domain/result";
 import type { Workflow } from "../domain/workflow";
 import { composeWorkflowRuns } from "./compose-workflow-runs";
@@ -34,6 +35,8 @@ type Outcome<T> = Promise<Result<T, CompanyApiFailure>>;
 export interface LaunchCatalogue {
   readonly workflows: readonly Workflow[];
   readonly agents: readonly Agent[];
+  /** `null` : les groupes n'ont pas pu être lus ; le serveur vérifiera les étapes confiées à un groupe. */
+  readonly groups: readonly AgentGroup[] | null;
 }
 
 /** Le suivi des workflows, pour le tableau, la boutique et le panneau de l'agent (#75). */
@@ -130,11 +133,19 @@ export function WorkflowRunsProvider({
   );
 
   const loadCatalogue = useCallback(async (): Outcome<LaunchCatalogue> => {
-    const [workflows, agents] = await Promise.all([workflowApi.list(), agentsReader.listAgents()]);
+    const [workflows, agents, groups] = await Promise.all([
+      workflowApi.list(),
+      agentsReader.listAgents(),
+      agentsReader.listGroups(),
+    ]);
     if (!workflows.ok) return workflows;
     // Les mêmes agents pour la carte de la boutique et le dialogue : sans eux, aucun verdict fiable.
     if (!agents.ok) return err({ kind: "unavailable" });
-    return ok({ workflows: workflows.value, agents: agents.value });
+    return ok({
+      workflows: workflows.value,
+      agents: agents.value,
+      groups: groups.ok ? groups.value : null,
+    });
   }, [workflowApi, agentsReader]);
 
   const value = useMemo<WorkflowRuns>(

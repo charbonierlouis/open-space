@@ -82,6 +82,25 @@ async function setup() {
 }
 
 describe("groupes d'agents : routes", () => {
+  it("GET /api/groups : les groupes de tous les bureaux, jamais ceux d'une autre entreprise", async () => {
+    const { world, deps, ada, eve, openOffice, create } = await setup();
+    const third = await openOffice("Vide");
+    await create({ name: "Devs", memberIds: [ada] });
+    await create({ name: "Autres", memberIds: [] }, third);
+    const all = () => handlers.listAllAgentGroups(call("/api/groups"), deps);
+    const listed = await all();
+    expect(listed.status).toBe(200);
+    expect(await json(listed)).toMatchObject({
+      groups: [
+        { name: "Devs", memberIds: [ada] },
+        { name: "Autres", memberIds: [] },
+      ],
+    });
+    void eve;
+    world.currentUser.signIn("user-b");
+    expect(await json(await all())).toEqual({ groups: [] });
+  });
+
   it("crée (201), relit, modifie (200) puis supprime (204)", async () => {
     const { officeId, ada, bob, create, list, update, remove } = await setup();
     const created = await create({ name: "Devs", memberIds: [bob] });

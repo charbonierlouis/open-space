@@ -5,6 +5,7 @@ import { MAX_NAME_LENGTH, type Creation, type Timestamps } from "./entity";
 import { conflict, invalid, unknownReference, type OrganisationError } from "./errors";
 import type { Office } from "./office";
 import { ok, type Result } from "./result";
+import { isWorkedOn, type Task } from "./task";
 
 /**
  * Groupe d'agents (#413) : des agents d'un même bureau qui savent faire le même travail. Un agent
@@ -36,16 +37,23 @@ export interface AgentGroupContext {
 export const normalizeGroupName = (name: string): string =>
   name.normalize("NFC").trim().toLowerCase();
 
+/** Le nom seul, nettoyé ; qu'il soit déjà pris se vérifie avec les groupes du bureau. */
+export function checkGroupName(raw: string): Result<string, OrganisationError> {
+  const name = raw.trim();
+  if (name === "") return invalid("name", "Donnez un nom au groupe.");
+  return name.length > MAX_NAME_LENGTH
+    ? invalid("name", `Le nom du groupe dépasse ${MAX_NAME_LENGTH} caractères.`)
+    : ok(name);
+}
+
 function checkName(
   raw: string,
   groupId: Id,
   siblings: AgentGroupContext["siblings"],
 ): Result<string, OrganisationError> {
-  const name = raw.trim();
-  if (name === "") return invalid("name", "Donnez un nom au groupe.");
-  if (name.length > MAX_NAME_LENGTH) {
-    return invalid("name", `Le nom du groupe dépasse ${MAX_NAME_LENGTH} caractères.`);
-  }
+  const checked = checkGroupName(raw);
+  if (!checked.ok) return checked;
+  const name = checked.value;
   const key = normalizeGroupName(name);
   const taken = siblings.some(
     (other) => other.id !== groupId && normalizeGroupName(other.name) === key,
@@ -112,7 +120,61 @@ export function reviseAgentGroup(
   if (!name.ok) return name;
   const members = checkMembers(changes.memberIds ?? group.memberIds, context);
   if (!members.ok) return members;
-  const kept = group.memberIds.filter((id) => members.value.includes(id));
-  const added = members.value.filter((id) => !group.memberIds.includes(id));
-  return ok({ ...group, name: name.value, memberIds: [...kept, ...added], updatedAt: now });
+  const memberIds = memberOrder(group.memberIds, members.value);
+  return ok({ ...group, name: name.value, memberIds, updatedAt: now });
+}
+
+/** L'ordre d'ajout : les membres conservés gardent leur place, les nouveaux passent à la suite. */
+export function memberOrder(saved: readonly Id[], wanted: readonly Id[]): Id[] {
+  return [
+    ...saved.filter((id) => wanted.includes(id)),
+    ...wanted.filter((id) => !saved.includes(id)),
+  ];
+}
+
+/** Qui, dans un groupe, pourrait prendre une tâche tout de suite, et ce qui l'attend (#414). */
+export interface GroupAvailability {
+  readonly members: number;
+  /** Membres sans tâche en cours ni tâche à faire à leur nom. */
+  readonly free: number;
+  /** Tâches (ou étapes de workflow) confiées au groupe que personne n'a encore prises. */
+  readonly waiting: number;
+}
+
+/** Calculé à partir des tâches, jamais enregistré. */
+export function groupAvailability(
+  group: Pick<AgentGroup, "id" | "memberIds">,
+  tasks: readonly Pick<Task, "agentId" | "groupId" | "status" | "pendingQuestion">[],
+): GroupAvailability {
+  const busy = new Set(
+    tasks.filter((task) => task.status === "todo" || isWorkedOn(task)).map((task) => task.agentId),
+  );
+  return {
+    members: group.memberIds.length,
+    free: group.memberIds.filter((id) => !busy.has(id)).length,
+    waiting: tasks.filter(
+      (task) => task.groupId === group.id && task.agentId === null && task.status !== "done",
+    ).length,
+  };
+}
+
+/** Titres cités dans le refus de suppression ; au-delà, « et N autres ». */
+const MAX_LISTED_TASKS = 3;
+
+/**
+ * Supprimer un groupe (#415) : refusé tant que des tâches pas encore terminées lui sont confiées, en
+ * les nommant. `tasks` : les tâches du groupe. Celles déjà terminées perdent seulement sa mention.
+ */
+export function ensureGroupDeletable(
+  tasks: readonly Pick<Task, "title" | "status">[],
+): Result<void, OrganisationError> {
+  const open = tasks.filter((task) => task.status !== "done");
+  if (open.length === 0) return ok(undefined);
+  const listed = open.slice(0, MAX_LISTED_TASKS).map((task) => `« ${task.title} »`);
+  const more = open.length - listed.length;
+  const names = `${listed.join(", ")}${more > 0 ? ` et ${more} autre${more > 1 ? "s" : ""}` : ""}`;
+  return conflict(
+    "group_has_open_tasks",
+    `Ce groupe a encore des tâches : ${names}. Terminez-les ou confiez-les à un autre destinataire.`,
+  );
 }

@@ -1,11 +1,13 @@
 import type { AgentCapability, Id, SkillLevels } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
+import type { AgentGroup, AgentGroupDraft } from "../domain/agent-group";
 import { occupiedSlots, type BreakRoom } from "../domain/break-room";
 import { freeSlots, type FloorSlot } from "../domain/floor-slot";
 import type { Office, OfficeChanges, OfficeDraft } from "../domain/office";
 import { err, ok, type Result } from "../domain/result";
 import type { Roster } from "../domain/roster";
 import type { TaskDraft, TaskView } from "../domain/task";
+import type { AgentGroupFailure, AgentGroupsFromBrowser } from "./agent-groups-from-browser";
 import type { BreakRoomFailure, BreakRoomFromBrowser } from "./break-room-from-browser";
 import type {
   ChangeOfficeFailure,
@@ -66,6 +68,9 @@ export interface OrganisationState {
   readonly tasksStatus: TasksStatus;
   /** La liste est incomplète (plafond de pages atteint) : ce qui est chargé est affiché, et signalé. */
   readonly tasksTruncated: boolean;
+  /** Groupes d'agents (#414), dans l'ordre de création ; lus à part, comme les tâches. */
+  readonly groups: readonly AgentGroup[];
+  readonly groupsStatus: TasksStatus;
 }
 
 /**
@@ -137,13 +142,26 @@ function withRevisedAgent(current: OrganisationState, agent: Agent): Organisatio
         : [officeId, agents],
     ),
   );
-  return { ...current, agentsByOffice };
+  return { ...current, agentsByOffice, groups: withoutMember(current, agent.id, agent.officeId) };
 }
+
+/** Les groupes sans cet agent, sauf ceux de `keptOfficeId` (le bureau où il travaille). */
+const withoutMember = (
+  { groups }: OrganisationState,
+  agentId: Id,
+  keptOfficeId: Id | null,
+): readonly AgentGroup[] =>
+  groups.map((group) =>
+    group.officeId === keptOfficeId || !group.memberIds.includes(agentId)
+      ? group
+      : { ...group, memberIds: group.memberIds.filter((id) => id !== agentId) },
+  );
 
 /** L'état sans l'agent renvoyé (son poste est libéré). */
 function withoutAgent(current: OrganisationState, agentId: Id): OrganisationState {
   return {
     ...current,
+    groups: withoutMember(current, agentId, null),
     agentsByOffice: Object.fromEntries(
       Object.entries(current.agentsByOffice).map(([officeId, agents]) => [
         officeId,
@@ -187,7 +205,21 @@ const STALE_TASK_CODES: readonly string[] = [
 ];
 const isStaleTaskChange = (failure: TaskChangeFailure): boolean =>
   failure.kind === "unavailable" ||
-  (failure.kind === "rejected" && STALE_TASK_CODES.includes(failure.code));
+  (failure.kind === "rejected" &&
+    // Un groupe refusé (vide) alors qu'il était proposé : ses membres ont changé ailleurs.
+    (STALE_TASK_CODES.includes(failure.code) || failure.field === "groupId"));
+
+/** Écriture d'un groupe (#414) : groupe, bureau ou membre disparu ou déplacé, tâches arrivées, ou panne. */
+const STALE_GROUP_CODES: readonly string[] = [
+  "not_found",
+  "unknown_reference",
+  "agent_not_in_office",
+  "group_name_taken",
+  "group_has_open_tasks",
+];
+const isStaleGroup = (failure: AgentGroupFailure): boolean =>
+  failure.kind === "unavailable" ||
+  (failure.kind === "rejected" && STALE_GROUP_CODES.includes(failure.code));
 
 /** L'état avec la tâche telle que le serveur la renvoie : remplacée sur place, ou ajoutée à la fin. */
 function withTask(current: OrganisationState, task: TaskView): OrganisationState {
@@ -197,6 +229,17 @@ function withTask(current: OrganisationState, task: TaskView): OrganisationState
     tasks: known
       ? current.tasks.map((other) => (other.id === task.id ? task : other))
       : [...current.tasks, task],
+  };
+}
+
+/** L'état avec le groupe tel que le serveur le renvoie : remplacé sur place, ou ajouté à la fin. */
+function withGroup(current: OrganisationState, group: AgentGroup): OrganisationState {
+  const known = current.groups.some((other) => other.id === group.id);
+  return {
+    ...current,
+    groups: known
+      ? current.groups.map((other) => (other.id === group.id ? group : other))
+      : [...current.groups, group],
   };
 }
 
@@ -215,6 +258,8 @@ export const INITIAL_ORGANISATION_STATE: OrganisationState = {
   tasks: [],
   tasksStatus: "ready",
   tasksTruncated: false,
+  groups: [],
+  groupsStatus: "ready",
 };
 
 /** Cellules occupées de l'étage : les bureaux, puis la salle de pause. */
@@ -280,6 +325,7 @@ export class OrganisationSession {
     private readonly alwaysAllowFromBrowser: AlwaysAllowFromBrowser,
     private readonly breakRoomFromBrowser: BreakRoomFromBrowser,
     private readonly duplicateAgentFromBrowser: DuplicateAgentFromBrowser,
+    private readonly agentGroupsFromBrowser: AgentGroupsFromBrowser,
   ) {}
 
   getState(): OrganisationState {
@@ -360,7 +406,7 @@ export class OrganisationSession {
    * restent affichées, bureaux et agents étant mis à jour.
    */
   private apply(
-    { offices, agentsByOffice, breakRoom, tasks }: OrganisationSnapshot,
+    { offices, agentsByOffice, breakRoom, tasks, groups }: OrganisationSnapshot,
     origin: "load" | "refresh",
   ): void {
     const pending = this.pendingFocusId;
@@ -372,9 +418,16 @@ export class OrganisationSession {
           ? this.state.focusedOfficeId
           : null;
     const kept = origin === "refresh" && tasks.status === "unavailable" && this.tasksReady();
+    const keptGroups =
+      origin === "refresh" &&
+      groups.status === "unavailable" &&
+      this.state.status === "ready" &&
+      this.state.groupsStatus === "ready";
     this.set({
       status: "ready",
       hiring: this.state.hiring,
+      groups: keptGroups ? this.state.groups : groups.status === "ready" ? groups.groups : [],
+      groupsStatus: keptGroups ? "ready" : groups.status,
       offices,
       agentsByOffice,
       // Lecture en panne : la dernière salle connue reste affichée.
@@ -530,12 +583,64 @@ export class OrganisationSession {
     this.commitWrite((current) => ({
       ...current,
       offices: current.offices.filter((office) => office.id !== officeId),
+      groups: current.groups.filter((group) => group.officeId !== officeId),
       agentsByOffice: Object.fromEntries(
         Object.entries(current.agentsByOffice).filter(([id]) => id !== officeId),
       ),
       focusedOfficeId: current.focusedOfficeId === officeId ? null : current.focusedOfficeId,
     }));
     return closed;
+  }
+
+  /** Crée un groupe d'agents dans un bureau (#414) ; mêmes règles qu'`updateOffice`. */
+  createAgentGroup(
+    officeId: Id,
+    draft: AgentGroupDraft,
+  ): Promise<Result<AgentGroup, AgentGroupFailure>> {
+    return this.writeGroup(
+      () => this.agentGroupsFromBrowser.create(officeId, draft),
+      (current, group) => withGroup(current, group),
+    );
+  }
+
+  /** Renomme un groupe et / ou remplace ses membres. */
+  updateAgentGroup(
+    groupId: Id,
+    changes: Partial<AgentGroupDraft>,
+  ): Promise<Result<AgentGroup, AgentGroupFailure>> {
+    return this.writeGroup(
+      () => this.agentGroupsFromBrowser.update(groupId, changes),
+      (current, group) => withGroup(current, group),
+    );
+  }
+
+  /** Supprime un groupe ; les tâches terminées qui le citaient perdent sa mention, comme au serveur. */
+  deleteAgentGroup(groupId: Id): Promise<Result<void, AgentGroupFailure>> {
+    return this.writeGroup(
+      () => this.agentGroupsFromBrowser.remove(groupId),
+      (current) => ({
+        ...current,
+        groups: current.groups.filter((group) => group.id !== groupId),
+        tasks: current.tasks.map((task) =>
+          task.groupId === groupId ? { ...task, groupId: null } : task,
+        ),
+      }),
+    );
+  }
+
+  private async writeGroup<T>(
+    write: () => Promise<Result<T, AgentGroupFailure>>,
+    change: (current: OrganisationState, written: T) => OrganisationState,
+  ): Promise<Result<T, AgentGroupFailure>> {
+    if (this.state.status !== "ready" || this.state.groupsStatus !== "ready") {
+      return err({ kind: "not_ready" });
+    }
+    const written = await write();
+    if (written.ok) this.commitWrite((current) => change(current, written.value));
+    else if (isStaleGroup(written.error) && this.getState().status === "ready") {
+      await this.reconcile();
+    }
+    return written;
   }
 
   /**
@@ -762,6 +867,11 @@ export class OrganisationSession {
   /** Confie la tâche à un agent de son bureau (Backlog → À faire). */
   assignTask(taskId: Id, agentId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
     return this.writeTask(() => this.taskCommands.assign(taskId, agentId));
+  }
+
+  /** Confie la tâche à un groupe de son bureau (#416) : le premier membre libre la prendra. */
+  assignTaskToGroup(taskId: Id, groupId: Id): Promise<Result<TaskView, TaskChangeFailure>> {
+    return this.writeTask(() => this.taskCommands.assignToGroup(taskId, groupId));
   }
 
   /** Retire l'agent d'une tâche à faire : elle retourne dans le Backlog. */

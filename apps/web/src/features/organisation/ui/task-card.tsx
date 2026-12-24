@@ -264,20 +264,22 @@ export function TaskCard({
             aria-label={`Confier à… (« ${card.title} »)`}
             disabled={busy}
             onClick={(event) => onAssign(event.currentTarget)}
-            className={`${BUTTON.secondary} ml-auto shrink-0 whitespace-nowrap`}
+            className={`${BUTTON.secondary} order-last ml-auto shrink-0 whitespace-nowrap`}
           >
             Confier à…
           </button>
         )}
-        {card.agent && !card.doneAt && (
+        {card.assignee && !card.doneAt && (
           <span className="ml-auto flex min-w-0 shrink-[2] items-center gap-1.5 text-xs text-muted">
-            <AgentDot
-              initial={card.agent.initial}
-              color={card.agent.color}
-              background={card.agent.background}
-              size="sm"
-            />
-            <span className="truncate">{card.agent.name}</span>
+            {card.agent && (
+              <AgentDot
+                initial={card.agent.initial}
+                color={card.agent.color}
+                background={card.agent.background}
+                size="sm"
+              />
+            )}
+            <span className="min-w-0 break-words">{card.assignee}</span>
           </span>
         )}
         {card.doneAt && (
@@ -307,12 +309,12 @@ export function TaskCard({
         <button
           type="button"
           data-focus-key={`unassign:${card.id}`}
-          aria-label={`Retirer l'agent de « ${card.title} »`}
+          aria-label={`${card.unassignLabel} de « ${card.title} »`}
           disabled={busy}
           onClick={onUnassign}
           className={`${BUTTON.discrete} self-end`}
         >
-          Retirer l&apos;agent
+          {card.unassignLabel}
         </button>
       )}
     </article>
