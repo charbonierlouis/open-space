@@ -849,9 +849,10 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
     });
 
     it("deux ClaimTasksForDispatch simultanés : la tâche n'est réservée qu'une fois (verrou de répartition)", async () => {
-      const { deps, hire, open } = await setup();
-      const claim = new ClaimTasksForDispatch(...deps);
       for (let round = 0; round < ROUNDS; round += 1) {
+        // Base neuve à chaque tour : les réservations s'accumuleraient jusqu'à la limite d'agents (#409).
+        const { deps, hire, open } = await setup();
+        const claim = new ClaimTasksForDispatch(...deps);
         const officeId = await open(3, 0);
         const agent = await hire.execute({ ...draft, officeId });
         if (!agent.ok) throw new Error(agent.error.message);
