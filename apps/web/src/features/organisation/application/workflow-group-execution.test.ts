@@ -402,6 +402,17 @@ describe("échec, relance, question et limite d'utilisation (#417)", () => {
     expect((await s.take()).agent.id).toBe("b");
   });
 
+  it("répartition (#465) : la réservation expirée est reprise par un autre membre", async () => {
+    const s = await setup();
+    await s.start();
+    await s.take();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    await s.occupy("a");
+    const claimed = await new ClaimTasksForDispatch(...s.world.deps).execute(5, []);
+    expect(claimed).toMatchObject({ ok: true, value: [{ agentId: "b" }] });
+    expect(s.task()).toMatchObject({ agentId: "b", groupId: "devs" });
+  });
+
   it("question : la réponse revient à l'agent qui l'a posée", async () => {
     const s = await setup();
     await s.start();
