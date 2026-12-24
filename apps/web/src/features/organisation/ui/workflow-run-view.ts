@@ -67,6 +67,10 @@ function currentHolder(
     : groupLabel(groupId, groups);
 }
 
+/** L'étape courante n'a pas encore de session sur l'ordinateur : en attente, ou réservée seulement. */
+export const isSessionPending = (run: WorkflowRunView): boolean =>
+  run.status === "running" && (run.awaitingDispatch || !run.launched);
+
 /** Ligne de suivi de la carte « En cours » : l'étape, son agent et le tour de correction ; nulle hors exécution. */
 export function runCardLine(
   run: WorkflowRunView,
