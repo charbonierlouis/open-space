@@ -6,6 +6,7 @@ import { useCompany } from "@/features/organisation/ui/company-provider";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { TaskBoard } from "@/features/organisation/ui/task-board";
 import { useRoutines } from "@/features/organisation/ui/use-routines";
+import { dispatchCapacity } from "@/features/organisation/domain/agent-limit";
 import { err, ok } from "@/features/organisation/domain/result";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
 import type { BoardCeo, BoardRoutines } from "@/features/organisation/ui/task-board-actions";
@@ -43,6 +44,8 @@ export function TasksWindow({
     requestDispatch,
     ceo: liveCeo,
     toolLinks,
+    usage,
+    computerCapacity,
   } = useLiveWork();
   const { state: company, setCeoAutoAssign } = useCompany();
   const { state } = useSharedBridgeConnection();
@@ -50,15 +53,32 @@ export function TasksWindow({
   const { tasks } = organisation;
   const { state: routinesState, timeZone, save: saveRoutine } = useRoutines();
 
+  // La même limite que la répartition : le réglage, plafonné par l'ordinateur relié.
+  const maxAgents =
+    company.status === "ready"
+      ? dispatchCapacity(company.company.maxConcurrentAgents, computerCapacity ?? Infinity)
+      : undefined;
+  const usagePaused = usage.state.pause !== null;
   const live = useMemo<BoardLive>(
     () => ({
       activities,
       permissions: permissions.map(({ agentId, taskId }) => ({ agentId, taskId })),
       disconnectedTaskIds: tasksOnDisconnectedComputer(state.status, tasks),
       linked,
+      maxAgents,
+      usagePaused,
       unavailableTools: unavailableToolsByTask(toolLinks.state.unavailable),
     }),
-    [activities, permissions, state.status, tasks, linked, toolLinks.state.unavailable],
+    [
+      activities,
+      permissions,
+      state.status,
+      tasks,
+      linked,
+      maxAgents,
+      usagePaused,
+      toolLinks.state.unavailable,
+    ],
   );
 
   const { createTask, updateTask, assignTask, unassignTask, changeTaskStatus, deleteTask } =

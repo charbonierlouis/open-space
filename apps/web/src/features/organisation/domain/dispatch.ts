@@ -23,6 +23,35 @@ const byAge = (a: Task, b: Task): number =>
   a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
+ * Tâches qui occupent une place (et leur agent) : en cours, ou qui tournent ailleurs. Une question
+ * ouverte (#327) n'a pas de session : elle n'occupe rien. Règle unique, partagée par la répartition et
+ * par le tableau des tâches (#412).
+ */
+export const occupiedSeats = <T extends Pick<Task, "status" | "pendingQuestion" | "failure">>(
+  tasks: readonly T[],
+): T[] =>
+  tasks.filter(
+    (task) =>
+      !isAwaitingAnswer(task) && (task.status === "in_progress" || isRunningElsewhere(task)),
+  );
+
+/** Où en est l'étape du workflow actif d'une tâche : attend la répartition, en pause, ou `null` (session, hors workflow). */
+export type StepDispatchState = "awaiting" | "paused" | null;
+
+/**
+ * Ce que la répartition voit d'une tâche : « En cours » avec une étape en attente, elle paraît « à
+ * faire » (mêmes règles : agent libre, bureau, capacité) ; en pause, elle disparaît (ni agent occupé ni
+ * place) ; sinon elle est inchangée.
+ */
+export function dispatchView<T extends Pick<Task, "status">>(
+  task: T,
+  step: StepDispatchState,
+): T[] {
+  if (task.status !== "in_progress" || step === null) return [task];
+  return step === "paused" ? [] : [{ ...task, status: "todo" }];
+}
+
+/**
  * Tâches à envoyer au bridge, dans l'ordre. Une tâche est choisie si elle est `todo` avec un agent
  * présent dans le bureau (existant) de la tâche, sans réservation active, que son agent est libre
  * (aucune tâche en cours ou qui tourne ailleurs, aucune réservation active) et qu'elle n'a pas de motif bloquant (échec,
@@ -40,7 +69,7 @@ export function selectDispatchable(
   // agent ni la capacité (comme un workflow en pause).
   const tasks = allTasks.filter((task) => !isAwaitingAnswer(task));
   // Une tâche qui tourne ailleurs occupe son agent et le budget, comme une tâche en cours.
-  const running = tasks.filter((task) => task.status === "in_progress" || isRunningElsewhere(task));
+  const running = occupiedSeats(tasks);
   const claimed = tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
   const budget = capacity - running.length - claimed.length;
   if (budget <= 0) return [];

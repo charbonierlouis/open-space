@@ -1,12 +1,11 @@
 import type { AgentActivity, Id, TaskStatus } from "@open-space/shared/domain";
 import type { Agent } from "../domain/agent";
-import { dispatchWaitReason } from "../domain/dispatch";
+import { dispatchView, dispatchWaitReason, occupiedSeats } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
   isBlockingFailure,
   isAwaitingAnswer,
   isRunningElsewhere,
-  isWorkedOn,
   isTransientRejection,
   type TaskFailure,
   type TaskView,
@@ -58,6 +57,10 @@ export interface BoardLive {
   readonly disconnectedTaskIds: readonly Id[];
   /** L'ordinateur est relié : sinon rien ne démarre. */
   readonly linked: boolean;
+  /** Agents au travail en même temps, au plus (réglage et ordinateur relié, #412) ; absent : inconnu. */
+  readonly maxAgents?: number;
+  /** Limite d'utilisation de Claude atteinte : rien ne démarre avant la remise à zéro. */
+  readonly usagePaused?: boolean;
   /** Outils que la session d'une tâche n'a pas chargés (#117), par tâche ; absent : aucun constat. */
   readonly unavailableTools?: Readonly<Record<Id, readonly UnavailableToolView[]>>;
 }
@@ -209,14 +212,16 @@ export const toActivityLine = (activity: AgentActivity): LineView => ACTIVITY_LI
 
 const WAITING_LINE: LineView = { tone: "waiting", text: "✋ Attend votre accord" };
 
+const USAGE_LIMIT_LINE: LineView = {
+  tone: "info",
+  text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
+};
+
 function failureLine(failure: TaskFailure, agentName: string): LineView {
   switch (failure.kind) {
     case "failed":
       if (failure.reason === "usage_limit") {
-        return {
-          tone: "info",
-          text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
-        };
+        return USAGE_LIMIT_LINE;
       }
       if (failure.reason === "not_signed_in") {
         return { tone: "alert", text: "Claude n'est pas connecté sur cet ordinateur." };
@@ -247,8 +252,28 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
   }
 }
 
-/** Une tâche occupe son agent : en cours, ou qui tourne déjà ailleurs (comme pour la répartition). */
-const occupiesAgent = (task: TaskView): boolean => isWorkedOn(task) || isRunningElsewhere(task);
+/** L'état des tâches vu par la répartition (même règle que le serveur) : files d'attente et places. */
+interface DispatchState {
+  readonly tasks: readonly TaskView[];
+  readonly occupied: readonly TaskView[];
+}
+
+const isAwaitingStep = (run: WorkflowRunView | undefined): boolean =>
+  run !== undefined && run.status === "running" && run.awaitingDispatch;
+
+function dispatchState(
+  tasks: readonly TaskView[],
+  runs: Readonly<Record<Id, WorkflowRunView>>,
+): DispatchState {
+  const seen = tasks.flatMap((task) => {
+    const run = runs[task.id];
+    return dispatchView(
+      task,
+      isAwaitingStep(run) ? "awaiting" : run?.status === "paused" ? "paused" : null,
+    );
+  });
+  return { tasks: seen, occupied: occupiedSeats(seen) };
+}
 
 const byAge = (a: TaskView, b: TaskView): number =>
   a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -266,9 +291,37 @@ const waitsBehind = (task: TaskView, tasks: readonly TaskView[]): boolean =>
       byAge(other, task) < 0,
   );
 
+const seatLine = (working: number, max: number): LineView => ({
+  tone: "info",
+  text: `En attente d'une place (${working} ${working === 1 ? "agent" : "agents"} au travail, maximum ${max})`,
+});
+
+/**
+ * Ce qui retient une tâche prête à partir, dans l'ordre : pause de l'utilisation de Claude, agent
+ * occupé, plus de place. `null` : rien, elle part au prochain passage.
+ */
+function waitLine(
+  task: TaskView,
+  dispatch: DispatchState,
+  agentName: string,
+  live: BoardLive,
+): LineView | null {
+  if (live.usagePaused) return USAGE_LIMIT_LINE;
+  const agentWorking = dispatch.occupied.some(
+    (other) => other.id !== task.id && other.agentId === task.agentId,
+  );
+  if (agentWorking || waitsBehind(task, dispatch.tasks)) {
+    return { tone: "info", text: `Démarre dès que ${agentName} a fini` };
+  }
+  const working = dispatch.occupied.length;
+  return live.maxAgents !== undefined && working >= live.maxAgents
+    ? seatLine(working, live.maxAgents)
+    : null;
+}
+
 function todoLine(
   task: TaskView,
-  tasks: readonly TaskView[],
+  dispatch: DispatchState,
   agentName: string,
   live: BoardLive,
   office: Office | undefined,
@@ -279,13 +332,9 @@ function todoLine(
     return { tone: "warning", text: "En attente : projet à choisir" };
   }
   if (!live.linked) return { tone: "warning", text: "En attente : ordinateur à relier" };
-  const agentWorking = tasks.some(
-    (other) => other.id !== task.id && other.agentId === task.agentId && occupiesAgent(other),
+  return (
+    waitLine(task, dispatch, agentName, live) ?? { tone: "info", text: "Démarre dans un instant" }
   );
-  if (agentWorking || waitsBehind(task, tasks)) {
-    return { tone: "info", text: `Démarre dès que ${agentName} a fini` };
-  }
-  return { tone: "info", text: "Démarre dans un instant" };
 }
 
 function runningLine(task: TaskView, live: BoardLive): LineView {
@@ -301,21 +350,27 @@ function runningLine(task: TaskView, live: BoardLive): LineView {
 
 function lineFor(
   task: TaskView,
-  tasks: readonly TaskView[],
+  dispatch: DispatchState,
   agentName: string,
   live: BoardLive,
   run: WorkflowRunView | undefined,
   office: Office | undefined,
 ): LineView | null {
-  if (task.status === "todo") return todoLine(task, tasks, agentName, live, office);
+  if (task.status === "todo") return todoLine(task, dispatch, agentName, live, office);
   // L'agent attend une réponse (#328) : aucune session, même si l'ordinateur est déconnecté.
   if (isAwaitingAnswer(task)) return { tone: "waiting", text: "Attend votre réponse" };
   if (task.status === "in_progress") {
     // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
-    const idle =
-      run !== undefined &&
-      (run.status === "paused" || (run.status === "running" && run.awaitingDispatch));
-    return idle && !live.disconnectedTaskIds.includes(task.id) ? null : runningLine(task, live);
+    const awaiting = isAwaitingStep(run);
+    if ((!awaiting && run?.status !== "paused") || live.disconnectedTaskIds.includes(task.id)) {
+      return runningLine(task, live);
+    }
+    // Étape en attente : dire ce qui la retient ; sinon la ligne du workflow suffit (projet compris).
+    const launchable =
+      awaiting &&
+      live.linked &&
+      (office === undefined || dispatchWaitReason(task, office, true) === null);
+    return launchable ? waitLine(task, dispatch, agentName, live) : null;
   }
   return null;
 }
@@ -388,7 +443,7 @@ function actionsFor(
 function toCard(
   task: TaskView,
   input: {
-    tasks: readonly TaskView[];
+    dispatch: DispatchState;
     offices: readonly Office[];
     agents: readonly Agent[];
     live: BoardLive;
@@ -433,7 +488,7 @@ function toCard(
       ? ceoEntryLine(entry)
       : lineFor(
           task,
-          input.tasks,
+          input.dispatch,
           agent?.name ?? "l'agent",
           input.live,
           run,
@@ -495,6 +550,8 @@ export function taskBoardView(input: {
   const runs = input.runs ?? NO_RUNS;
   const routines = input.routines ?? NO_ROUTINES;
   const createdIndex = indexCreatedTasks(tasks);
+  // Les cartes se lisent sur toutes les tâches : files d'attente et places ne dépendent pas du filtre.
+  const dispatch = dispatchState(tasks, runs);
   const shown = tasks.filter((task) => officeFilter === null || task.officeId === officeFilter);
   return {
     filters:
@@ -509,11 +566,10 @@ export function taskBoardView(input: {
             })),
           ],
     columns: COLUMNS.map(({ status, title, subtitle }) => {
-      // Les cartes se lisent sur toutes les tâches : « Démarre dès que… » ne dépend pas du filtre.
       const cards = shown
         .filter((task) => task.status === status)
         .sort(order(status))
-        .map((task) => toCard(task, { ...input, tasks, ceo, runs, routines, createdIndex }));
+        .map((task) => toCard(task, { ...input, dispatch, ceo, runs, routines, createdIndex }));
       return {
         status,
         title,

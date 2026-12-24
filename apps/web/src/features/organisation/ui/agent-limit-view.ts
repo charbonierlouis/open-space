@@ -20,6 +20,12 @@ export const agentLimitSavedMessage = (limit: number): string =>
     ? "Enregistré : 1 agent au travail à la fois."
     : `Enregistré : ${limit} agents au travail en même temps.`;
 
+/** L'ordinateur relié accepte moins d'agents que le réglage (#412) ; `null` sinon, ou sans ordinateur. */
+export const computerLimitMessage = (limit: number, capacity: number | null): string | null =>
+  capacity === null || capacity >= limit
+    ? null
+    : `Cet ordinateur limite à ${capacity} ${capacity === 1 ? "agent" : "agents"} en même temps, même si vous choisissez plus.`;
+
 /** Message d'échec ; `kept` est la valeur toujours enregistrée, de nouveau affichée. */
 export function describeAgentLimitFailure(failure: CompanyApiFailure, kept: number): string {
   const back = `Le réglage reste à ${kept}.`;

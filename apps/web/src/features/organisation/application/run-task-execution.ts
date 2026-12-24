@@ -55,6 +55,15 @@ export class RunTaskExecution {
     return this.dispatch.request();
   }
 
+  /** Capacité annoncée par l'ordinateur relié, et ses changements : l'écran explique l'attente (#412). */
+  announcedCapacity(): number | null {
+    return this.dispatch.announcedCapacity();
+  }
+
+  onCapacityChange(listener: () => void): () => void {
+    return this.dispatch.onCapacityChange(listener);
+  }
+
   async handle(notice: ExecutionNotice): Promise<void> {
     switch (notice.type) {
       case "unlinked":

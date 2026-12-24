@@ -31,6 +31,7 @@ export class DispatchTasks {
   private running: Promise<void> | null = null;
   private again = false;
   private cancelPoll: (() => void) | null = null;
+  private readonly capacityListeners = new Set<() => void>();
 
   constructor(
     private readonly api: OrganisationApi,
@@ -42,15 +43,31 @@ export class DispatchTasks {
 
   /** Ouvre la répartition avec la capacité annoncée par l'ordinateur et démarre le passage périodique. */
   open(capacity: number): void {
-    this.capacity = Math.min(capacity, MAX_DISPATCH_CAPACITY);
+    this.setCapacity(Math.min(capacity, MAX_DISPATCH_CAPACITY));
     this.armPoll();
   }
 
   close(): void {
-    this.capacity = null;
+    this.setCapacity(null);
     this.again = false;
     this.cancelPoll?.();
     this.cancelPoll = null;
+  }
+
+  /** Capacité annoncée par l'ordinateur relié (#412) ; `null` tant qu'elle est inconnue. */
+  announcedCapacity(): number | null {
+    return this.capacity;
+  }
+
+  onCapacityChange(listener: () => void): () => void {
+    this.capacityListeners.add(listener);
+    return () => void this.capacityListeners.delete(listener);
+  }
+
+  private setCapacity(capacity: number | null): void {
+    if (this.capacity === capacity) return;
+    this.capacity = capacity;
+    for (const listener of this.capacityListeners) listener();
   }
 
   /** Demande un passage ; résolue quand il (et son éventuelle relance) est terminé. */

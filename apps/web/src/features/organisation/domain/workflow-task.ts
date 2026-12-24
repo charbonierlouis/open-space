@@ -72,12 +72,6 @@ export const claimWorkflowStep = (task: Task, attemptId: string, now: number): T
   updatedAt: now,
 });
 
-/**
- * Une tâche « En cours » qui attend sa prochaine étape se présente à la répartition comme une
- * tâche à faire : mêmes règles (agent libre, bureau, capacité), sans règle propre au workflow.
- */
-export const workflowDispatchView = (task: Task): Task => ({ ...task, status: "todo" });
-
 /** Fin du workflow (terminé ou arrêté) : « À valider », avec le résultat à relire et un éventuel motif. */
 export function finishWorkflowTask(
   task: Task,
