@@ -30,11 +30,11 @@ export function createdByLabel(task: TaskView, agents: readonly Agent[]): string
 
 export interface TaskOriginView {
   readonly text: string;
-  /** La tâche source, si elle existe encore (lien) ; `null` : supprimée. */
+  /** La tâche source, si elle est au tableau (lien) ; `null` : supprimée ou archivée. */
   readonly source: { readonly id: Id; readonly status: TaskStatus } | null;
 }
 
-/** Origine pour le détail : « Créée par Ada depuis « Préparer la sortie » » ou « … une tâche supprimée ». */
+/** Origine pour le détail : « Créée par Ada depuis « Préparer la sortie » » ou « … une tâche qui n'est plus au tableau ». */
 export function taskOriginView(
   task: TaskView,
   tasks: readonly TaskView[],
@@ -48,7 +48,7 @@ export function taskOriginView(
         text: `Créée par ${who} depuis « ${source.title} »`,
         source: { id: source.id, status: source.status },
       }
-    : { text: `Créée par ${who} depuis une tâche supprimée`, source: null };
+    : { text: `Créée par ${who} depuis une tâche qui n'est plus au tableau`, source: null };
 }
 
 export interface CreatedTaskItem {
@@ -100,7 +100,7 @@ const agentName = (agentId: Id | undefined, agents: readonly Agent[]): string =>
 export interface WorkflowOrigin {
   /** « Créé par Ada ». */
   readonly badge: string;
-  /** « depuis « Préparer la sortie » » ou « depuis une tâche supprimée ». */
+  /** « depuis « Préparer la sortie » » ou « depuis une tâche qui n'est plus au tableau ». */
   readonly detail: string;
 }
 
@@ -115,7 +115,7 @@ export function workflowOriginView(
   const source = tasks.find((task) => task.id === by.sourceTaskId);
   return {
     badge: `Créé par ${agentName(by.agentId, agents)}`,
-    detail: source ? `depuis « ${source.title} »` : "depuis une tâche supprimée",
+    detail: source ? `depuis « ${source.title} »` : "depuis une tâche qui n'est plus au tableau",
   };
 }
 

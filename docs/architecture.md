@@ -1120,6 +1120,7 @@ CEO) ne la renvoie plus ; `GetTask`, l'historique des routines, les livrables et
 toujours. La réouverture (#341) devra effacer `completedAt`.
 Elle ne retient pas non plus son bureau : `CloseOffice` rattache au bureau du CEO les tâches archivées et
 leurs livrables (groupe vidé, rien supprimé).
+Un tableau resté ouvert retire lui-même les cartes à leur échéance (`currentTasks`, heure relue toutes les 30 s, horloge du navigateur) ; si la carte avait le focus, il passe à sa voisine (`neighborCard`).
 
 **Tâche confiée à un groupe (#415)** : `Task.groupId` (migration 0032). « À faire » veut dire un agent **ou**
 un groupe ; `agentId` est alors le membre qui a pris la tâche. `taskCandidates` (`domain/dispatch.ts`) est la
