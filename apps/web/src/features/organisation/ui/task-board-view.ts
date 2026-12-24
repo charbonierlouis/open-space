@@ -23,6 +23,7 @@ import type { WorkflowRunView } from "../application/workflow-run-api";
 import { assigneeLabel, WAITING_FOR_MEMBER } from "./agent-groups-view";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
+import { truncateReason } from "./routine-blocked-view";
 import {
   createdByLabel,
   runStartedByLabel,
@@ -228,6 +229,19 @@ const USAGE_LIMIT_LINE: LineView = {
   text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
 };
 
+/** Refus bloquant : la tâche ne repartira que par « Relancer ». */
+function refusalText(failure: Extract<TaskFailure, { kind: "rejected" }>): string {
+  if (failure.reason === "invalid_working_directory") {
+    return "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.";
+  }
+  if (failure.reason === "task_already_running") return "L'ordinateur exécute déjà cette tâche.";
+  // Texte venu de l'ordinateur : affiché tel quel (jamais en HTML), coupé.
+  const reason = truncateReason(failure.message);
+  if (!reason) return "L'ordinateur a refusé cette tâche.";
+  const end = reason.endsWith("…") ? "" : ".";
+  return `L'ordinateur a refusé cette tâche : ${reason.replace(/\.$/, "")}${end}`;
+}
+
 function failureLine(failure: TaskFailure, agentName: string): LineView {
   switch (failure.kind) {
     case "failed":
@@ -247,12 +261,7 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
               : "Un problème est survenu pendant le travail.",
       };
     case "rejected":
-      if (!isTransientRejection(failure)) {
-        return {
-          tone: "alert",
-          text: "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.",
-        };
-      }
+      if (!isTransientRejection(failure)) return { tone: "alert", text: refusalText(failure) };
       return failure.reason === "agent_busy"
         ? { tone: "info", text: `${agentName} est occupé(e) : nouvel essai automatique.` }
         : { tone: "info", text: "Trop d'agents au travail : nouvel essai automatique." };

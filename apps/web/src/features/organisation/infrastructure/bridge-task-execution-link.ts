@@ -213,8 +213,20 @@ export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
   }
 }
 
+/** Tentatives auxquelles une notice répond : leur envoi n'attend plus de refus. */
+function answeredAttempts(notice: ExecutionNotice): readonly RunningAttempt[] {
+  if (notice.type === "snapshot") return [...notice.running, ...notice.finished];
+  return notice.type === "unlinked" ? [] : [notice];
+}
+
 /** Couche anti-corruption : l'exécution des tâches, vue à travers le canal vers le bridge. */
 export class BridgeTaskExecutionLink implements TaskExecutionLink {
+  /**
+   * Envois sans réponse, par tâche. `error` ne porte ni `attemptId` ni `agentId` : seul l'envoi
+   * retenu ici permet de le rattacher à une tentative.
+   */
+  private readonly awaitingAnswer = new Map<string, RunningAttempt>();
+
   /**
    * `negotiatedVersion` : version du protocole négociée avec le bridge connecté (`null` hors
    * connexion), lue à chaque lancement. Elle décide d'envoyer ou non `requestableTools` (v18).
@@ -226,9 +238,16 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
 
   subscribe(listener: (notice: ExecutionNotice) => void): () => void {
     return this.channel.subscribe((signal) => {
-      if (signal.type === "unlinked") return listener({ type: "unlinked" });
-      const notice = toExecutionNotice(signal.message);
+      if (signal.type === "unlinked") {
+        this.awaitingAnswer.clear();
+        return listener({ type: "unlinked" });
+      }
+      const notice =
+        signal.message.type === "error"
+          ? this.toRefusal(signal.message)
+          : toExecutionNotice(signal.message);
       if (!notice) return;
+      this.forget(notice);
       listener(
         notice.type === "snapshot" && signal.replayed ? { ...notice, replayed: true } : notice,
       );
@@ -254,7 +273,7 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     const sendsOrganisation = version !== null && version >= AGENT_ACTIONS_PROTOCOL_VERSION;
     // Le catalogue des workflows (#213) est un ajout de la v24 : un bridge v23 refuserait le champ.
     const sendsWorkflows = version !== null && version >= AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION;
-    return this.channel.post({
+    const sent = this.channel.post({
       type: "task.assign",
       taskId,
       attemptId,
@@ -301,5 +320,33 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
           },
         }),
     });
+    if (sent) this.awaitingAnswer.set(taskId, { taskId, agentId: agent.id, attemptId });
+    return sent;
+  }
+
+  /**
+   * `error` du bridge → refus de la commande envoyée. Avec un `requestId`, il répond à une autre
+   * demande : il est ignoré, comme celui d'une tâche qui n'attend rien.
+   */
+  private toRefusal(m: ChannelMessage): ExecutionNotice | null {
+    const taskId = id(m.taskId);
+    if (!taskId || m.requestId !== undefined || typeof m.message !== "string") return null;
+    const sent = this.awaitingAnswer.get(taskId);
+    if (!sent) return null;
+    return {
+      type: "rejected",
+      ...sent,
+      reason: "invalid_command",
+      message: m.message.slice(0, MAX_EVENT_TEXT_LENGTH),
+    };
+  }
+
+  /** Oublie les envois auxquels la notice répond (jamais sur la fin d'une ancienne tentative). */
+  private forget(notice: ExecutionNotice): void {
+    for (const { taskId, attemptId } of answeredAttempts(notice)) {
+      if (this.awaitingAnswer.get(taskId)?.attemptId === attemptId) {
+        this.awaitingAnswer.delete(taskId);
+      }
+    }
   }
 }
