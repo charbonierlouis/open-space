@@ -831,6 +831,34 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("déplace les tâches d'un bureau et leurs livrables, sans leur groupe (#449)", async () => {
+        const uow = await create();
+        const group = baseAgentGroupFixture({
+          id: uid("group-1"),
+          officeId: uid("office-1"),
+          memberIds: [uid("agent-1")],
+        });
+        const moved = taskFixture({ status: "done", completedAt: 2, groupId: group.id });
+        await uow.run(async ({ offices, agents, agentGroups, tasks, deliverables }) => {
+          await offices.save(officeFixture());
+          await offices.save(officeFixture({ id: uid("office-2"), slot: { x: 1, y: 0 } }));
+          await agents.save(agentFixture());
+          await agentGroups.save(group);
+          await tasks.save(moved);
+          await deliverables.saveAll([deliverableFixture()]);
+          await tasks.moveToOffice(uid("office-1"), uid("office-2"));
+          await deliverables.moveToOffice(uid("office-1"), uid("office-2"));
+          expect(await tasks.get(moved.id)).toEqual({
+            ...moved,
+            officeId: uid("office-2"),
+            groupId: null,
+          });
+          expect(await deliverables.list({ officeId: uid("office-2"), limit: 10 })).toEqual([
+            deliverableFixture({ officeId: uid("office-2") }),
+          ]);
+        });
+      });
+
       it("compte les tâches engagées d'un bureau : in_progress, ou todo avec un agent", async () => {
         const uow = await create();
         await uow.run(async ({ offices, agents, tasks }) => {
