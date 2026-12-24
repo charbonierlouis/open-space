@@ -1,5 +1,5 @@
 import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_BRIDGE_PORT } from "@open-space/shared/contracts";
-import { DEFAULT_MAX_CONCURRENT_AGENTS } from "@open-space/shared/domain";
+import { DEFAULT_BRIDGE_CAPACITY } from "@open-space/shared/domain";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./load-config";
 
@@ -77,10 +77,22 @@ describe("loadConfig", () => {
 });
 
 describe("loadConfig : agents", () => {
+  it("sans variable d'environnement, l'ordinateur accepte 10 agents (#410)", () => {
+    expect(DEFAULT_BRIDGE_CAPACITY).toBe(10);
+    expect(loadConfig({}).maxConcurrentAgents).toBe(DEFAULT_BRIDGE_CAPACITY);
+  });
+
+  it("la variable d'environnement l'emporte, plus basse ou plus haute que le défaut (#410)", () => {
+    for (const value of ["2", "12"]) {
+      const config = loadConfig({ OPEN_SPACE_MAX_CONCURRENT_AGENTS: value });
+      expect(config.maxConcurrentAgents).toBe(Number(value));
+    }
+  });
+
   it("applique les défauts (racine ~/OpenSpace, capacité par défaut)", () => {
     const config = loadConfig({}, "/home/u");
     expect(config.workspaceRoot).toBe("/home/u/OpenSpace");
-    expect(config.maxConcurrentAgents).toBe(DEFAULT_MAX_CONCURRENT_AGENTS);
+    expect(config.maxConcurrentAgents).toBe(DEFAULT_BRIDGE_CAPACITY);
   });
 
   it("lit la racine et la capacité depuis l'environnement", () => {
