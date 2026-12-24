@@ -345,12 +345,17 @@ export const tasksQuerySchema = z.strictObject({
 /** Plafond des sessions : le bridge n'en exécute que quelques-unes (capacité), 64 laisse de la marge. */
 const MAX_DISPATCH_CAPACITY = 64;
 
+/** Sessions vivantes rapportées par le navigateur. */
+const aliveSessions = z
+  .array(z.strictObject({ taskId: id, attemptId: id }))
+  .max(MAX_DISPATCH_CAPACITY);
+
 export const dispatchSchema = z.strictObject({
   capacity: z.number().int().min(1).max(MAX_DISPATCH_CAPACITY),
+  /** Facultatif (#465) : sans lui, aucune étape réservée n'est libérée. */
+  alive: aliveSessions.optional(),
 });
-export const reconcileSchema = z.strictObject({
-  alive: z.array(z.strictObject({ taskId: id, attemptId: id })).max(MAX_DISPATCH_CAPACITY),
-});
+export const reconcileSchema = z.strictObject({ alive: aliveSessions });
 
 // --- Exécution d'un workflow (#73) ---------------------------------------------------------------
 

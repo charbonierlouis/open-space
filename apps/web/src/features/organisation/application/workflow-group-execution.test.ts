@@ -409,7 +409,7 @@ describe("échec, relance, question et limite d'utilisation (#417)", () => {
     s.world.clock.advance(DISPATCH_LEASE_MS);
     await s.occupy("a");
     const claimed = await new ClaimTasksForDispatch(...s.world.deps).execute(5, []);
-    expect(claimed).toMatchObject({ ok: true, value: [{ agentId: "b" }] });
+    expect(claimed).toMatchObject({ ok: true, value: [{ agent: { id: "b" } }] });
     expect(s.task()).toMatchObject({ agentId: "b", groupId: "devs" });
   });
 

@@ -140,7 +140,7 @@ describe("dispatch : sessions vivantes (#465)", () => {
     );
     expect((await json(await dispatch({ capacity: 1 }))).assignments).toEqual([]);
     const released = await json(await dispatch({ capacity: 1, alive: [] }));
-    expect(released.assignments).toMatchObject([{ taskId: TASK, agentId: AGENT }]);
+    expect(released.assignments).toMatchObject([{ taskId: TASK, agent: { id: AGENT } }]);
   });
 });
 

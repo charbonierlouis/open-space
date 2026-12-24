@@ -354,9 +354,7 @@ describe("ClaimTasksForDispatch : étape réservée jamais démarrée (#465)", (
     const s = await reserved();
     const run = s.run();
     await s.world.uow.run((tx) =>
-      tx.workflowRuns.save(
-        stepLaunched(run, { attemptId: s.attemptId, agentId: "agent-1" }, 1)!,
-      ),
+      tx.workflowRuns.save(stepLaunched(run, { attemptId: s.attemptId, agentId: "agent-1" }, 1)!),
     );
     s.world.clock.advance(DISPATCH_LEASE_MS * 10);
     await untouched(s, await s.claim([]));
