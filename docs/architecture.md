@@ -5691,6 +5691,14 @@ quels que soient les droits de l'agent :
 À rejouer à chaque montée de version du SDK. Limites : un secret écrit dans un fichier ordinaire
 reste lisible ; un lien physique vers un secret n'est pas reconnu.
 
+### Discussion avec un agent, côté serveur (#403)
+
+Agrégat `AgentConversation` (tables `agent_conversations` et `agent_conversation_messages`,
+migration 0033), séparé de la conversation du CEO ; une seule ouverte par agent, effacée avec lui
+(cascade). API sous `/api/agents/:agentId/conversation…`. Le contexte de `agent.chat` est construit
+par le serveur (`GetAgentChatContext`) : profil, consignes, bureau, tâches de CET agent, résumé et
+10 derniers messages. Le résumé et la fenêtre sont ceux du CEO (`conversation-context.ts`).
+
 ## TDD
 
 1. **Rouge** : écrire d'abord un test qui échoue pour le comportement voulu (dans `domain` ou

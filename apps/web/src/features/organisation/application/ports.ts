@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../domain/agent-conversation";
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "../domain/activity";
 import type { Agent } from "../domain/agent";
@@ -84,6 +85,7 @@ export interface OrganisationTransaction {
   deliverables: DeliverableRepository;
   conversations: ConversationRepository;
   conversationMessages: ConversationMessageRepository;
+  agentConversations: AgentConversationRepository;
   agentLimit: AgentLimitReader;
 }
 
@@ -483,4 +485,31 @@ export interface RedirectMarker {
   has(): boolean;
   set(): void;
   clear(): void;
+}
+
+/** Conversations avec les agents (#403), séparées de celle du CEO. */
+export interface AgentConversationRepository {
+  get(id: Id): Promise<AgentConversation | null>;
+  /** Verrou exclusif sur la ligne jusqu'à la fin de la transaction. */
+  getForUpdate(id: Id): Promise<AgentConversation | null>;
+  /** La conversation ouverte de cet agent. */
+  getActive(agentId: Id): Promise<AgentConversation | null>;
+  getActiveForUpdate(agentId: Id): Promise<AgentConversation | null>;
+  /** Sérialise les ouvertures de conversation d'UN agent (verrou jusqu'à la fin de la transaction). */
+  lockActivation(agentId: Id): Promise<void>;
+  save(conversation: AgentConversation): Promise<void>;
+  /** Supprime la conversation et ses messages. */
+  delete(id: Id): Promise<void>;
+  /** De la plus récente à la plus ancienne ; `before` : date de création exclue. */
+  list(agentId: Id, query: { before?: number; limit: number }): Promise<AgentConversation[]>;
+  saveMessage(message: AgentMessage): Promise<void>;
+  /** La réponse déjà enregistrée pour cette demande. */
+  findReply(conversationId: Id, requestId: string): Promise<AgentMessage | null>;
+  /** Du plus récent au plus ancien. */
+  listMessagesBefore(
+    conversationId: Id,
+    query: { before?: number; limit: number },
+  ): Promise<AgentMessage[]>;
+  /** Du plus ancien au plus récent. */
+  listMessagesAfter(conversationId: Id, afterSeq: number): Promise<AgentMessage[]>;
 }

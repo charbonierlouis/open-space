@@ -29,7 +29,7 @@ async function migrated() {
     INSERT INTO offices (company_id, id, name, working_directory, seats, slot_x, slot_y, ambiance, created_at, updated_at)
       VALUES ('${TEST_COMPANY_A}', '${OFFICE}', 'Studio', 'studio', 4, 0, 0, 'garden', now(), now());
     INSERT INTO agents (company_id, id, name, role, system_prompt, allowed_tools, tool_approval, model, appearance, office_id, kind, created_at, updated_at)
-      VALUES ('${TEST_COMPANY_A}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'manual', '', '{"color":"#fff"}', '${OFFICE}', 'hired', now(), now());
+      VALUES ('${TEST_COMPANY_A}', '${AGENT}', 'Ada', 'Dev', '', '{}', 'ask_always', '', '{"color":"#fff"}', '${OFFICE}', 'hired', now(), now());
   `);
   return client;
 }

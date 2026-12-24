@@ -65,6 +65,24 @@ describe("conversations avec un agent", () => {
     ]);
   });
 
+  it("une seule conversation ouverte malgré deux premiers messages simultanés", async () => {
+    const w = await setup();
+    await Promise.all([
+      w.send.execute({ agentId: "agent-1", content: "A" }),
+      w.send.execute({ agentId: "agent-1", content: "B" }),
+    ]);
+    expect(value(await w.list.execute({ agentId: "agent-1" })).conversations).toHaveLength(1);
+    expect(value(await w.read.execute({ agentId: "agent-1" })).messages).toHaveLength(2);
+  });
+
+  it("efface les conversations quand l'agent est renvoyé", async () => {
+    const w = await setup();
+    value(await w.send.execute({ agentId: "agent-1", content: "A" }));
+    await w.world.uow.run((tx) => tx.agents.delete("agent-1"));
+    await w.world.put({ agents: [agentFixture()] });
+    expect(value(await w.list.execute({ agentId: "agent-1" })).conversations).toEqual([]);
+  });
+
   it.each(["", "   ", "a".repeat(2_001)])("refuse le message hors bornes (%#)", async (content) => {
     const w = await setup();
     expect(await w.send.execute({ agentId: "agent-1", content })).toMatchObject({ ok: false });
@@ -76,7 +94,7 @@ describe("conversations avec un agent", () => {
     expect(await w.send.execute({ agentId: "boss", content: "x" })).toMatchObject({ ok: false });
     expect(await w.context.execute({ agentId: "inconnu" })).toMatchObject({
       ok: false,
-      error: { kind: "not_found" },
+      error: { code: "not_found" },
     });
   });
 
@@ -84,7 +102,7 @@ describe("conversations avec un agent", () => {
     const w = await setup();
     const { conversation } = value(await w.send.execute({ agentId: "agent-1", content: "secret" }));
     const foreign = { agentId: "other", conversationId: conversation.id };
-    const notFound = { ok: false, error: { kind: "not_found" } };
+    const notFound = { ok: false, error: { code: "not_found" } };
     expect(await w.read.execute(foreign)).toMatchObject(notFound);
     expect(await w.remove.execute(foreign)).toMatchObject(notFound);
     expect(await w.reply.execute({ ...foreign, requestId: "r", content: "x" })).toMatchObject(

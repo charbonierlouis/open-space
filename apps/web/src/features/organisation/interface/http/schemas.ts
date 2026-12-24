@@ -571,3 +571,14 @@ export const proposalAcceptSchema = z.strictObject({
   agentId: id.nullable().optional(),
 });
 export const proposalDeclineSchema = z.strictObject({});
+
+// --- Discussion avec un agent (#403) --------------------------------------------------------------
+
+/** Longueur et contenu : règles du domaine (`appendAgentMessage`). */
+export const agentChatMessageSchema = z.strictObject({ content: z.string() });
+export const agentChatReplySchema = z.strictObject({
+  conversationId: id,
+  requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
+  content: z.string(),
+});
+export const agentConversationNewSchema = z.strictObject({});
