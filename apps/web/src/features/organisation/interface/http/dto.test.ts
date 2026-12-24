@@ -134,6 +134,7 @@ describe("DTO JSON", () => {
       ceoDecision: null,
       routine: null,
       createdByAgent: null,
+      completedAt: null,
       createdAt: 1,
       updatedAt: 1,
     });

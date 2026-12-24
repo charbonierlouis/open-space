@@ -1052,6 +1052,7 @@ const taskEntity = {
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 10,
   updatedAt: 20,
 };

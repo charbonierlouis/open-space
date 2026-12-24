@@ -713,6 +713,13 @@ export class DrizzleTaskRepository implements TaskRepository {
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
     if (filter?.groupId !== undefined) conditions.push(eq(tasks.groupId, filter.groupId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
+    if (filter?.completedSince !== undefined) {
+      // Même repli que `toTask` : une tâche validée pendant le déploiement n'a pas de date de fin.
+      const since = new Date(filter.completedSince).toISOString();
+      conditions.push(
+        sql`(${tasks.status} <> 'done' OR coalesce(${tasks.completedAt}, ${tasks.updatedAt}) >= ${since})`,
+      );
+    }
     const ordered = this.db
       .select()
       .from(tasks)

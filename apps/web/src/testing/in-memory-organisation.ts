@@ -588,6 +588,10 @@ class Session {
             (filter?.officeId === undefined || t.officeId === filter.officeId) &&
             (filter?.agentId === undefined || t.agentId === filter.agentId) &&
             (filter?.groupId === undefined || t.groupId === filter.groupId) &&
+            (filter?.completedSince === undefined ||
+              t.status !== "done" ||
+              t.completedAt === null ||
+              t.completedAt >= filter.completedSince) &&
             (filter?.status === undefined || t.status === filter.status),
         );
         const offset = filter?.offset ?? 0;

@@ -506,6 +506,8 @@ export const tasks = pgTable(
     createdByAgentSourceTaskId: uuid("created_by_agent_source_task_id"),
     createdByAgentDepth: integer("created_by_agent_depth"),
     createdByAgentRequestId: text("created_by_agent_request_id"),
+    // Fin de la tâche (#449) : le délai d’archivage en part ; nul tant qu’elle n’est pas terminée.
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
     createdAt: instant("created_at"),
     updatedAt: instant("updated_at"),
   },

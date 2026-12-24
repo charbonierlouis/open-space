@@ -330,6 +330,8 @@ export interface TaskFilter {
   agentId?: Id;
   groupId?: Id;
   status?: TaskStatus;
+  /** Écarte les tâches `done` terminées avant cet instant (archivées, #449). */
+  completedSince?: number;
   limit?: number;
   offset?: number;
 }

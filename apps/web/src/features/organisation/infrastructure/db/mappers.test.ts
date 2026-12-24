@@ -105,6 +105,7 @@ const taskRow = {
   createdByAgentSourceTaskId: null,
   createdByAgentDepth: null,
   createdByAgentRequestId: null,
+  completedAt: null,
   createdAt: new Date(10),
   updatedAt: new Date(20),
 };

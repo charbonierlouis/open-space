@@ -1113,6 +1113,12 @@ qui restent, les nouveaux passent à la suite. Tables `agent_groups` et `agent_g
 `MoveAgent` aussi (**ordre des verrous** : répartition, bureau, agent) : un agent ne peut pas partir pendant
 qu'on l'ajoute. Le déplacer ou le renvoyer le retire de ses groupes, fermer un bureau supprime les siens.
 
+**Archivage des tâches terminées (#449)** : `approveTask` pose `Task.completedAt` (migration 0033). Une tâche
+`done` depuis plus de 24 h (`ARCHIVE_DELAY_MS`) est archivée : la règle (`archivedAt`) se déduit de cette
+date, sans tâche planifiée ni écriture. `ListTasks` (`GET /api/tasks`, donc le tableau et le contexte du
+CEO) ne la renvoie plus ; `GetTask`, l'historique des routines, les livrables et l'activité la lisent
+toujours. La réouverture (#341) devra effacer `completedAt`.
+
 **Tâche confiée à un groupe (#415)** : `Task.groupId` (migration 0032). « À faire » veut dire un agent **ou**
 un groupe ; `agentId` est alors le membre qui a pris la tâche. `taskCandidates` (`domain/dispatch.ts`) est la
 seule règle qui dit qui peut la prendre : tous les membres si elle n'a pas d'agent ou si sa réservation a
