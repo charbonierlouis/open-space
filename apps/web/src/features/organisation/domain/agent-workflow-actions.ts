@@ -301,7 +301,7 @@ export interface OrganisationWorkflowEntry {
   readonly name: string;
   readonly description: string;
   readonly stepCount: number;
-  /** Agents des étapes (membres compris pour un groupe) encore dans l'équipe transmise, distincts. */
+  /** Agents des étapes encore dans l'équipe transmise, distincts, au plus un par étape (groupe compris). */
   readonly agentIds: Id[];
   /** Au moins une étape à réparer : `start_workflow` serait refusé. */
   readonly needsRepair: boolean;
@@ -322,7 +322,9 @@ const bounded = (text: string): string => text.slice(0, MAX_ORGANISATION_FIELD_L
  * consignes) : jamais ceux par défaut, les plus récemment modifiés d'abord, au plus
  * `MAX_ORGANISATION_WORKFLOWS` (`truncated` si l'entreprise en a plus). `agentIds` ne garde que les
  * membres de l'équipe transmise ; « à réparer » : une étape dont l'agent a été renvoyé, est sans bureau
- * ou reste à choisir (`stepsToRepair`). Les budgets restants ne descendent jamais sous 0.
+ * ou reste à choisir (`stepsToRepair`). Une étape de groupe n'annonce qu'un membre, le premier pas
+ * encore cité : le protocole borne `agentIds` à `stepCount`, et le bridge refuse au-delà toute la
+ * commande, donc toutes les tâches de l'entreprise (#459). Les budgets restants ne descendent jamais sous 0.
  */
 export function buildWorkflowContext(
   workflows: readonly Workflow[],
@@ -348,9 +350,10 @@ export function buildWorkflowContext(
       name: bounded(workflow.name),
       description: workflow.description,
       stepCount: workflow.steps.length,
-      agentIds: [
-        ...new Set(workflow.steps.flatMap((step) => holders(step).filter((id) => inTeam.has(id)))),
-      ],
+      agentIds: workflow.steps.reduce<Id[]>((listed, step) => {
+        const next = holders(step).find((id) => inTeam.has(id) && !listed.includes(id));
+        return next === undefined ? listed : [...listed, next];
+      }, []),
       needsRepair: stepsToRepair(workflow, isAgent, isGroup).length > 0,
     }));
   return {

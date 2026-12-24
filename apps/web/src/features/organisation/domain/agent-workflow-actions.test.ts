@@ -8,7 +8,12 @@ import {
   isAgentWorkflowBudget,
   type AgentWorkflowCreation,
 } from "@open-space/shared/domain";
-import { agentFixture, taskFixture, workflowFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  agentGroupFixture,
+  taskFixture,
+  workflowFixture,
+} from "../../../testing/organisation-fixtures";
 import {
   buildWorkflowContext,
   checkAgentWorkflowStart,
@@ -512,6 +517,32 @@ describe("buildWorkflowContext : catalogue transmis à la session", () => {
     const [entry] = build([workflow], undefined, [...AGENTS, carl]).catalog;
     expect(entry?.agentIds).toEqual([]);
     expect(entry?.needsRepair).toBe(false);
+  });
+
+  // Contrat du protocole : le bridge refuse tout `task.assign` dont un workflow dépasse `stepCount` (#459).
+  it("annonce au plus un agent par étape, distincts, même quand les groupes en ont davantage", () => {
+    const names = ["a", "b", "c", "d", "e"];
+    const agents = names.map((id) => agentFixture({ id, name: id }));
+    const groups = [
+      agentGroupFixture({ id: "devs", memberIds: ["a", "b", "c"] }),
+      agentGroupFixture({ id: "relecteurs", memberIds: ["a", "d", "e"] }),
+    ];
+    const workflow = workflowFixture({
+      steps: workflowFixture().steps.map((step, index) => ({
+        ...step,
+        agentId: null,
+        groupId: index === 1 ? "relecteurs" : "devs",
+      })),
+    });
+    const [entry] = buildWorkflowContext(
+      [workflow],
+      agents,
+      names.map((agentId) => ({ agentId })),
+      { created: 0, started: 0 },
+      groups,
+    ).catalog;
+    // Le premier membre pas encore cité représente chaque étape.
+    expect(entry).toMatchObject({ stepCount: 3, agentIds: ["a", "d", "b"], needsRepair: false });
   });
 
   it("les plus récemment modifiés d'abord, tronqué à MAX_ORGANISATION_WORKFLOWS", () => {
