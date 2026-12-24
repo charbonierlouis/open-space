@@ -8,13 +8,28 @@ export const isAgentChatTool = (tool: string): tool is AgentChatTool =>
   (AGENT_CHAT_TOOLS as readonly string[]).includes(tool);
 
 /**
+ * Secrets refusés en discussion en plus des règles communes : la garde est ici la seule barrière,
+ * et la réponse est enregistrée.
+ */
+const CHAT_SECRET_PATTERNS: readonly RegExp[] = [
+  /\.env(\..+)?$/i,
+  /^\.?([\w.-]*[._-])?(credentials|secrets?)([._-][\w.-]*)?\.(json|ya?ml|toml|ini|env|txt|xml|properties)$/i,
+  /^settings\.local\.json$/i,
+];
+
+/** Forme d'un nom abrégé « 8.3 » de Windows (`ENV~1`, `CREDEN~1.JSO`). */
+const WINDOWS_SHORT_NAME = /^[^.]{1,6}~\d+(\.[^.]{0,3})?$/;
+
+/**
  * Segment interdit en discussion : sensible, ou d'une forme que Windows réinterprète et qui
- * contournerait les motifs (`:` d'un flux alternatif, point ou espace final). `.` et `..` sont de
- * la navigation, jugée par le confinement.
+ * contournerait les motifs (`:` d'un flux alternatif, point ou espace final, nom abrégé). `.` et
+ * `..` sont de la navigation, jugée par le confinement.
  */
 export function isForbiddenChatSegment(segment: string): boolean {
   if (segment === "." || segment === "..") return false;
-  return segment.includes(":") || /[. ]$/.test(segment) || isSensitiveSegment(segment);
+  if (segment.includes(":") || /[. ]$/.test(segment)) return true;
+  if (WINDOWS_SHORT_NAME.test(segment)) return true;
+  return isSensitiveSegment(segment) || CHAT_SECRET_PATTERNS.some((p) => p.test(segment));
 }
 
 /**

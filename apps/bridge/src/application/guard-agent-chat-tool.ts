@@ -35,8 +35,14 @@ export function createAgentChatGuard(fs: WorkspaceFileSystem, cwd: string): Agen
     const root = fs.realPath(cwd);
     const real = fs.resolveTarget(cwd, target);
     if (root === null || real === null || !isInside(root, real, path.sep)) return null;
+    // Les règles sur les noms se jugent sur les noms longs : un fichier introuvable est refusé.
+    const longRoot = fs.canonicalPath(root);
+    const longReal = fs.canonicalPath(real);
+    if (longRoot === null || longReal === null || !isInside(longRoot, longReal, path.sep)) {
+      return null;
+    }
     const requested = path.relative(cwd, path.resolve(cwd, target));
-    const forbidden = [path.relative(root, real), requested].some((relative) =>
+    const forbidden = [path.relative(longRoot, longReal), requested].some((relative) =>
       pathSegments(relative, path.sep)
         .flatMap((segment) => pathSegments(segment, "/"))
         .some(isForbiddenChatSegment),
@@ -64,13 +70,12 @@ export function createAgentChatGuard(fs: WorkspaceFileSystem, cwd: string): Agen
     },
 
     visibleFiles(files) {
-      return files
-        .filter((file) => {
-          const real = allowedPath(file);
+      return (
+        files
           // Un nom qui ne désigne rien est écarté : dans le doute, on ne montre pas.
-          return real !== null && fs.realPath(real) !== null;
-        })
-        .slice(0, MAX_SEARCH_RESULTS);
+          .filter((file) => allowedPath(file) !== null)
+          .slice(0, MAX_SEARCH_RESULTS)
+      );
     },
   };
 }

@@ -74,6 +74,10 @@ export class InMemoryWorkspaceFileSystem implements WorkspaceFileSystem {
     return current === "" ? "/" : current;
   }
 
+  canonicalPath(p: string): string | null {
+    return this.realPath(p);
+  }
+
   resolveTarget(cwd: string, target: string): string | null {
     if (target.includes("\0")) return null;
     let current = path.posix.resolve(cwd, target);
