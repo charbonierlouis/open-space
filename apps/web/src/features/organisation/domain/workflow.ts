@@ -7,6 +7,7 @@ import {
   type Id,
 } from "@open-space/shared/domain";
 import type { Agent } from "./agent";
+import type { AgentGroup } from "./agent-group";
 import { isCeoAgent } from "./ceo";
 import { MAX_NAME_LENGTH, type Creation } from "./entity";
 import { conflict, invalid, type OrganisationError } from "./errors";
@@ -46,9 +47,14 @@ interface StepBase {
   /**
    * Agent de l'entreprise qui tient l'étape. Nul seulement pour un workflow par défaut (générique) ou
    * une étape dont il reste à choisir l'agent (copie d'un workflow par défaut, ancien workflow à rôle) :
-   * un workflow de l'entreprise ne s'enregistre qu'avec un agent par étape.
+   * un workflow de l'entreprise ne s'enregistre qu'avec un agent ou un groupe par étape.
    */
   readonly agentId: string | null;
+  /**
+   * Groupe qui tient l'étape à la place d'un agent (#417) : l'agent est choisi parmi ses membres quand
+   * l'étape démarre. Absent des étapes d'agent, qui gardent leur forme d'avant.
+   */
+  readonly groupId?: string | null;
 }
 
 /** Étape de travail : une seule suite. */
@@ -107,18 +113,36 @@ export function workflowAgentChecker(agents: readonly Pick<Agent, "id" | "kind">
   return (agentId) => hired.has(agentId);
 }
 
+/** Le groupe existe-t-il encore dans l'entreprise ? (`workflowGroupChecker`) */
+export type GroupCheck = (groupId: string) => boolean;
+
+export function workflowGroupChecker(groups: readonly Pick<AgentGroup, "id">[]): GroupCheck {
+  const known = new Set(groups.map((group) => group.id));
+  return (groupId) => known.has(groupId);
+}
+
+const NO_GROUP: GroupCheck = () => false;
+
+/** L'étape est-elle confiée à un groupe ? */
+export const groupOfStep = (step: Pick<WorkflowStep, "groupId">): Id | null => step.groupId ?? null;
+
 /**
- * Étapes d'un workflow de l'entreprise à réparer : leur agent a été renvoyé, ou n'a pas encore été choisi.
+ * Étapes d'un workflow de l'entreprise à réparer : leur agent a été renvoyé, leur groupe supprimé, ou
+ * personne n'a encore été choisi.
  * Calcul pur (rien n'est stocké) ; un workflow par défaut est générique, jamais « à réparer ».
  */
 export function stepsToRepair(
   workflow: Pick<Workflow, "origin" | "steps">,
   isAgent: AgentCheck,
+  isGroup: GroupCheck = NO_GROUP,
 ): number[] {
   if (workflow.origin === "builtin") return [];
-  return workflow.steps.flatMap((step, index) =>
-    step.agentId === null || !isAgent(step.agentId) ? [index] : [],
-  );
+  return workflow.steps.flatMap((step, index) => {
+    const groupId = groupOfStep(step);
+    const held =
+      groupId === null ? step.agentId !== null && isAgent(step.agentId) : isGroup(groupId);
+    return held ? [] : [index];
+  });
 }
 
 type Failure = Result<never, OrganisationError>;
@@ -155,8 +179,9 @@ function checkStepFields(
   raw: WorkflowStep,
   index: number,
   isAgent: AgentCheck,
+  isGroup: GroupCheck,
 ): Result<
-  Pick<WorkflowStep, "id" | "title" | "instructions" | "agentId" | "type">,
+  Pick<WorkflowStep, "id" | "title" | "instructions" | "agentId" | "groupId" | "type">,
   OrganisationError
 > {
   const at = (field: string) => `steps.${index}.${field}`;
@@ -182,6 +207,26 @@ function checkStepFields(
       at("instructions"),
       `Les consignes de « ${title} » doivent contenir de 1 à ${MAX_STEP_INSTRUCTIONS_LENGTH} caractères.`,
     );
+  }
+  // Une erreur de destinataire, agent ou groupe, désigne toujours `agentId` : un seul choix à l'écran.
+  if (typeof raw.groupId === "string") {
+    if (raw.agentId !== null) {
+      return invalid(
+        at("agentId"),
+        `« ${title} » se confie à un agent ou un groupe, pas aux deux.`,
+      );
+    }
+    if (!isGroup(raw.groupId)) {
+      return invalid(at("agentId"), `Groupe supprimé : choisissez-en un autre pour « ${title} ».`);
+    }
+    return ok({
+      id: raw.id,
+      type: raw.type,
+      title,
+      instructions,
+      agentId: null,
+      groupId: raw.groupId,
+    });
   }
   if (typeof raw.agentId !== "string") {
     return invalid(at("agentId"), `Choisissez l'agent de « ${title} ».`);
@@ -252,6 +297,7 @@ function findLoopWithoutCheck(steps: readonly WorkflowStep[]): WorkStep | null {
 export function checkWorkflowDraft(
   draft: WorkflowDraft,
   isAgent: AgentCheck,
+  isGroup: GroupCheck = NO_GROUP,
 ): Result<WorkflowDraft, OrganisationError> {
   const name = checkWorkflowName(draft.name);
   if (!name.ok) return name;
@@ -272,7 +318,7 @@ export function checkWorkflowDraft(
   const ids = new Set<string>();
   const fields: Array<ReturnType<typeof checkStepFields> & { ok: true }> = [];
   for (const [index, raw] of draft.steps.entries()) {
-    const checked = checkStepFields(raw, index, isAgent);
+    const checked = checkStepFields(raw, index, isAgent, isGroup);
     if (!checked.ok) return checked;
     if (ids.has(checked.value.id)) {
       return invalid(`steps.${index}.id`, `Deux étapes portent le même identifiant.`);
@@ -351,8 +397,9 @@ export function createWorkflow(
   { id, now }: Creation,
   draft: WorkflowDraft,
   isAgent: AgentCheck,
+  isGroup?: GroupCheck,
 ): Result<Workflow, OrganisationError> {
-  const checked = checkWorkflowDraft(draft, isAgent);
+  const checked = checkWorkflowDraft(draft, isAgent, isGroup);
   if (!checked.ok) return checked;
   return ok({
     ...checked.value,
@@ -376,9 +423,10 @@ export function reviseWorkflow(
   changes: Partial<WorkflowDraft>,
   now: number,
   isAgent: AgentCheck,
+  isGroup?: GroupCheck,
 ): Result<Workflow, OrganisationError> {
   if (workflow.origin === "builtin") return builtinRefused();
-  const checked = checkWorkflowDraft({ ...workflow, ...changes }, isAgent);
+  const checked = checkWorkflowDraft({ ...workflow, ...changes }, isAgent, isGroup);
   if (!checked.ok) return checked;
   return ok({ ...workflow, ...checked.value, updatedAt: now });
 }

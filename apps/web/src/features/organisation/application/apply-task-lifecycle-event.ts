@@ -46,8 +46,9 @@ export class ApplyTaskLifecycleEvent {
           task,
           run,
           event,
-          // Les agents ne servent qu'à choisir l'étape suivante, donc à une fin d'étape.
+          // L'équipe ne sert qu'à choisir l'étape suivante, donc à une fin d'étape.
           agents: event.type === "completed" ? await tx.agents.list() : [],
+          groups: event.type === "completed" ? await tx.agentGroups.list() : [],
           now: this.clock.now(),
         });
         if (!stepped.ok) return stepped;

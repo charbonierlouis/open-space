@@ -4,7 +4,7 @@ import { findDefaultWorkflow } from "../domain/default-workflows";
 import { conflict, invalid, unknownReference, type OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import type { RoutineAssignee } from "../domain/routine";
-import { stepsToRepair, workflowAgentChecker } from "../domain/workflow";
+import { stepsToRepair, workflowAgentChecker, workflowGroupChecker } from "../domain/workflow";
 import type { OrganisationTransaction } from "./ports";
 
 /**
@@ -48,11 +48,15 @@ export async function resolveRoutineOffice(
       const workflow =
         findDefaultWorkflow(assignee.workflowId) ?? (await tx.workflows.get(assignee.workflowId));
       if (!workflow) return unknownReference("assignee", "Workflow introuvable.");
-      const [broken] = stepsToRepair(workflow, workflowAgentChecker(await tx.agents.list()));
+      const [broken] = stepsToRepair(
+        workflow,
+        workflowAgentChecker(await tx.agents.list()),
+        workflowGroupChecker(await tx.agentGroups.list()),
+      );
       if (broken !== undefined) {
         return invalid(
           "assignee",
-          `Ce workflow est à réparer : choisissez un agent pour l'étape ${broken + 1} « ${workflow.steps[broken]?.title} ».`,
+          `Ce workflow est à réparer : choisissez à qui confier l'étape ${broken + 1} « ${workflow.steps[broken]?.title} ».`,
         );
       }
       return ok(officeId);

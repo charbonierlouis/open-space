@@ -226,7 +226,7 @@ function ensureGroupCanTake(
 }
 
 /** Une tâche de groupe rendue à son groupe : n'importe quel membre pourra la prendre. */
-const releaseToGroup = (task: Task): Task =>
+export const releaseToGroup = (task: Task): Task =>
   task.groupId === null ? task : { ...task, agentId: null };
 
 export interface TaskDraft {

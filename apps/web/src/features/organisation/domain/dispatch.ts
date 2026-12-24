@@ -52,6 +52,12 @@ export function dispatchView<T extends Pick<Task, "status">>(
   return step === "paused" ? [] : [{ ...task, status: "todo" }];
 }
 
+/** Tâche présentée à la répartition, avec ce que son étape de workflow préfère (#417). */
+export type DispatchTask = Task & {
+  /** Auteur du travail à contrôler : dans son groupe, il passe après les autres membres libres. */
+  readonly avoidAgentId?: Id | null;
+};
+
 /** Ce que la répartition lit d'un groupe : ses membres, dans l'ordre affiché. */
 export type DispatchGroup = Pick<AgentGroup, "id" | "memberIds">;
 
@@ -59,17 +65,20 @@ export type DispatchGroup = Pick<AgentGroup, "id" | "memberIds">;
  * Qui peut prendre la tâche, par ordre de préférence. Confiée à un agent : lui seul. Confiée à un
  * groupe (#415) : tous ses membres, sauf si un membre l'a déjà eue (retour de revue, réponse à sa
  * question), auquel cas lui seul. Une réservation expirée ne compte pas : l'agent n'a jamais démarré.
+ * Pour un contrôle (#417), l'auteur du travail passe en dernier : préféré à personne, jamais exclu.
  */
 export function taskCandidates(
-  task: Pick<Task, "agentId" | "groupId" | "attempt">,
+  task: Pick<DispatchTask, "agentId" | "groupId" | "attempt" | "avoidAgentId">,
   groups: readonly DispatchGroup[],
   now: number,
 ): readonly Id[] {
   if (task.groupId === null) return task.agentId === null ? [] : [task.agentId];
   const members = groups.find((group) => group.id === task.groupId)?.memberIds ?? [];
   const expired = task.attempt !== null && !isClaimLive(task, now);
-  return task.agentId !== null && !expired && members.includes(task.agentId)
-    ? [task.agentId]
+  if (task.agentId !== null && !expired && members.includes(task.agentId)) return [task.agentId];
+  const author = task.avoidAgentId ?? null;
+  return author !== null && members.includes(author)
+    ? [...members.filter((id) => id !== author), author]
     : members;
 }
 
@@ -83,7 +92,7 @@ export function taskCandidates(
  * tournent ailleurs) − réservations actives`.
  */
 export function selectDispatchable(
-  allTasks: readonly Task[],
+  allTasks: readonly DispatchTask[],
   agents: readonly Pick<Agent, "id" | "officeId" | "kind">[],
   offices: readonly Pick<Office, "id" | "workingDirectory">[],
   capacity: number,

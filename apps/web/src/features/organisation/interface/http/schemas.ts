@@ -421,6 +421,8 @@ const stepFields = {
   title: z.string(),
   instructions: z.string(),
   agentId: z.string().nullable(),
+  /** Groupe à la place d'un agent (#417) ; l'un ou l'autre : règle du domaine. */
+  groupId: z.string().nullable().optional(),
 };
 const workflowStep = z.discriminatedUnion("type", [
   z.strictObject({ ...stepFields, type: z.literal("work"), next: continuation }),

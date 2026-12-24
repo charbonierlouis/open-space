@@ -297,6 +297,8 @@ const workflowStepDto = (step: WorkflowStep) => {
     title: step.title,
     instructions: step.instructions,
     agentId: step.agentId,
+    // Présent seulement pour une étape confiée à un groupe (#417).
+    ...(step.groupId ? { groupId: step.groupId } : {}),
   };
   return step.type === "work"
     ? { ...base, next: continuationDto(step.next) }

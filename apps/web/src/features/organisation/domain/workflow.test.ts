@@ -373,11 +373,11 @@ describe("workflows créés par un agent (#213)", () => {
 describe("étape confiée à un groupe (#417)", () => {
   const isGroup = (groupId: string) => groupId === "devs";
   const base = workflowFixture();
-  const withFirst = (holder: Partial<WorkflowStep>) => ({
+  const withFirst = (holder: Pick<WorkflowStep, "agentId" | "groupId">) => ({
     ...draftOf(base),
     steps: base.steps.map((step, index) => (index === 0 ? { ...step, ...holder } : step)),
   });
-  const create = (holder: Partial<WorkflowStep>) =>
+  const create = (holder: Pick<WorkflowStep, "agentId" | "groupId">) =>
     createWorkflow(creation, withFirst(holder), isAgent, isGroup);
 
   it("un agent ou un groupe ; une étape d'agent garde exactement sa forme d'avant", () => {
