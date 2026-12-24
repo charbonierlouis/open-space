@@ -152,6 +152,11 @@ export function announcementHost(panel: OpenPanel): "header" | "window" {
   return panel === null ? "header" : "window";
 }
 
+/** La fenêtre de liaison annonce son propre résultat (#252) : pas de seconde annonce. */
+export function announcesConnection(panel: PanelId): boolean {
+  return panel !== "connection";
+}
+
 /** Texte de la fenêtre Réglages, sous les réglages d'affichage (#245). */
 export const SETTINGS_HELP =
   "Les réglages techniques de la liaison avec votre ordinateur sont dans la section « Réglages avancés » ci-dessous.";

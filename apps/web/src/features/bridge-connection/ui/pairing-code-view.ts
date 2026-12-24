@@ -18,6 +18,7 @@ export const PAIRING_TEXT = {
   reload: "Cette page n'est plus à jour : rechargez-la.",
   unknownRefusal: "Liaison refusée : relancez l'application Open Space, puis réessayez.",
   connecting: "Liaison en cours…",
+  updateRequired: "Une mise à jour d'Open Space est nécessaire.",
   connected: "Votre ordinateur est relié.",
   safariHint:
     "Safari peut bloquer la liaison avec votre ordinateur. Essayez avec Chrome ou Firefox.",
@@ -77,8 +78,9 @@ function connectionMessage(state: BridgeState) {
       return state.rejection ? rejection(state) : error(PAIRING_TEXT.notRunning);
     case "rejected":
       return rejection(state);
-    case "idle":
     case "update_required":
+      return { ...idle, message: PAIRING_TEXT.updateRequired };
+    case "idle":
       return idle;
   }
 }

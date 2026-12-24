@@ -3,6 +3,7 @@ import {
   PANEL_IDS,
   PANEL_VIEWS,
   connectionSubtitle,
+  announcesConnection,
   SETTINGS_HELP,
   acceptsBuiltRoom,
   announcementHost,
@@ -200,6 +201,13 @@ describe("sous-titre de la liaison selon l'appareil (#252)", () => {
 
   it("ne propose aucun téléchargement sur mobile", () => {
     expect(connectionSubtitle("mobile")).toBe("La liaison se fait depuis votre ordinateur.");
+  });
+});
+
+describe("annonce vocale de la connexion (#252)", () => {
+  it("se tait dans la fenêtre de liaison, qui annonce elle-même le résultat", () => {
+    expect(announcesConnection("connection")).toBe(false);
+    expect(announcesConnection("settings")).toBe(true);
   });
 });
 

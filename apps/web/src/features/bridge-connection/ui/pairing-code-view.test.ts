@@ -42,6 +42,12 @@ describe("pairingCodeView (#252)", () => {
     });
   });
 
+  it("annonce qu'une mise à jour est nécessaire", () => {
+    expect(view({ status: "update_required" })).toMatchObject({
+      message: PAIRING_TEXT.updateRequired,
+    });
+  });
+
   it("confirme la liaison", () => {
     expect(view({ status: "connected" })).toMatchObject({
       message: PAIRING_TEXT.connected,

@@ -82,6 +82,7 @@ import {
   panelReducer,
   PANEL_VIEWS,
   connectionSubtitle,
+  announcesConnection,
   permissionsPlacement,
   SETTINGS_HELP,
   type OpenPanel,
@@ -606,8 +607,8 @@ export function AppShell() {
             setCreateAt(null);
           }}
           closeBlockedReason={blockedReason}
-          // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
-          liveRegion={<ConnectionAnnouncer />}
+          // Une seule région vocale, pour toutes les fenêtres (la liaison annonce elle-même son résultat).
+          liveRegion={announcesConnection(openPanel) && <ConnectionAnnouncer />}
           // Les demandes d'autorisation s'affichent dans la fenêtre : la page, derrière, est inerte.
           banner={
             permissionsPlacement(openPanel) === "window" && (
