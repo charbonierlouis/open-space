@@ -173,7 +173,8 @@ describe("ClaudeAgentSessionLauncher — messages pendant la tâche (#420)", () 
       { kind: "message_read", messageId: "m1" },
       {
         kind: "completed",
-        result: "avec le bleu",
+        // Le compte rendu du premier tour est gardé, la réponse au message le suit.
+        result: ["sans le bleu", "avec le bleu"].join("\n\n"),
         // Jetons additionnés ; le coût du SDK est déjà cumulé sur la session.
         usage: { inputTokens: 10, outputTokens: 4, numTurns: 2, durationMs: 20, costUsd: 0.3 },
       },
@@ -192,14 +193,14 @@ describe("ClaudeAgentSessionLauncher — messages pendant la tâche (#420)", () 
     expect(ended()).toBe(true);
   });
 
-  it("moteur sans suivi de lecture : l'entrée est fermée, le dernier résultat fait foi", async () => {
+  it("moteur sans suivi de lecture : l'entrée est fermée, les résultats sont réunis", async () => {
     const { e, session, out, ended } = start();
     e.emit(init([]));
     session.send("m1", "le bleu");
     await flush();
     e.emit(result("sans", 0.1), result("avec", 0.2));
     await flush();
-    expect(out).toMatchObject([{ kind: "completed", result: "avec" }]);
+    expect(out).toMatchObject([{ kind: "completed", result: ["sans", "avec"].join("\n\n") }]);
     expect(ended()).toBe(true);
   });
 
@@ -212,5 +213,45 @@ describe("ClaudeAgentSessionLauncher — messages pendant la tâche (#420)", () 
     await flush();
     expect(out).toMatchObject([{ kind: "failed", reason: "max_turns" }]);
     expect(ended()).toBe(true);
+  });
+
+  it("tour sans texte : le compte rendu précédent est gardé tel quel", async () => {
+    const { e, session, out } = start();
+    e.emit(init());
+    session.send("m1", "merci");
+    await flush();
+    e.emit(result("rapport", 0.1), lifecycle(uuidOf(e, 1), "started"), result("", 0.2));
+    await flush();
+    expect(out.at(-1)).toMatchObject({ kind: "completed", result: "rapport" });
+  });
+
+  it("succès retenu puis échec : la consommation des deux tours est comptée", async () => {
+    const { e, session, out } = start();
+    e.emit(init());
+    session.send("m1", "le bleu");
+    await flush();
+    e.emit(result("sans", 0.1), lifecycle(uuidOf(e, 1), "started"), {
+      ...result("", 0.3),
+      subtype: "error_max_turns",
+    });
+    await flush();
+    expect(out.at(-1)).toMatchObject({
+      kind: "failed",
+      reason: "max_turns",
+      usage: { inputTokens: 10, outputTokens: 4, numTurns: 2, durationMs: 20, costUsd: 0.3 },
+    });
+  });
+
+  it("succès retenu puis panne du moteur : la consommation du premier tour reste comptée", async () => {
+    const { e, session, out } = start();
+    e.emit(init());
+    session.send("m1", "le bleu");
+    await flush();
+    // Un message illisible fait lever la boucle, comme une panne du moteur.
+    e.emit(result("sans", 0.1), null);
+    await flush();
+    expect(out).toMatchObject([
+      { kind: "failed", reason: "execution_error", usage: { inputTokens: 5, costUsd: 0.1 } },
+    ]);
   });
 });

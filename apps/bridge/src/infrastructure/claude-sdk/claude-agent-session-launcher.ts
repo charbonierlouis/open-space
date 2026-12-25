@@ -30,6 +30,7 @@ import { errorMessage } from "../../domain/errors";
 import { ASK_USER_INSTRUCTIONS } from "../../domain/sessions/agent-question";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
 import type { SessionCompleted, SessionMessage } from "../../domain/sessions/session-message";
+import { followingCompletion } from "../../domain/sessions/session-completion";
 import { followingTurn } from "../../domain/sessions/task-usage";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
@@ -422,28 +423,38 @@ async function* stream(
       }
       for (const mapped of mapSdkMessage(message, rateLimits)) {
         if (mapped.kind === "completed") {
-          const usage = followingTurn(held?.usage, mapped.usage);
-          held = { ...mapped, usage };
+          held = followingCompletion(held, mapped);
           // Sans suivi de lecture, fermer l'entrée laisse le moteur traiter la file puis se terminer.
           if (!input.hasUnread || !input.readingTracked) input.close();
           if (input.hasUnread) continue;
           yield held;
           return;
         }
+        if (mapped.kind !== "failed") {
+          yield mapped;
+          continue;
+        }
         // Un échec termine la tâche, même si un message attend encore.
-        if (mapped.kind === "failed") input.close();
-        yield authenticationFailed &&
-        mapped.kind === "failed" &&
-        mapped.reason === "execution_error"
-          ? { ...mapped, reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
-          : mapped;
+        input.close();
+        const failed =
+          authenticationFailed && mapped.reason === "execution_error"
+            ? { ...mapped, reason: "not_signed_in" as const, message: NOT_SIGNED_IN_MESSAGE }
+            : mapped;
+        // Les tours déjà réussis ont été consommés : ils restent comptés (#420).
+        const usage =
+          held && mapped.usage
+            ? followingTurn(held.usage, mapped.usage)
+            : (mapped.usage ?? held?.usage);
+        yield usage ? { ...failed, usage } : failed;
       }
     }
     if (held) yield held;
   } catch (err) {
-    yield isNotSignedInError(err) || authenticationFailed
-      ? { kind: "failed", reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
-      : { kind: "failed", reason: "execution_error", message: errorMessage(err) };
+    const failed: SessionMessage =
+      isNotSignedInError(err) || authenticationFailed
+        ? { kind: "failed", reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
+        : { kind: "failed", reason: "execution_error", message: errorMessage(err) };
+    yield held ? { ...failed, usage: held.usage } : failed;
   } finally {
     closed = true;
     input.close();
