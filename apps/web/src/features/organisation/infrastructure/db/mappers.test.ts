@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { USER_CHOICE_REASON } from "../../domain/ceo-decision";
 import {
   fromAgent,
@@ -36,8 +36,13 @@ describe("toOffice (ligne → entité)", () => {
     expect(toOffice(row)).toMatchObject({ slot: { x: 1, y: -2 }, ambiance: "garden" });
   });
 
-  it("échoue explicitement sur une ambiance inconnue en base (pas de cast silencieux)", () => {
-    expect(() => toOffice({ ...row, ambiance: "marbre" })).toThrow(/ambiance.*marbre/i);
+  it("affiche « Parquet clair » pour une ambiance inconnue en base, avec une trace (#439)", () => {
+    const trace = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(toOffice({ ...row, ambiance: "marbre" }).ambiance).toBe("light_wood");
+    expect(trace).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/ambiance.*marbre/i));
+
+    trace.mockRestore();
   });
 });
 
