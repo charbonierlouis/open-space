@@ -36,6 +36,18 @@ const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("fr") + te
 export const loopLabel = (run: Pick<WorkflowRunView, "loops" | "maxLoops">): string | null =>
   run.loops > 0 ? `Tour de correction ${run.loops}/${run.maxLoops}` : null;
 
+/**
+ * Motif de la pause ; nul sans motif. Une commande refusée par l'ordinateur (#466) reprend la phrase des
+ * tâches simples ; une pause décidée ensuite (groupe vidé…) garde son propre texte.
+ */
+function pauseReason(run: WorkflowRunView): string | null {
+  if (!run.pauseMessage) return null;
+  const last = run.history.at(-1);
+  return last?.invalidCommand && last.failure === run.pauseMessage
+    ? refusedCommandText(run.pauseMessage)
+    : run.pauseMessage;
+}
+
 const isActive = (run: WorkflowRunView) => run.status === "running" || run.status === "paused";
 
 /** Une session tourne (ou vient d'être réservée) pour l'étape courante. */
@@ -66,18 +78,6 @@ function currentHolder(
   return last?.issue === "running" && last.stepId === run.currentStepId
     ? takenBy(step, last.agentId, agents, groups)
     : groupLabel(groupId, groups);
-}
-
-/**
- * Motif de la pause ; nul sans motif. Une commande refusée par l'ordinateur (#466) reprend la phrase des
- * tâches simples ; une pause décidée ensuite (groupe vidé…) garde son propre texte.
- */
-function pauseReason(run: WorkflowRunView): string | null {
-  if (!run.pauseMessage) return null;
-  const last = run.history.at(-1);
-  return last?.invalidCommand && last.failure === run.pauseMessage
-    ? refusedCommandText(run.pauseMessage)
-    : run.pauseMessage;
 }
 
 /** Ligne de suivi de la carte « En cours » : l'étape, son agent et le tour de correction ; nulle hors exécution. */
