@@ -3,12 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { firstPrompt } from "./testing/first-prompt";
 import type {
   LaunchRequest,
   LaunchTool,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import {
+  ClaudeAgentSessionLauncher,
+  type QueryFn,
+  type SessionPrompt,
+} from "./claude-agent-session-launcher";
 
 const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
@@ -46,7 +51,7 @@ function snapshot(dir: string): PluginSnapshot {
 }
 
 function fakeQuery() {
-  const calls: Array<{ prompt: string; options: Options; plugin?: PluginSnapshot }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options: Options; plugin?: PluginSnapshot }> = [];
   const queryFn: QueryFn = (params) => {
     const options = params.options!;
     const local = options.plugins?.find((p) => p.path.includes("open-space-skills"));
@@ -236,7 +241,7 @@ describe("session avec skills : plugin local synthétique (#209)", () => {
         },
       ),
     );
-    expect(call.prompt).toBe("Lance a-skill");
+    expect(await firstPrompt(call.prompt)).toBe("Lance a-skill");
     const system = call.options.systemPrompt as { append?: string };
     expect(system.append).toContain("Rôle de l'agent");
     expect(system.append).toContain(notice);

@@ -93,6 +93,7 @@ import type {
   StepVerdict,
   Task,
   TaskFailureReason,
+  TaskMessageRejectionReason,
   TaskRejectionReason,
   TaskStatus,
   TaskUsage,
@@ -621,6 +622,27 @@ export interface TaskQuestionEvent {
 }
 
 /**
+ * Suite donnée à un `task.message` (#420, version négociée ≥ `TASK_MESSAGE_PROTOCOL_VERSION`) :
+ *  - `sent` : ajouté à la session de l'agent ; diffusé à toutes les connexions avec son texte, pour
+ *    que chaque onglet le montre dans le journal ;
+ *  - `read` : l'agent l'a lu (entre deux actions) ; diffusé. Absent si la tâche se termine avant, ou
+ *    si le moteur ne sait pas suivre la lecture ;
+ *  - `rejected` : pas transmis, avec son motif ; à l'émetteur seul.
+ * Un renvoi du même `messageId` n'est jamais transmis deux fois : l'émetteur reçoit son état courant.
+ * `text` : texte de l'utilisateur, à afficher en texte brut.
+ */
+export type TaskMessageStatusEvent = {
+  type: "task.message_status";
+  taskId: Id;
+  attemptId: Id;
+  messageId: Id;
+} & (
+  | { status: "sent"; agentId: Id; text: string }
+  | { status: "read"; agentId: Id }
+  | { status: "rejected"; reason: TaskMessageRejectionReason }
+);
+
+/**
  * Session en cours au moment d'un `bridge.snapshot` : tâche démarrée (`task.started` émis) et pas
  * encore terminée. `activity` / `detail` reprennent le dernier `agent.status` de la session
  * (`detail` coupé à `MAX_ACTIVITY_DETAIL_LENGTH`, texte issu du modèle : à afficher en texte brut).
@@ -1082,6 +1104,7 @@ export type BridgeEvent =
       reason: TaskRejectionReason;
       message: string;
     }
+  | TaskMessageStatusEvent
   | TaskCompletedEvent
   | TaskFailedEvent
   | TaskQuestionEvent
@@ -1587,6 +1610,20 @@ export type AppCommand =
    */
   | { type: "agent.interrupt"; agentId: Id }
   /**
+   * Ajoute une consigne à une tâche en cours, sans l'interrompre (#420, version négociée ≥
+   * `TASK_MESSAGE_PROTOCOL_VERSION`, sinon `error`). L'agent la lit à la fin de son action en cours.
+   * Suite : `task.message_status` (même `messageId`).
+   *
+   * Contrat de sécurité (valeurs NON fiables) :
+   *  - `text` : non vide et au plus `MAX_TASK_MESSAGE_LENGTH` caractères après rognage ;
+   *    `messageId` conforme à `TASK_MESSAGE_ID_PATTERN` ; sinon `error` (`requestId` = `messageId`) ;
+   *  - le message ne vaut JAMAIS accord : une `permission.request` en attente le reste, et la garde
+   *    d'outils et le confinement sont inchangés ;
+   *  - les mentions `@fichier` et les commandes `/…` sont neutralisées : le moteur joindrait sinon un
+   *    fichier sans passer par la garde.
+   */
+  | { type: "task.message"; taskId: Id; attemptId: Id; messageId: Id; text: string }
+  /**
    * Issue d'une action d'organisation (#212, v23), envoyée par chaque onglet qui a reçu
    * `agent.action`, après l'appel au serveur (qui fait foi et revalide tout). Le bridge retient la
    * PREMIÈRE issue définitive (`isFinalAgentActionOutcome` : tâche créée ou refus autre
@@ -1972,6 +2009,7 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "app.hello": true,
   "task.assign": true,
   "agent.interrupt": true,
+  "task.message": true,
   "agent.action_result": true,
   "permission.response": true,
   "app.pair": true,
@@ -2023,6 +2061,7 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "task.completed": true,
   "task.failed": true,
   "task.question": true,
+  "task.message_status": true,
   "projects.listed": true,
   "ceo.thinking": true,
   "ceo.decided": true,

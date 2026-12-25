@@ -5,6 +5,7 @@ import {
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CLAUDE_USAGE_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
+  TASK_MESSAGE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 type TaskFailed = Extract<BridgeEvent, { type: "task.failed" }>;
@@ -99,11 +100,15 @@ function adaptForQuestions(event: BridgeEvent): BridgeEvent | null {
  *    `CONNECTOR_TRUST_PROTOCOL_VERSION` (28) : retiré de chaque connecteur avant.
  *  - `task.question` (#326) n'est envoyé (et rejoué) qu'à partir de
  *    `AGENT_QUESTIONS_PROTOCOL_VERSION` (32).
+ *  - `task.message_status` (#420) n'est envoyé qu'à partir de `TASK_MESSAGE_PROTOCOL_VERSION` (33).
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */
 export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): BridgeEvent | null {
   // `agent.action` n'est jamais envoyé à une connexion plus ancienne que la version de son action.
   if (event.type === "agent.action" && protocolVersion < agentActionProtocolVersion(event.action)) {
+    return null;
+  }
+  if (event.type === "task.message_status" && protocolVersion < TASK_MESSAGE_PROTOCOL_VERSION) {
     return null;
   }
   const known =

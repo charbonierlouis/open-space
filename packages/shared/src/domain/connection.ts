@@ -237,8 +237,13 @@
  *    (`AGENT_QUESTIONS_PROTOCOL_VERSION`) : un bridge v32 n'offre l'outil qu'à une tâche confiée par un
  *    site v32, et n'envoie (ni ne rejoue) l'événement à une connexion plus ancienne.
  *    `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v33 (#420) : message à un agent en tâche. Commande `task.message` (texte ajouté à la session en
+ *    cours, sans l'interrompre) et événement `task.message_status` (`sent`, `read`, `rejected`).
+ *    Ajout pur, négocié (`TASK_MESSAGE_PROTOCOL_VERSION`) : un site n'envoie la commande qu'à un
+ *    bridge v33 (sinon le champ est désactivé) ; un bridge v33 n'envoie pas l'événement à une
+ *    connexion plus ancienne. `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -410,6 +415,13 @@ export const CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION = 31;
  * (et rejoué) que vers une connexion qui l'atteint.
  */
 export const AGENT_QUESTIONS_PROTOCOL_VERSION = 32;
+
+/**
+ * Version du protocole qui introduit le message à un agent en tâche (#420) : `task.message` n'est
+ * acceptée que si la version négociée l'atteint (sinon `error`, rien n'est transmis à l'agent), et
+ * `task.message_status` n'est émis que vers une connexion qui l'atteint.
+ */
+export const TASK_MESSAGE_PROTOCOL_VERSION = 33;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

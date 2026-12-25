@@ -1,5 +1,7 @@
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { SessionPool } from "../domain/sessions/session-pool";
+import type { LaunchedSession } from "./ports/agent-session-launcher";
+import type { Id } from "@open-space/shared/domain";
 
 /**
  * Exécutions en cours des sessions : signal d'interruption de chacune et boucle de lecture
@@ -10,6 +12,8 @@ export class SessionRuns {
   private readonly aborts = new Map<AgentSession, AbortController>();
   private readonly runs = new Set<Promise<void>>();
   private readonly bySession = new Map<AgentSession, Promise<void>>();
+
+  private readonly launched = new Map<AgentSession, LaunchedSession>();
 
   constructor(private readonly pool: SessionPool) {}
 
@@ -29,12 +33,23 @@ export class SessionRuns {
     return abort.signal;
   }
 
+  /** Retient la session lancée par le moteur, pour lui transmettre des messages (#420). */
+  attach(session: AgentSession, launched: LaunchedSession): void {
+    this.launched.set(session, launched);
+  }
+
+  /** Transmet un message à l'agent ; `false` si la session ne lit plus rien. */
+  send(session: AgentSession, messageId: Id, text: string): boolean {
+    return this.launched.get(session)?.send(messageId, text) ?? false;
+  }
+
   /** Suit la boucle de lecture de la session jusqu'à sa fin réelle. */
   track(session: AgentSession, loop: Promise<void>): void {
     const tracked = loop.finally(() => {
       this.runs.delete(tracked);
       this.bySession.delete(session);
       this.aborts.delete(session);
+      this.launched.delete(session);
       this.pool.release(session);
     });
     this.runs.add(tracked);

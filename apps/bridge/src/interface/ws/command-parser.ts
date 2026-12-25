@@ -58,10 +58,13 @@ import {
   MAX_ORGANISATION_FIELD_LENGTH,
   MAX_ORGANISATION_OFFICES,
   MAX_ORGANISATION_TEAM,
+  MAX_TASK_MESSAGE_LENGTH,
+  TASK_MESSAGE_ID_PATTERN,
   type Id,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import type { SendTaskMessageCommand } from "../../application/send-task-message";
 import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
 import type { BrowserPolicy } from "../../domain/browser/browser-policy";
 import {
@@ -103,6 +106,8 @@ export type ParsedCommand =
   | { kind: "cancelCeoChat"; requestId: Id }
   | { kind: "assign"; command: AssignTaskCommand }
   | { kind: "interrupt"; agentId: Id }
+  /** Message à un agent en tâche (#420) ; la version négociée est jugée par le dispatcher. */
+  | { kind: "taskMessage"; command: SendTaskMessageCommand }
   /** Issue d'une action d'organisation (#212, v23) ; la version négociée est jugée par le dispatcher. */
   | { kind: "agentActionResult"; requestId: Id; outcome: AgentActionOutcome }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
@@ -167,6 +172,10 @@ function isAttemptId(value: unknown): value is string {
 /** Identifiant simple (lettres, chiffres, `_`, `-`, 64 au plus) : même motif que les tentatives. */
 function isIdentifier(value: unknown): value is string {
   return isAttemptId(value);
+}
+
+function isTaskMessageId(value: unknown): value is string {
+  return typeof value === "string" && TASK_MESSAGE_ID_PATTERN.test(value);
 }
 
 function isCommandType(value: unknown): value is AppCommandType {
@@ -909,6 +918,31 @@ function isProtocolVersion(value: unknown): value is number {
 }
 
 /** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
+/** `task.message` (#420) : texte rogné, jamais coupé ; un refus garde de quoi retrouver le message. */
+function parseTaskMessage(data: Record<string, unknown>): ParseResult {
+  const { taskId, attemptId, messageId, text } = data;
+  const known = {
+    ...(isNonEmptyString(taskId) ? { taskId } : {}),
+    ...(isTaskMessageId(messageId) ? { requestId: messageId } : {}),
+  };
+  const refuse = (error: string): ParseResult => ({
+    ok: false,
+    error: `task.message : ${error}`,
+    ...known,
+  });
+  if (!isNonEmptyString(taskId)) return refuse("taskId requis");
+  if (!isAttemptId(attemptId)) return refuse("attemptId invalide");
+  if (!isTaskMessageId(messageId)) return refuse("messageId invalide");
+  const trimmed = typeof text === "string" ? text.trim() : "";
+  if (trimmed === "" || trimmed.length > MAX_TASK_MESSAGE_LENGTH) {
+    return refuse(`texte requis, au plus ${MAX_TASK_MESSAGE_LENGTH} caractères`);
+  }
+  return {
+    ok: true,
+    command: { kind: "taskMessage", command: { taskId, attemptId, messageId, text: trimmed } },
+  };
+}
+
 export function parseAppCommand(raw: string): ParseResult {
   let data: unknown;
   try {
@@ -1050,6 +1084,8 @@ export function parseAppCommand(raw: string): ParseResult {
         return { ok: false, error: "agent.interrupt : agentId requis" };
       }
       return { ok: true, command: { kind: "interrupt", agentId: data.agentId } };
+    case "task.message":
+      return parseTaskMessage(data);
     case "tool.link": {
       const tool = parseToolRef(data.tool);
       if (!tool) return { ok: false, error: "tool.link : tool mal formé" };

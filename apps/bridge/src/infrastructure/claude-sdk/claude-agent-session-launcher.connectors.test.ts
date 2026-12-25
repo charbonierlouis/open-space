@@ -5,7 +5,11 @@ import type {
   McpServerState,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import {
+  ClaudeAgentSessionLauncher,
+  type QueryFn,
+  type SessionPrompt,
+} from "./claude-agent-session-launcher";
 
 const callbacks = (reported: McpServerState[][]): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
@@ -19,7 +23,7 @@ const callbacks = (reported: McpServerState[][]): SessionCallbacks => ({
 type StatusAnswer = Awaited<ReturnType<Query["mcpServerStatus"]>>;
 
 function fakeQuery(statuses: StatusAnswer[]) {
-  const calls: Array<{ prompt: string; options?: Options }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options }> = [];
   let n = 0;
   const queryFn: QueryFn = (params) => {
     calls.push(params);

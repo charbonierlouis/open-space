@@ -42,6 +42,11 @@ function formatRawEventLog(event: BridgeEvent): string | null {
     // Jamais le texte de la question : il est destiné à l'app.
     case "task.question":
       return `[${event.agentId}] task.question ${event.taskId}`;
+    // Jamais le texte du message : il appartient à l'utilisateur.
+    case "task.message_status":
+      return event.status === "rejected"
+        ? `[bridge] task.message_status ${event.taskId} ${event.messageId} rejected ${event.reason}`
+        : `[${event.agentId}] task.message_status ${event.taskId} ${event.messageId} ${event.status}`;
     // Jamais le texte du modèle (justification, rôle) : seulement la sorte et l'agent choisi.
     case "ceo.thinking":
       return `[ceo] thinking ${event.taskId} (${event.requestId})`;

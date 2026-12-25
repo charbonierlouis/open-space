@@ -454,9 +454,10 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
   `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
-  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32), comparée à la version négociée des deux côtés. Les
+  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32,
+  `TASK_MESSAGE_PROTOCOL_VERSION` 33), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v32 (#326, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v33 (#420, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -5224,6 +5225,21 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
   sans skill réglée ; absente pour le CEO.
 - **Fenêtre de demande** : `GrantAgent.target(tool, input)` reçoit l'entrée de l'outil ; l'annonce est
   « Skill <nom> réglée sur Automatique ».
+
+### Message à un agent en tâche (#420, v33)
+
+`task.message` ─▶ `SendTaskMessage` ─▶ entrée en flux de la session ─▶ `task.message_status`.
+
+- **Entrée en flux** (`SessionInput`) : la consigne de la tâche est le premier message d'un flux qui reste
+  ouvert pendant le travail. Un message est lu entre deux actions, jamais au milieu.
+- **Fin de la tâche** : un résultat rendu alors qu'un message n'est pas lu est **retenu** ; le tour suivant
+  donne le résultat final. On suit la lecture (`command_lifecycle` du moteur) au lieu de compter les
+  résultats : un message lu entre deux outils n'en produit pas de second. Sans ce suivi (moteur plus
+  ancien), l'entrée est fermée au premier résultat et le dernier résultat fait foi, sans annonce `read`.
+- **Sécurité** : le moteur joint le fichier d'une mention `@chemin` sans passer par un outil, donc sans la
+  garde. `toAgentText` retire toute arobase du texte donné à l'agent ; `client_composed` s'y ajoute, mais
+  ne couvre pas un message lu entre deux outils. Un message ne résout aucune demande d'autorisation.
+- **Renvoi** : `messageId` rend la commande idempotente (`TaskMessageLedger`).
 
 ### Question d'un agent à l'utilisateur (#258, v32)
 

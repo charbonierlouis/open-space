@@ -1,5 +1,6 @@
 import type {
   AgentSessionLauncher,
+  LaunchedSession,
   LaunchRequest,
   SessionCallbacks,
 } from "../application/ports/agent-session-launcher";
@@ -14,6 +15,10 @@ type Item =
 export class FakeLaunch {
   /** Nombre de fois où le flux a été quitté (fermeture de la session). */
   closed = 0;
+  /** Messages de l'utilisateur transmis pendant la session (#420). */
+  readonly sent: Array<{ messageId: string; text: string }> = [];
+  /** `false` : simule un flux d'entrée déjà fermé. */
+  acceptsMessages = true;
   private readonly queue: Item[] = [];
   private wake: (() => void) | undefined;
 
@@ -38,6 +43,11 @@ export class FakeLaunch {
   private put(item: Item): void {
     this.queue.push(item);
     this.wake?.();
+  }
+
+  send(messageId: string, text: string): boolean {
+    if (this.acceptsMessages) this.sent.push({ messageId, text });
+    return this.acceptsMessages;
   }
 
   async *stream(): AsyncGenerator<SessionMessage> {
@@ -67,10 +77,12 @@ export class FakeAgentSessionLauncher implements AgentSessionLauncher {
     request: LaunchRequest,
     callbacks: SessionCallbacks,
     signal: AbortSignal,
-  ): AsyncIterable<SessionMessage> {
+  ): LaunchedSession {
     if (this.launchError !== undefined) throw this.launchError;
     const launch = new FakeLaunch(request, callbacks, signal);
     this.launches.push(launch);
-    return launch.stream();
+    return Object.assign(launch.stream(), {
+      send: (messageId: string, text: string) => launch.send(messageId, text),
+    });
   }
 }

@@ -182,6 +182,11 @@ Question d'un agent (protocole v32, #326) : la session reçoit l'outil `ask_user
 votre réponse (panneau de l'agent), puis repart dans une nouvelle session avec la question et la réponse.
 Avec un site plus ancien, l'outil n'est pas proposé.
 
+Message à un agent en tâche (protocole v33, #420) : `task.message` ajoute une consigne à la session en
+cours, sans l'interrompre ; l'agent la lit à la fin de son action. `task.message_status` annonce `sent`,
+`read` ou `rejected` (tâche finie, autre tentative, 5 messages déjà en attente). Un message, 500 caractères
+au plus, ne vaut jamais accord pour une demande d'autorisation, et ses mentions `@fichier` sont neutralisées.
+
 Workflows d'un agent (protocole v24, #213) : si le contexte `organisation` porte aussi `workflows`
 (catalogue de l'entreprise, budgets), la session reçoit en plus `list_workflows` (lecture : catalogue,
 workflows créés pendant la session, budgets, format d'un workflow), `create_workflow` (brouillon

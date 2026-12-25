@@ -57,6 +57,19 @@ export class HandleSessionMessage {
           announceActivity(this.publisher, session, "thinking");
         }
         return;
+      case "message_read":
+        if (session.messages.markRead(message.messageId)) {
+          const { attemptId } = session;
+          const { messageId } = message;
+          this.publisher.publish({
+            kind: "TaskMessageRead",
+            taskId,
+            agentId,
+            attemptId,
+            messageId,
+          });
+        }
+        return;
       case "rate_limit":
         this.usage.observe(message.readings);
         return;

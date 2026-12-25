@@ -5,10 +5,12 @@ import {
   type Options,
   type Query,
   type SdkPluginConfig,
+  type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
 import type {
   AgentSessionLauncher,
+  LaunchedSession,
   LaunchRequest,
   LaunchTool,
   SessionCallbacks,
@@ -27,7 +29,8 @@ import {
 import { errorMessage } from "../../domain/errors";
 import { ASK_USER_INSTRUCTIONS } from "../../domain/sessions/agent-question";
 import { isNotSignedInError, NOT_SIGNED_IN_MESSAGE } from "../../domain/sessions/not-signed-in";
-import type { SessionMessage } from "../../domain/sessions/session-message";
+import type { SessionCompleted, SessionMessage } from "../../domain/sessions/session-message";
+import { followingTurn } from "../../domain/sessions/task-usage";
 import { modelOf, systemPromptAddition } from "../../domain/sessions/session-spec";
 import { unavailableToolsNotice } from "../../domain/tools/session-tools";
 import { VERDICT_INSTRUCTIONS, VERDICT_SERVER_NAME } from "../../domain/sessions/step-verdict";
@@ -35,6 +38,7 @@ import { pluginIdsToNeutralize, userMcpOptions, type UserMcpSnapshot } from "./u
 import { watchMcpStatus, type McpStatusWatchOptions } from "./mcp-status-watcher";
 import { buildPreToolUseHook } from "./pre-tool-use-hook";
 import { mapSdkMessage, type RateLimitState } from "./sdk-message-mapper";
+import { SessionInput } from "./session-input";
 import { createBrowserServer } from "./browser-server";
 import { createDeliverableServer } from "./deliverable-server";
 import { createOrganisationServer } from "./organisation-server";
@@ -42,8 +46,11 @@ import { createQuestionServer } from "./question-server";
 import { createVerdictServer } from "./verdict-server";
 import { createWorkspaceSkillsPlugin, type WorkspaceSkillsPlugin } from "./workspace-skills-plugin";
 
+/** Entrée d'une session : consigne seule, ou flux auquel des messages s'ajoutent (#420). */
+export type SessionPrompt = string | AsyncIterable<SDKUserMessage>;
+
 /** Signature de `query()` du SDK : injectable pour simuler le SDK dans les tests. */
-export type QueryFn = (params: { prompt: string; options?: Options }) => Query;
+export type QueryFn = (params: { prompt: SessionPrompt; options?: Options }) => Query;
 
 /**
  * Interrogation des statuts des serveurs MCP : au plus 16 essais, une seconde d'écart, jusqu'à ce que
@@ -102,7 +109,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     request: LaunchRequest,
     callbacks: SessionCallbacks,
     signal: AbortSignal,
-  ): AsyncIterable<SessionMessage> {
+  ): LaunchedSession {
     const abort = new AbortController();
     const forwardAbort = () => abort.abort();
     if (signal.aborted) forwardAbort();
@@ -119,6 +126,8 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         this.log(`[skills] suppression du plugin impossible : ${errorMessage(err)}`);
       }
     };
+    // Entrée en flux (#420) : la consigne, puis les messages de l'utilisateur pendant la tâche.
+    const input = new SessionInput(request.prompt);
     let q: Query;
     try {
       const skills = request.skills ?? [];
@@ -131,7 +140,7 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         );
       }
       q = this.queryFn({
-        prompt: request.prompt,
+        prompt: input,
         options: this.buildOptions(request, callbacks, abort, skillsPlugin),
       });
     } catch (err) {
@@ -139,8 +148,9 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       removeListener();
       throw err;
     }
-    return stream(
+    const messages = stream(
       q,
+      input,
       removeListener,
       (isClosed) => {
         // Tous les serveurs chargés, avec leur source : le cœur décide de la confiance (#290, D2).
@@ -151,6 +161,9 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
       },
       this.onAuthenticationFailed,
     );
+    return Object.assign(messages, {
+      send: (messageId: string, text: string) => input.send(messageId, text),
+    });
   }
 
   private buildOptions(
@@ -373,9 +386,15 @@ function qualifiedSkillInput(
   return { ...input, skill: `${WORKSPACE_SKILLS_PLUGIN_NAME}:${name}` };
 }
 
-/** Flux des messages du domaine ; la requête est fermée à la fin du flux ou quand on le quitte. */
+/**
+ * Flux des messages du domaine ; la requête est fermée à la fin du flux ou quand on le quitte.
+ *
+ * Résultat final (#420) : un résultat rendu alors qu'un message de l'utilisateur n'est pas encore lu
+ * n'est pas la fin de la tâche ; il est retenu, et le tour qui lit le message donne le suivant.
+ */
 async function* stream(
   q: Query,
+  input: SessionInput,
   cleanup: () => void,
   onInit: (isClosed: () => boolean) => void,
   onAuthenticationFailed?: () => void,
@@ -384,6 +403,7 @@ async function* stream(
   const rateLimits: RateLimitState = {};
   // Le SDK a signalé un refus d'authentification : l'échec qui suit en vient (#216).
   let authenticationFailed = false;
+  let held: SessionCompleted | undefined;
   try {
     for await (const message of q) {
       // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
@@ -392,7 +412,26 @@ async function* stream(
         authenticationFailed = true;
         onAuthenticationFailed?.();
       }
+      const settled = input.observe(message);
+      if (settled?.read) yield { kind: "message_read", messageId: settled.messageId };
+      // Dernier message en attente écarté par le moteur : aucun autre tour ne viendra.
+      if (settled && !settled.read && held && !input.hasUnread) {
+        input.close();
+        yield held;
+        return;
+      }
       for (const mapped of mapSdkMessage(message, rateLimits)) {
+        if (mapped.kind === "completed") {
+          const usage = followingTurn(held?.usage, mapped.usage);
+          held = { ...mapped, usage };
+          // Sans suivi de lecture, fermer l'entrée laisse le moteur traiter la file puis se terminer.
+          if (!input.hasUnread || !input.readingTracked) input.close();
+          if (input.hasUnread) continue;
+          yield held;
+          return;
+        }
+        // Un échec termine la tâche, même si un message attend encore.
+        if (mapped.kind === "failed") input.close();
         yield authenticationFailed &&
         mapped.kind === "failed" &&
         mapped.reason === "execution_error"
@@ -400,12 +439,14 @@ async function* stream(
           : mapped;
       }
     }
+    if (held) yield held;
   } catch (err) {
     yield isNotSignedInError(err) || authenticationFailed
       ? { kind: "failed", reason: "not_signed_in", message: NOT_SIGNED_IN_MESSAGE }
       : { kind: "failed", reason: "execution_error", message: errorMessage(err) };
   } finally {
     closed = true;
+    input.close();
     try {
       q.close();
     } catch {

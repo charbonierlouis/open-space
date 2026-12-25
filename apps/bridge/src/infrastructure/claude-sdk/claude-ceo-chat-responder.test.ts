@@ -6,7 +6,7 @@ import {
   type CeoChatHooks,
 } from "../../application/ports/ceo-chat-responder";
 import { chatRequest, recruitmentContext } from "../../testing/ceo-chat-fixtures";
-import type { QueryFn } from "./claude-agent-session-launcher";
+import type { QueryFn, SessionPrompt } from "./claude-agent-session-launcher";
 import type * as CeoChatServerModule from "./ceo-chat-server";
 import { ClaudeCeoChatResponder } from "./claude-ceo-chat-responder";
 import { CEO_CHAT_ALLOWED_TOOLS } from "./ceo-chat-session-options";
@@ -58,7 +58,7 @@ const assistant = (content: unknown[], extra: Record<string, unknown> = {}) => (
 });
 
 function fakeQuery(messages: unknown[], failure?: unknown) {
-  const calls: Array<{ prompt: string; options?: Options; cwdExisted: boolean }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options; cwdExisted: boolean }> = [];
   let closes = 0;
   const queryFn: QueryFn = (params) => {
     calls.push({
