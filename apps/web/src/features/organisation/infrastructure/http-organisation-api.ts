@@ -687,6 +687,10 @@ function toAgentGroup(raw: unknown): AgentGroup | null {
   return { id, officeId, name, memberIds: [...memberIds], createdAt, updatedAt };
 }
 
+/** Champ par champ : rien d'autre qu'une tâche et sa tentative ne part au serveur. */
+const toAliveDto = (alive: readonly AliveSession[]) =>
+  alive.map(({ taskId, attemptId }) => ({ taskId, attemptId }));
+
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
 export class HttpOrganisationApi implements OrganisationApi {
   constructor(
@@ -1130,11 +1134,12 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async claimTasks(
     capacity: number,
+    alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
     const body = await this.send(
       "POST",
       "/api/tasks/dispatch",
-      { capacity },
+      { capacity, ...(alive && { alive: toAliveDto(alive) }) },
       "la réservation a été refusée",
     );
     if (!body.ok) return body;
@@ -1153,7 +1158,7 @@ export class HttpOrganisationApi implements OrganisationApi {
     const body = await this.send(
       "POST",
       "/api/tasks/reconcile",
-      { alive: alive.map(({ taskId, attemptId }) => ({ taskId, attemptId })) },
+      { alive: toAliveDto(alive) },
       "la réconciliation a été refusée",
     );
     if (!body.ok) return body;

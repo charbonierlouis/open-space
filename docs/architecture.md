@@ -3565,6 +3565,16 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (même forme et même plafond que
   `reconcile`) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
   rien n'est libéré.
+  Côté navigateur (#468), `RunTaskExecution` tient cette liste : sessions du snapshot (rejoué compris),
+  plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois relayées) ; `unlinked`
+  la vide. `DispatchTasks` la lit au moment du passage, dans la file série, et omet le champ tant
+  qu'elle est inconnue.
+  Une application de bureau antérieure à #463 peut refuser une commande sans `taskId` : le site ne
+  relie pas ce refus à la tâche et l'étape repartirait à chaque expiration. `RunTaskExecution`
+  compte donc les envois sans réponse par tâche (oubliés à la première réponse et à `unlinked`) : après
+  `MAX_UNANSWERED_LAUNCHES` (3), il n'envoie plus et relaie un refus `invalid_command`, qui met le
+  workflow en pause avec un motif. Le compte est propre à un onglet : recharger la page avant ce
+  plafond le remet à zéro.
   Une étape dont l'agent a disparu ou changé de bureau est mise en pause par la répartition avec un
   motif (relancer suit l'agent dans son bureau). La consommation de chaque étape, échec compris, est
   **cumulée** sur la tâche (`addUsage`) ; un contrôle KO dont la suite est « Terminer » laisse ses
