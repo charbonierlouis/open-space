@@ -1935,6 +1935,28 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   (soit 30 par image) ; ~8 images/s en rendu logiciel (CPU), non représentatif d'un GPU. Le nombre de draw calls
   de géométrie ne dépend plus du nombre de pièces ; seules les étiquettes croissent.
 
+### Ajouter un thème de bureau (#241)
+
+Dans l'interface, un thème s'appelle une « ambiance ». La liste est déclarée trois fois (les contextes ne
+s'importent pas) ; `src/app/ambiance-lists.test.ts` fait échouer la CI au premier oubli. Partir des tests
+(ordre et libellés dans `office-options-view.test.ts`), puis :
+
+1. **Identifiant** : `AMBIANCES` (`organisation/domain/ambiance.ts`) et `ROOM_AMBIANCES`
+   (`office-scene/domain/ambiance-furniture.ts`).
+2. **Migration** : la contrainte `offices_ambiance_check` est générée depuis `AMBIANCES` ; lancer
+   `db:generate`, ne réécrire aucune ligne de `offices`, et tester que les valeurs existantes restent valides.
+3. **Habillage** (`AMBIANCE_STYLES`) : sol, mur, plinthes, fenêtres ou néons, **tapis** (`deskRug`),
+   **décor mural** (`wallDecor`) et **couleurs des postes** (`desk`).
+4. **Mobilier** (`FURNITURE_CATALOG`) : hors des postes et des portes (vérifié par les tests) ; un nouveau
+   type de meuble (`FurnitureKind`) demande aussi son dessin dans `office-scene/ui`.
+5. **Sélecteur** (`AMBIANCE_OPTIONS`, `organisation/ui/office-options-view.ts`) : libellé, couleurs de sol et
+   de mur identiques à la scène (`src/app/ambiance-colors.test.ts`), repère facultatif (`hint`, métier évoqué).
+   La vignette est dessinée à partir de ces couleurs : rien à ajouter au composant.
+6. **Documentation** : le langage ubiquitaire et les invariants de `Office.ambiance` ci-dessus.
+
+Déploiement : la lecture tolérante d'une ambiance inconnue (#439) doit être en production **avant** tout
+nouveau thème, sinon un retour arrière fait planter les pages qui lisent le bureau.
+
 ### Mes bureaux et Construire une pièce (#44)
 
 Remplace le panneau des bureaux de #14 (`OrganisationPanel`, `CreateOfficeForm`, supprimés) par les
@@ -2023,8 +2045,8 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
 - **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
   `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
   `nearest ?? chosen` puis `resolveSlot`.
-- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 × 2 dans une carte, 4 colonnes quand
-  la place y est) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
+- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 colonnes à l'étroit, puis 3 et 5 selon
+  la place ; une carte par thème avec vignette SVG mur, sol et mobilier, #440) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
   plan : toujours visible dans la zone qui défile) ; menu « … » ouvert vers le bas, ou vers le haut si `menuPlacement`
   (pur) mesure que le bas manque de place dans la zone qui défile (`data-modal-scroll`).
 - **Vocabulaire** : le message de `task_in_progress` du domaine dit « projet » (code d'erreur inchangé).
