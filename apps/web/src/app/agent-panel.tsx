@@ -15,7 +15,7 @@ import { QuestionThreadCard } from "@/features/organisation/ui/question-thread-c
 import { questionThreads } from "@/features/organisation/ui/task-question-view";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
 import { useWorkflowRuns } from "@/features/organisation/ui/workflow-runs-provider";
-import { panelStepLine } from "@/features/organisation/ui/workflow-run-view";
+import { isSessionPending, panelStepLine } from "@/features/organisation/ui/workflow-run-view";
 import type { TeamFocusRegistry } from "@/features/organisation/ui/team-focus";
 import { INITIAL_PANEL_TAB, tabAfterCloseAttempt, type PanelTab } from "./agent-panel-state";
 import { agentDay } from "@/features/my-day/domain/day-summary";
@@ -96,6 +96,9 @@ export function AgentPanel({
         updatedAt: task.updatedAt,
         ...(task.usage ? { durationMs: task.usage.durationMs } : {}),
         ...(workflowStep ? { workflowStep } : {}),
+        ...(run && task.status === "in_progress" && isSessionPending(run)
+          ? { notStarted: true }
+          : {}),
         ...(isAwaitingAnswer(task) ? { awaitingAnswer: true } : {}),
       };
     });

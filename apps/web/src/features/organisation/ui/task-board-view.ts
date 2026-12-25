@@ -32,7 +32,7 @@ import {
   type CreatedTaskItem,
 } from "./agent-origin-view";
 import type { UnavailableToolView } from "./tool-link-view";
-import { runCardLine } from "./workflow-run-view";
+import { isSessionPending, runCardLine } from "./workflow-run-view";
 import { routineCardLabel, type RoutineLabelSource } from "./routine-list-view";
 
 /**
@@ -402,15 +402,22 @@ function todoLine(
   );
 }
 
-function runningLine(task: TaskView, live: BoardLive): LineView {
+const STARTING_LINE: LineView = { tone: "info", text: "Démarrage sur l'ordinateur…" };
+
+/** Activités qu'une session démarrée peut seule avoir : les autres peuvent rester de l'étape d'avant. */
+const provesSession = (activity: AgentActivity): boolean =>
+  activity !== "idle" && activity !== "done" && activity !== "error";
+
+function runningLine(task: TaskView, live: BoardLive, sessionPending: boolean): LineView {
   if (live.disconnectedTaskIds.includes(task.id)) {
     return { tone: "alert", text: "Ordinateur déconnecté" };
   }
   if (live.permissions.some((request) => request.taskId === task.id)) return WAITING_LINE;
   const activity = task.agentId === null ? undefined : live.activities[task.agentId];
-  return activity && activity.taskId === task.id
-    ? toActivityLine(activity.activity)
-    : toActivityLine("idle");
+  const own = activity?.taskId === task.id ? activity.activity : undefined;
+  // L'activité en direct peut devancer la relecture de l'exécution : elle l'emporte.
+  if (sessionPending && (own === undefined || !provesSession(own))) return STARTING_LINE;
+  return toActivityLine(own ?? "idle");
 }
 
 function lineFor(
@@ -429,7 +436,7 @@ function lineFor(
     // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
     const awaiting = isAwaitingStep(run);
     if ((!awaiting && run?.status !== "paused") || live.disconnectedTaskIds.includes(task.id)) {
-      return runningLine(task, live);
+      return runningLine(task, live, run !== undefined && isSessionPending(run));
     }
     // Étape en attente : dire ce qui la retient ; sinon la ligne du workflow suffit (projet compris).
     const launchable =

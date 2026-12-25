@@ -865,13 +865,17 @@ describe("workflows sur le tableau (#75)", () => {
       history: [runHistoryFixture({ agentId: "camille" })],
       ...override,
     });
-  const withRuns = (tasks: Parameters<typeof view>[0], runs: Record<string, unknown>) =>
+  const withRuns = (
+    tasks: Parameters<typeof view>[0],
+    runs: Record<string, unknown>,
+    override: Partial<BoardLive> = {},
+  ) =>
     taskBoardView({
       tasks,
       offices: [studio, data],
       agents,
       officeFilter: null,
-      live: offline,
+      live: live(override),
       runs: runs as never,
     })
       .columns.flatMap((column) => column.cards)
@@ -934,6 +938,33 @@ describe("workflows sur le tableau (#75)", () => {
       tone: "live",
       text: "Au travail…",
     });
+  });
+
+  const reserved = (override = {}) => ({ run: runFor("run", { launched: false, ...override }) });
+  const starting = { tone: "info", text: "Démarrage sur l'ordinateur…" };
+
+  it("étape réservée mais pas démarrée (#467) : « Démarrage sur l'ordinateur… »", () => {
+    expect(withRuns([running()], reserved()).line).toEqual(starting);
+  });
+
+  it.each(["idle", "done", "error"] as const)(
+    "étape réservée : une activité « %s » restée de l'étape précédente ne compte pas",
+    (activity) => {
+      const activities = { camille: { agentId: "camille", taskId: "run", activity } };
+      expect(withRuns([running()], reserved(), { activities }).line).toEqual(starting);
+    },
+  );
+
+  it("étape réservée : l'activité de la session s'affiche dès qu'elle arrive", () => {
+    const activities = {
+      camille: { agentId: "camille", taskId: "run", activity: "thinking" as const },
+    };
+    expect(withRuns([running()], reserved(), { activities }).line?.text).toBe("Réfléchit…");
+  });
+
+  it("étape réservée, ordinateur déconnecté : le texte ne change pas", () => {
+    const override = { disconnectedTaskIds: ["run"] };
+    expect(withRuns([running()], reserved(), override).line?.text).toBe("Ordinateur déconnecté");
   });
 
   it("une tâche en cours dont la dernière exécution est finie (redemandée puis refaite hors workflow) : pas de suivi", () => {
