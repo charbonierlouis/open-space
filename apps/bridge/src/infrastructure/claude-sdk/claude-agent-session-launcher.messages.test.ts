@@ -11,6 +11,7 @@ function engine() {
   let wake: () => void = () => {};
   let inputClosed = false;
   let options: Options | undefined;
+  let interrupts = 0;
   const queryFn: QueryFn = (params) => {
     options = params.options;
     void (async () => {
@@ -26,7 +27,13 @@ function engine() {
         await new Promise<void>((resolve) => (wake = resolve));
       }
     }
-    return Object.assign(gen(), { close: () => {} }) as unknown as Query;
+    return Object.assign(gen(), {
+      close: () => {},
+      interrupt: () => {
+        interrupts += 1;
+        return Promise.reject(new Error("déjà arrêté"));
+      },
+    }) as unknown as Query;
   };
   return {
     queryFn,
@@ -37,6 +44,9 @@ function engine() {
     },
     get inputClosed() {
       return inputClosed;
+    },
+    get interrupts() {
+      return interrupts;
     },
     get options() {
       return options;
@@ -57,8 +67,9 @@ const flush = async () => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function start() {
+function start(resume?: string) {
   const e = engine();
+  const conversations: string[] = [];
   const session = new ClaudeAgentSessionLauncher(e.queryFn).launch(
     {
       spec: {
@@ -75,8 +86,9 @@ function start() {
       tools: [],
       unavailableTools: [],
       browser: false,
+      ...(resume === undefined ? {} : { resume }),
     },
-    callbacks,
+    { ...callbacks, conversationStarted: (id) => conversations.push(id) },
     new AbortController().signal,
   );
   const out: SessionMessage[] = [];
@@ -85,7 +97,7 @@ function start() {
     for await (const m of session) out.push(m);
     ended = true;
   })();
-  return { e, session, out, ended: () => ended };
+  return { e, session, out, conversations, ended: () => ended };
 }
 
 const init = (capabilities: string[] = ["msg_lifecycle_v1"]) => ({
@@ -212,5 +224,35 @@ describe("ClaudeAgentSessionLauncher — messages pendant la tâche (#420)", () 
     await flush();
     expect(out).toMatchObject([{ kind: "failed", reason: "max_turns" }]);
     expect(ended()).toBe(true);
+  });
+});
+
+describe("ClaudeAgentSessionLauncher — pause et reprise (#422)", () => {
+  it("transmet la conversation à reprendre, seulement s'il y en a une", () => {
+    expect(start("conv-1").e.options!.resume).toBe("conv-1");
+    expect(start().e.options!).not.toHaveProperty("resume");
+  });
+
+  it("annonce la conversation une fois l'échange commencé, pas au seul démarrage", async () => {
+    const { e, conversations } = start();
+    e.emit(init());
+    await flush();
+    expect(conversations).toEqual([]);
+    const reply = {
+      type: "assistant",
+      session_id: "s1",
+      parent_tool_use_id: null,
+      message: { content: [{ type: "text", text: "a" }] },
+    };
+    e.emit(reply, reply);
+    await flush();
+    expect(conversations).toEqual(["s1"]);
+  });
+
+  it("interrompt le moteur sans jamais lever, même s'il est déjà arrêté", async () => {
+    const { e, session } = start();
+    session.interrupt();
+    await flush();
+    expect(e.interrupts).toBe(1);
   });
 });
