@@ -26,6 +26,21 @@ function fakeFetch(respond: (url: string, init?: RequestInit) => Response) {
   return { fetchFn, calls };
 }
 
+describe("HttpWorkflowRunApi : étape refusée par l'ordinateur (#466)", () => {
+  it("garde la trace du refus ; toute autre valeur que `true` est ignorée", async () => {
+    const entry = runHistoryFixture({ issue: "failed", finishedAt: 2, failure: "refusé" });
+    const read = async (invalidCommand: unknown) => {
+      const { fetchFn } = fakeFetch(() =>
+        json(200, { run: { ...run, history: [{ ...entry, invalidCommand }] } }),
+      );
+      const result = await new HttpWorkflowRunApi(fetchFn).get("t");
+      return result.ok ? result.value?.history : null;
+    };
+    expect(await read(true)).toEqual([{ ...entry, invalidCommand: true }]);
+    expect(await read("oui")).toEqual([entry]);
+  });
+});
+
 describe("HttpWorkflowRunApi : exécution lancée par un agent (#213)", () => {
   const startedByAgent = { agentId: "agent-2", sourceTaskId: "task-9", requestId: "req-1" };
 

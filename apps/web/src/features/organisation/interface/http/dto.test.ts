@@ -235,6 +235,26 @@ describe("DTO JSON", () => {
     expect(launched(record(7), record(null))).toBe(false);
   });
 
+  it("expose qu'une étape a été refusée par l'ordinateur, seulement dans ce cas (#466)", () => {
+    const record = {
+      stepId: "write",
+      agentId: "agent-1",
+      attemptId: "attempt-1",
+      startedAt: 1,
+      finishedAt: 2,
+      issue: "failed" as const,
+      result: null,
+      resultTruncated: false,
+      verdict: null,
+      failure: "refusé",
+      launchedAt: null,
+    };
+    const run = workflowRunFixture({ history: [record, { ...record, invalidCommand: true }] });
+    const [other, refused] = workflowRunDto(run).history;
+    expect(other).not.toHaveProperty("invalidCommand");
+    expect(refused).toMatchObject({ invalidCommand: true });
+  });
+
   it("expose le lien d'une tâche avec sa routine (#122)", () => {
     const routine = { routineId: "routine-1", dueAt: 7_000, manual: true };
     expect(taskDto(taskFixture({ routine }))).toMatchObject({ routine });

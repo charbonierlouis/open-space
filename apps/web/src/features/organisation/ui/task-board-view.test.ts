@@ -510,6 +510,12 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     expect(c.actions.retry).toBe(true);
   });
 
+  it("commande refusée : le préfixe technique du bridge n'est pas montré", () => {
+    const message = "commande invalide : task.assign : prompt requis";
+    const c = failed({ kind: "rejected", reason: "invalid_command", message });
+    expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche : prompt requis.");
+  });
+
   it("commande refusée sans motif : la phrase reste lisible", () => {
     const c = failed({ kind: "rejected", reason: "invalid_command", message: "  " });
     expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche.");
