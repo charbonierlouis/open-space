@@ -36,9 +36,15 @@ export const RUNNING_ELSEWHERE_MESSAGE =
 /** Message de l'échec « lost » (session perdue : ordinateur déconnecté). */
 export const LOST_SESSION_MESSAGE = "Ordinateur déconnecté : la session a été perdue.";
 
+/**
+ * Motif d'un refus : ceux du bridge, plus `invalid_command`, propre au site (le bridge a répondu
+ * `error` à une commande qu'il juge invalide ; il n'émet pas ce motif dans le protocole).
+ */
+export type RejectionReason = TaskRejectionReason | "invalid_command";
+
 export type TaskFailure =
   | { readonly kind: "failed"; readonly reason: TaskFailureReason; readonly message: string }
-  | { readonly kind: "rejected"; readonly reason: TaskRejectionReason; readonly message: string }
+  | { readonly kind: "rejected"; readonly reason: RejectionReason; readonly message: string }
   /**
    * La session a disparu sans fin relayée (bridge arrêté, ordinateur éteint) : voir `loseTask`.
    * `attemptId` conserve la tentative déclarée perdue : si elle tournait en réalité, son `started`
@@ -171,7 +177,7 @@ export type Task = Readonly<SharedTask> &
 export type TaskView = Omit<Task, "attempt">;
 
 /** Refus passagers du bridge : la répartition réessaie seule (sinon il faut un `retry`). */
-const TRANSIENT_REJECTIONS: readonly TaskRejectionReason[] = ["agent_busy", "capacity_reached"];
+const TRANSIENT_REJECTIONS: readonly RejectionReason[] = ["agent_busy", "capacity_reached"];
 
 /** Refus qui passe tout seul (agent occupé, capacité atteinte). */
 export const isTransientRejection = (failure: TaskFailure): boolean =>
@@ -680,7 +686,7 @@ export function failTask(
  */
 export function rejectTask(
   task: Task,
-  input: { agentId: Id; attemptId: Id; reason: TaskRejectionReason; message: string },
+  input: { agentId: Id; attemptId: Id; reason: RejectionReason; message: string },
   now: number,
 ): Result<Task, OrganisationError> {
   if (task.status !== "todo" || !ownsAttempt(task, input.agentId, input.attemptId)) {

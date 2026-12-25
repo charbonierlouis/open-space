@@ -60,6 +60,31 @@ describe("HttpWorkflowRunApi : exécution lancée par un agent (#213)", () => {
   });
 });
 
+describe("HttpWorkflowRunApi : démarrage de l'étape (#464)", () => {
+  const read = (body: unknown) =>
+    new HttpWorkflowRunApi(fakeFetch(() => json(200, { run: body })).fetchFn).get("t");
+
+  it("lit une étape réservée, pas encore démarrée", async () => {
+    expect(await read({ ...run, launched: false })).toMatchObject({
+      ok: true,
+      value: { launched: false },
+    });
+  });
+
+  it("un serveur plus ancien n'envoie pas le champ : étape tenue pour démarrée", async () => {
+    const { launched: _none, ...legacy } = run;
+    void _none;
+    expect(await read(legacy)).toMatchObject({ ok: true, value: { launched: true } });
+  });
+
+  it("un champ mal formé rend la réponse illisible", async () => {
+    expect(await read({ ...run, launched: "oui" })).toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+  });
+});
+
 describe("HttpWorkflowRunApi.launch : POST /api/tasks/:id/workflow", () => {
   it("envoie le workflow seul (aucun agent) et renvoie l'exécution", async () => {
     const { fetchFn, calls } = fakeFetch(() => json(201, { run }));

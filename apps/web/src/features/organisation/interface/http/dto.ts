@@ -342,6 +342,8 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
   currentStepId: run.currentStepId,
   /** L'étape courante attend d'être envoyée à l'ordinateur. */
   awaitingDispatch: isAwaitingDispatch(run),
+  /** Le bridge a confirmé le démarrage de la session de la dernière étape réservée. */
+  launched: run.history.at(-1)?.launchedAt != null,
   /** L'exécution explique encore la tâche (`isCurrentRun`) ; faux : une ancienne exécution. */
   current,
   loops: run.loops,

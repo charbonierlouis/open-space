@@ -1,10 +1,7 @@
-import {
-  TASK_FAILURE_REASONS,
-  type TaskFailureReason,
-  type TaskRejectionReason,
-} from "@open-space/shared/domain";
+import { TASK_FAILURE_REASONS, type TaskFailureReason } from "@open-space/shared/domain";
 import { z } from "zod";
 import { readStepVerdict } from "../../domain/step-verdict";
+import type { RejectionReason } from "../../domain/task";
 import type { TaskLifecycleEvent } from "../../domain/task-lifecycle";
 
 // Relais des fins de session : le navigateur reçoit les `BridgeEvent` du bridge et renvoie ceux du
@@ -15,13 +12,15 @@ const id = z.uuid();
 const taskRef = { taskId: id, agentId: id, attemptId: id };
 
 // Énumérations du protocole (contracts/protocol.ts) : si elles changent, ce typage l'impose ici.
+// Exception : `invalid_command`, motif propre au site (voir `RejectionReason`).
 const failureReasons = TASK_FAILURE_REASONS satisfies readonly TaskFailureReason[];
 const rejectionReasons = [
   "agent_busy",
   "task_already_running",
   "capacity_reached",
   "invalid_working_directory",
-] as const satisfies readonly TaskRejectionReason[];
+  "invalid_command",
+] as const satisfies readonly RejectionReason[];
 
 const usage = z.strictObject({
   inputTokens: z.number(),

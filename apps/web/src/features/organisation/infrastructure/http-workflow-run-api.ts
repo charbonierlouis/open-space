@@ -78,6 +78,9 @@ function toStartedByAgent(raw: unknown): { value: WorkflowRunView["startedByAgen
 function toRun(raw: unknown): WorkflowRunView | null {
   if (!isObject(raw) || !Array.isArray(raw.steps) || !Array.isArray(raw.history)) return null;
   const { id, taskId, workflowId, currentStepId, status, stopReason } = raw;
+  // Absent : serveur plus ancien (déploiement en cours), l'étape est tenue pour démarrée.
+  const launched = raw.launched ?? true;
+  if (typeof launched !== "boolean") return null;
   if (![id, taskId, workflowId, currentStepId].every(isString)) return null;
   if (!STATUSES.includes(status as WorkflowRunStatus)) return null;
   if (!(stopReason === null || STOP_REASONS.includes(stopReason as StopReason))) return null;
@@ -99,6 +102,7 @@ function toRun(raw: unknown): WorkflowRunView | null {
     stopMessage: raw.stopMessage,
     pauseMessage: raw.pauseMessage,
     awaitingDispatch: raw.awaitingDispatch,
+    launched,
     current: raw.current,
     loops: raw.loops as number,
     maxLoops: raw.maxLoops as number,

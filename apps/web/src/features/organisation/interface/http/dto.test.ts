@@ -212,6 +212,29 @@ describe("DTO JSON", () => {
     expect(workflowRunDto(workflowRunFixture()).startedByAgent).toBeNull();
   });
 
+  it("expose si l'étape courante a démarré sur l'ordinateur (#464)", () => {
+    const record = (launchedAt: number | null) => ({
+      stepId: "write",
+      agentId: "agent-1",
+      attemptId: "attempt-1",
+      startedAt: 1,
+      finishedAt: null,
+      issue: "running" as const,
+      result: null,
+      resultTruncated: false,
+      verdict: null,
+      failure: null,
+      launchedAt,
+    });
+    const launched = (...history: ReturnType<typeof record>[]) =>
+      workflowRunDto(workflowRunFixture({ history })).launched;
+
+    expect(launched()).toBe(false);
+    expect(launched(record(null))).toBe(false);
+    expect(launched(record(7))).toBe(true);
+    expect(launched(record(7), record(null))).toBe(false);
+  });
+
   it("expose le lien d'une tâche avec sa routine (#122)", () => {
     const routine = { routineId: "routine-1", dueAt: 7_000, manual: true };
     expect(taskDto(taskFixture({ routine }))).toMatchObject({ routine });
