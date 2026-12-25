@@ -3560,6 +3560,10 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (même forme et même plafond que
   `reconcile`) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
   rien n'est libéré.
+  Côté navigateur (#468), `RunTaskExecution` tient cette liste : sessions du snapshot (rejoué compris),
+  plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois relayées) ; `unlinked`
+  la vide. `DispatchTasks` la lit au moment du passage, dans la file série, et omet le champ tant
+  qu'elle est inconnue.
   Une étape dont l'agent a disparu ou changé de bureau est mise en pause par la répartition avec un
   motif (relancer suit l'agent dans son bureau). La consommation de chaque étape, échec compris, est
   **cumulée** sur la tâche (`addUsage`) ; un contrôle KO dont la suite est « Terminer » laisse ses

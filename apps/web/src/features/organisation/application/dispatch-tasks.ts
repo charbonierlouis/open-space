@@ -1,3 +1,4 @@
+import type { AliveSession } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 import type { SerialQueue } from "./serial-queue";
 import {
@@ -28,6 +29,7 @@ import {
  */
 export class DispatchTasks {
   private capacity: number | null = null;
+  private alive: () => readonly AliveSession[] | null = () => null;
   private running: Promise<void> | null = null;
   private again = false;
   private cancelPoll: (() => void) | null = null;
@@ -41,8 +43,12 @@ export class DispatchTasks {
     private readonly gate: DispatchGate = OPEN_GATE,
   ) {}
 
-  /** Ouvre la répartition avec la capacité annoncée par l'ordinateur et démarre le passage périodique. */
-  open(capacity: number): void {
+  /**
+   * Ouvre la répartition avec la capacité annoncée par l'ordinateur et démarre le passage périodique.
+   * `alive` est lue à chaque passage ; `null` : sessions inconnues, le champ n'est pas envoyé.
+   */
+  open(capacity: number, alive: () => readonly AliveSession[] | null = () => null): void {
+    this.alive = alive;
     this.setCapacity(Math.min(capacity, MAX_DISPATCH_CAPACITY));
     this.armPoll();
   }
@@ -97,7 +103,9 @@ export class DispatchTasks {
       if (capacity === null) return;
       // Limite d'utilisation atteinte (#15) : rien n'est réservé, le prochain passage réessaie.
       if (this.gate.isPaused()) return;
-      const claimed = await this.api.claimTasks(capacity).catch(() => null);
+      // Lues ici, une fois la file libre : les démarrages déjà reçus sont écrits et annoncés.
+      const alive = this.alive() ?? undefined;
+      const claimed = await this.api.claimTasks(capacity, alive).catch(() => null);
       if (!claimed || !claimed.ok) return;
       for (const assignment of claimed.value) {
         if (!this.link.launch(assignment)) return;

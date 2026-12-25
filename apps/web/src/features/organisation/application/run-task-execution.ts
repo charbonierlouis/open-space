@@ -3,7 +3,22 @@ import type { DispatchTasks } from "./dispatch-tasks";
 import type { ReconcileTaskExecution } from "./reconcile-task-execution";
 import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import type { SerialQueue } from "./serial-queue";
-import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
+import {
+  MAX_DISPATCH_CAPACITY,
+  type ExecutionNotice,
+  type TaskExecutionLink,
+} from "./task-execution";
+
+/** Une session par tâche (la plus récente gagne), au plus le plafond accepté par le serveur. */
+function withSessions(
+  known: readonly AliveSession[],
+  added: readonly AliveSession[],
+): AliveSession[] {
+  const byTask = new Map(
+    [...known, ...added].map(({ taskId, attemptId }) => [taskId, { taskId, attemptId }]),
+  );
+  return [...byTask.values()].slice(-MAX_DISPATCH_CAPACITY);
+}
 
 /**
  * Chef d'orchestre de l'exécution des tâches côté navigateur : écoute le lien vers l'ordinateur et
@@ -15,12 +30,17 @@ import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
  *  - started / completed / failed / question / rejected : relais en série ; une fin relayée (réussie,
  *    en échec ou sur une question : l'agent est libre) relance la répartition, jamais un refus ni un démarrage ;
  *  - unlinked : répartition fermée.
+ *
+ * La liste des sessions vivantes (instantané, plus les démarrages, moins les fins) accompagne chaque
+ * passage de répartition : le serveur ne libère jamais une étape qui y figure.
  */
 export class RunTaskExecution {
   /** Numéro de la connexion courante (change au snapshot et à la perte du lien). */
   private generation = 0;
   /** Démarrages vus sur la connexion courante depuis son snapshot. */
   private startedSince: AliveSession[] = [];
+  /** Sessions vivantes sur l'ordinateur ; `null` tant qu'aucun instantané n'est connu. */
+  private alive: AliveSession[] | null = null;
 
   constructor(
     private readonly link: TaskExecutionLink,
@@ -45,6 +65,7 @@ export class RunTaskExecution {
       unsubscribe();
       this.generation += 1;
       this.startedSince = [];
+      this.alive = null;
       this.dispatch.close();
       this.relay.stop();
     };
@@ -69,6 +90,7 @@ export class RunTaskExecution {
       case "unlinked":
         this.generation += 1;
         this.startedSince = [];
+        this.alive = null;
         this.dispatch.close();
         return;
       case "snapshot": {
@@ -76,20 +98,24 @@ export class RunTaskExecution {
           // Snapshot rejoué à un abonné tardif : vieux de toute la connexion. Il ne dit que la
           // capacité ; relayer ses fins ou réconcilier sur lui déclarerait perdues des tâches
           // démarrées depuis.
-          this.dispatch.open(notice.capacity);
+          this.alive = withSessions(notice.running, this.alive ?? []);
+          this.openDispatch(notice.capacity);
           await this.dispatch.request();
           return;
         }
         const generation = ++this.generation;
         this.startedSince = [];
+        this.alive = withSessions([], notice.running);
         this.dispatch.close();
         await this.queue.run(() => this.reconcile.execute(notice, () => this.startedSince));
         if (generation !== this.generation) return;
-        this.dispatch.open(notice.capacity);
+        this.openDispatch(notice.capacity);
         await this.dispatch.request();
         return;
       }
       case "started":
+        // Avant tout `await` : un passage déjà en file doit la voir.
+        if (this.alive) this.alive = withSessions(this.alive, [notice]);
         this.startedSince.push({ taskId: notice.taskId, attemptId: notice.attemptId });
         await this.relay.relay(notice);
         return;
@@ -97,6 +123,9 @@ export class RunTaskExecution {
       case "failed":
       case "question": {
         const relayed = await this.relay.relay(notice);
+        // Retirée seulement une fois sa fin traitée : un passage en file avant elle la voit encore.
+        this.alive =
+          this.alive?.filter((session) => session.attemptId !== notice.attemptId) ?? null;
         if (relayed !== "failed") await this.dispatch.request();
         return;
       }
@@ -104,5 +133,9 @@ export class RunTaskExecution {
         await this.relay.relay(notice);
         return;
     }
+  }
+
+  private openDispatch(capacity: number): void {
+    this.dispatch.open(capacity, () => this.alive);
   }
 }
