@@ -559,7 +559,9 @@ WebSocket écoutant encore à ce moment-là.
 - `interface/ws/command-parser.ts` : message non fiable → commande applicative validée
   (`ParsedCommand`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
 - `interface/ws/command-dispatcher.ts` : commande → cas d'usage (tronque la raison d'un refus de
-  permission, répond à l'émetteur seul en cas d'erreur).
+  permission, répond à l'émetteur seul en cas d'erreur). Une commande invalide écrit une ligne de
+  journal (#463) : motif et `taskId` s'il est lisible (coupé, caractères de contrôle neutralisés),
+  jamais le contenu de la commande.
 - `interface/ws/event-mapper.ts` : `DomainEvent` → `BridgeEvent` (troncature, neutralisation des
   caractères de contrôle, titre/détail des demandes).
 

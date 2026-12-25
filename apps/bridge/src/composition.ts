@@ -534,6 +534,7 @@ export async function composeBridge(
     logger,
   });
   const dispatcher = new CommandDispatcher({
+    logger,
     ...core,
     linkTool: tools.linkTool,
     checkTools: tools.checkTools,
