@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { dispatchView } from "./dispatch";
-import { agentFixture, taskFixture } from "../../../testing/organisation-fixtures";
+import {
+  agentFixture,
+  taskFixture,
+  workflowRunFixture,
+} from "../../../testing/organisation-fixtures";
 import { DISPATCH_LEASE_MS, MAX_TASK_RESULT_LENGTH } from "./task";
 import {
+  abandonStaleStep,
   addUsage,
   advanceWorkflowTask,
   beginWorkflowTask,
@@ -183,5 +188,49 @@ describe("addUsage", () => {
     expect(addUsage(null, usage(2))).toEqual(usage(2));
     expect(addUsage(usage(2), null)).toEqual(usage(2));
     expect(addUsage(null, null)).toBeNull();
+  });
+});
+
+describe("abandonStaleStep : étape réservée jamais démarrée (#465)", () => {
+  const record = {
+    stepId: "write",
+    agentId: "agent-1",
+    attemptId: "att-1",
+    startedAt: 0,
+    finishedAt: null,
+    issue: "running" as const,
+    result: null,
+    resultTruncated: false,
+    verdict: null,
+    failure: null,
+    launchedAt: null,
+  };
+  const task = taskFixture({ status: "in_progress", attempt: { id: "att-1", claimedAt: 0 } });
+  const run = workflowRunFixture({ currentAttemptId: "att-1", history: [record] });
+  const expired = DISPATCH_LEASE_MS;
+
+  it("libère la tentative à l'expiration de la réservation", () => {
+    expect(abandonStaleStep(task, run, expired)).toMatchObject({
+      task: { status: "in_progress", attempt: null, updatedAt: expired },
+      run: { currentAttemptId: null, history: [], updatedAt: expired },
+    });
+  });
+
+  it("rend une étape de groupe à son groupe", () => {
+    const held = { ...task, groupId: "devs" };
+    expect(abandonStaleStep(held, run, expired)?.task).toMatchObject({
+      agentId: null,
+      groupId: "devs",
+    });
+  });
+
+  it.each([
+    ["réservation valide", task, run, expired - 1],
+    ["étape démarrée", task, { ...run, history: [{ ...record, launchedAt: 1 }] }, expired],
+    ["aucune tentative en cours", task, { ...run, currentAttemptId: null }, expired],
+    ["workflow en pause", task, { ...run, status: "paused" as const }, expired],
+    ["tâche sans réservation", { ...task, attempt: null }, run, expired],
+  ])("%s : rien", (_case, t, r, now) => {
+    expect(abandonStaleStep(t, r, now)).toBeNull();
   });
 });

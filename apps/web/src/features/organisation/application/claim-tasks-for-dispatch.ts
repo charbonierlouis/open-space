@@ -15,12 +15,13 @@ import {
 import type { OrganisationError } from "../domain/errors";
 import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
-import { claimTask, type Task } from "../domain/task";
+import { claimTask, type AliveSession, type Task } from "../domain/task";
 import type { TaskProvenance, WorkflowProvenance } from "../domain/task-prompt";
 import { effectiveTools } from "../domain/tool-access";
 import { stepAssignment } from "../domain/workflow-engine";
 import {
   authorToAvoid,
+  hasLiveAttempt,
   isAwaitingDispatch,
   isRunActive,
   stepAgentProblem,
@@ -29,7 +30,7 @@ import {
   type WorkflowRun,
 } from "../domain/workflow-run";
 import type { Workflow } from "../domain/workflow";
-import { claimWorkflowStep } from "../domain/workflow-task";
+import { abandonStaleStep, claimWorkflowStep } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
@@ -54,6 +55,9 @@ import { recordActivity } from "./record-activity";
  * bureau, capacité) puis réservée sous une nouvelle tentative, avec le prompt de l'étape. Une
  * exécution en pause, ou dont la session tourne, n'est jamais proposée ; la pause n'occupe ni agent
  * ni capacité. Une étape confiée à un groupe (#417) reçoit ici son agent, inscrit dans l'historique.
+ *
+ * Étape réservée jamais démarrée (#465) : à l'expiration de sa réservation, elle est libérée avant la
+ * sélection et peut repartir dans le même passage, sauf si sa tentative figure dans `alive`.
  */
 export class ClaimTasksForDispatch {
   constructor(
@@ -62,8 +66,14 @@ export class ClaimTasksForDispatch {
     private readonly clock: Clock,
   ) {}
 
-  /** `announced` : capacité de l'ordinateur relié, annoncée par le navigateur. */
-  execute(announced: number): Promise<Result<TaskAssignment[], OrganisationError>> {
+  /**
+   * `announced` : capacité de l'ordinateur relié, annoncée par le navigateur. `alive` : sessions
+   * vivantes qu'il connaît ; absent (ancien onglet), aucune étape n'est libérée.
+   */
+  execute(
+    announced: number,
+    alive?: readonly AliveSession[],
+  ): Promise<Result<TaskAssignment[], OrganisationError>> {
     return this.uow.run(async (tx) => {
       await tx.tasks.lockDispatch();
       const capacity = dispatchCapacity(await tx.agentLimit.get(), announced);
@@ -75,6 +85,7 @@ export class ClaimTasksForDispatch {
       const runs = new Map<string, WorkflowRun>(
         (await tx.workflowRuns.listActive()).map((run) => [run.taskId, run]),
       );
+      if (alive) await this.releaseStaleSteps(tx, runs, alive, now);
       const groups = await tx.agentGroups.list();
       const inProgress = await tx.tasks.list({ status: "in_progress" });
       // Une étape dont l'agent a disparu ou changé de bureau ne partirait jamais : pause avec un motif.
@@ -161,6 +172,30 @@ export class ClaimTasksForDispatch {
       }
       return ok(assignments);
     });
+  }
+
+  /**
+   * Libère les étapes réservées jamais démarrées dont la réservation a expiré, sur l'état relu sous
+   * le verrou de la tâche ; `runs` reçoit leur nouvel état.
+   */
+  private async releaseStaleSteps(
+    tx: OrganisationTransaction,
+    runs: Map<string, WorkflowRun>,
+    alive: readonly AliveSession[],
+    now: number,
+  ): Promise<void> {
+    for (const run of [...runs.values()]) {
+      if (!hasLiveAttempt(run) || run.history.at(-1)?.launchedAt != null) continue;
+      if (alive.some((session) => session.attemptId === run.currentAttemptId)) continue;
+      const task = await tx.tasks.getForUpdate(run.taskId);
+      const current = await tx.workflowRuns.getActiveByTask(run.taskId);
+      if (!task || !current || current.currentAttemptId !== run.currentAttemptId) continue;
+      const released = abandonStaleStep(task, current, now);
+      if (!released) continue;
+      await tx.workflowRuns.save(released.run);
+      await tx.tasks.save(released.task);
+      runs.set(run.taskId, released.run);
+    }
   }
 
   /**
