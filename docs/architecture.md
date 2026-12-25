@@ -2432,6 +2432,17 @@ snapshot suivant, ce qui rattrape ce qui n'a pas été écrit. L'arrêt n'est **
 `start()` reprend le relais (`resume()`) et repart d'un état propre, car React (StrictMode au
 montage en dev, Fast Refresh) rappelle `start()` sur la même instance après le nettoyage.
 
+**Commande refusée (#466).** Le bridge répond à un `task.assign` invalide par un `error` qui porte le
+`taskId`, sans `attemptId` ni `agentId`. `BridgeTaskExecutionLink` retient donc
+`taskId → { agentId, attemptId }` pour chaque envoi parti, et traduit un `error` **sans `requestId`**
+sur une tâche retenue en notice `rejected` de motif `invalid_command`, relayée comme un
+`task.rejected` (refus bloquant : pas de renvoi automatique). L'envoi est oublié à la première réponse
+sur cette tentative (`task.started`, refus, fin, snapshot qui la cite) et à `unlinked` ; tout autre
+`error` reste ignoré. La carte montre la même phrase, coupée (`refusedCommandText`), pour une tâche
+simple et pour une étape de workflow : le motif entier reste dans `pauseMessage`, et l'entrée
+d'historique de l'étape porte `invalidCommand: true` (`jsonb`, sans migration ; absent sur les
+anciennes entrées, dont le motif s'affiche tel quel). Un refus sans `taskId` (ancienne application de bureau) ne peut pas être relié.
+
 **Réconciliation** (à chaque `bridge.snapshot`, dans la file série des relais) : 1. relayer chaque
 fin rejouée (avec rejeu) ; 2. relayer un `task.started` pour chaque session en cours ; 3.
 `reconcile(alive)` avec `alive` = sessions du snapshot + démarrages vus sur la connexion depuis (lus au

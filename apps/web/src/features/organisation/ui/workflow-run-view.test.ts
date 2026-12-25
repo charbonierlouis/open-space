@@ -76,6 +76,44 @@ describe("résumé de la carte : l'étape en cours, son agent et le tour de corr
     );
   });
 
+  describe("en pause sur une commande refusée par l'ordinateur (#466)", () => {
+    const refused = (message: string) =>
+      workflowRunViewFixture({
+        status: "paused",
+        pauseMessage: message,
+        history: [
+          runHistoryFixture({
+            issue: "failed",
+            finishedAt: 2,
+            failure: message,
+            invalidCommand: true,
+          }),
+        ],
+      });
+
+    it("dit qui refuse et pourquoi, sans le préfixe technique", () => {
+      expect(
+        runCardLine(refused("commande invalide : task.assign : prompt requis"), agents)?.text,
+      ).toBe(
+        "En pause à l'étape 1 sur 3 : Écrire (Ada). L'ordinateur a refusé cette tâche : prompt requis.",
+      );
+    });
+
+    it("coupe un motif long", () => {
+      const text = runCardLine(refused("mot ".repeat(2_000)), agents)?.text ?? "";
+      expect(text).toContain("L'ordinateur a refusé cette tâche : mot");
+      expect(text.endsWith("…")).toBe(true);
+      expect(text.length).toBeLessThan(250);
+    });
+
+    it("une pause venue ensuite d'un autre motif garde son propre texte", () => {
+      const run = { ...refused("prompt requis"), pauseMessage: "Le groupe est vide." };
+      expect(runCardLine(run, agents)?.text).toBe(
+        "En pause à l'étape 1 sur 3 : Écrire (Ada). Le groupe est vide.",
+      );
+    });
+  });
+
   it("exécution terminée ou arrêtée : pas de ligne de suivi", () => {
     expect(runCardLine(workflowRunViewFixture({ status: "completed" }), agents)).toBeNull();
     expect(

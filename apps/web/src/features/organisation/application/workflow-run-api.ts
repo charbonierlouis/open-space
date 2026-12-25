@@ -17,6 +17,8 @@ export interface RunHistoryEntry {
   readonly resultTruncated: boolean;
   readonly verdict: StepVerdict | null;
   readonly failure: string | null;
+  /** L'ordinateur a refusé la commande de cette étape (`invalid_command`) ; absent sinon. */
+  readonly invalidCommand?: true;
 }
 
 /**
