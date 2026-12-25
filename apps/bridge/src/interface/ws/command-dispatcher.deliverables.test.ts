@@ -7,6 +7,7 @@ import type { WorkspaceEvent } from "../../domain/workspace/events";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertConnectorDeps,
@@ -36,6 +37,7 @@ function setup() {
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

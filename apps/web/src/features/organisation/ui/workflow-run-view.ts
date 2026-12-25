@@ -4,6 +4,7 @@ import { dispatchWaitReason } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import { groupOfStep, type WorkflowStep } from "../domain/workflow";
 import { clockLabel } from "./clock-label";
+import { refusedCommandText } from "./refused-command";
 import { groupLabel, type KnownGroups } from "./workflow-agents";
 import { stepNumber } from "./workflow-step-order";
 
@@ -34,6 +35,18 @@ const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("fr") + te
 /** « Tour de correction 1/3 » dès qu'un contrôle a renvoyé le travail en arrière ; nul avant. */
 export const loopLabel = (run: Pick<WorkflowRunView, "loops" | "maxLoops">): string | null =>
   run.loops > 0 ? `Tour de correction ${run.loops}/${run.maxLoops}` : null;
+
+/**
+ * Motif de la pause ; nul sans motif. Une commande refusée par l'ordinateur (#466) reprend la phrase des
+ * tâches simples ; une pause décidée ensuite (groupe vidé…) garde son propre texte.
+ */
+function pauseReason(run: WorkflowRunView): string | null {
+  if (!run.pauseMessage) return null;
+  const last = run.history.at(-1);
+  return last?.invalidCommand && last.failure === run.pauseMessage
+    ? refusedCommandText(run.pauseMessage)
+    : run.pauseMessage;
+}
 
 const isActive = (run: WorkflowRunView) => run.status === "running" || run.status === "paused";
 
@@ -82,8 +95,11 @@ export function runCardLine(
   const position = stepPosition(run, run.currentStepId);
   const agent = currentHolder(run, agents, groups);
   if (run.status === "paused") {
-    const reason = run.pauseMessage ? ` ${run.pauseMessage}` : "";
-    return { tone: "alert", text: `En pause à l'${position} (${agent}).${reason}` };
+    const reason = pauseReason(run);
+    return {
+      tone: "alert",
+      text: `En pause à l'${position} (${agent}).${reason ? ` ${reason}` : ""}`,
+    };
   }
   const parts = [capitalize(position), agent];
   // Même raison d'attente que les tâches à faire (#138) : le projet du bureau passe avant le lancement.

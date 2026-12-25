@@ -13,14 +13,21 @@ import {
   officeFixture,
   startedFixture,
   taskFixture,
+  workflowFixture,
 } from "../../../testing/organisation-fixtures";
 import { DispatchTasks } from "./dispatch-tasks";
 import { ReconcileTaskExecution } from "./reconcile-task-execution";
 import { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import { RunTaskExecution } from "./run-task-execution";
 import { SerialQueue } from "./serial-queue";
+import { StartWorkflowRun } from "./start-workflow-run";
 import { DISPATCH_LEASE_MS } from "../domain/task";
-import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
+import {
+  MAX_DISPATCH_CAPACITY,
+  MAX_UNANSWERED_LAUNCHES,
+  UNANSWERED_LAUNCH_MESSAGE,
+  type SnapshotNotice,
+} from "./task-execution";
 
 const snapshot = (over: Partial<SnapshotNotice> = {}): SnapshotNotice => ({
   type: "snapshot",
@@ -448,6 +455,215 @@ describe("RunTaskExecution", () => {
       t.stop();
       await t.run.handle(snapshot());
       expect(api.reconciled.at(-1)).toEqual([]);
+    });
+  });
+});
+
+describe("RunTaskExecution : sessions vivantes annoncées à la répartition (#468)", () => {
+  let api: FakeOrganisationApi;
+
+  beforeEach(() => {
+    api = new FakeOrganisationApi();
+  });
+
+  const session = (taskId: string) => ({ taskId, attemptId: `attempt-${taskId}` });
+  const running = (taskId: string) => ({ ...session(taskId), agentId: "agent-1" });
+
+  /** Onglet relié, instantané réconcilié. */
+  async function linked(over: Partial<SnapshotNotice> = {}) {
+    const t = tab(api);
+    t.link.emit(snapshot(over));
+    await flush();
+    const announced = async () => {
+      await t.run.requestDispatch();
+      return api.claimAlive.at(-1);
+    };
+    return { ...t, announced };
+  }
+
+  it("annonce les sessions de l'instantané, et une liste vide quand rien ne tourne", async () => {
+    const t = await linked({ running: [running("t1")] });
+    expect(await t.announced()).toEqual([session("t1")]);
+    t.link.emit(snapshot());
+    await flush();
+    expect(await t.announced()).toEqual([]);
+  });
+
+  it("ajoute un démarrage, même reçu juste avant un passage", async () => {
+    const t = await linked();
+    t.link.emit(startedFixture("t2"));
+    expect(await t.announced()).toEqual([session("t2")]);
+    expect(api.relayed).toHaveLength(1);
+  });
+
+  it.each([
+    ["terminée", completedFixture("t1")],
+    ["en échec", failedFixture("t1")],
+    ["sur une question", { type: "question", ...running("t1"), question: "?" } as const],
+  ])("retire une session %s", async (_label, end) => {
+    const t = await linked({ running: [running("t1"), running("t2")] });
+    t.link.emit(end);
+    await flush();
+    expect(api.claimAlive.at(-1)).toEqual([session("t2")]);
+  });
+
+  it("un snapshot rejoué initialise la liste", async () => {
+    const t = tab(api);
+    t.link.emit(snapshot({ running: [running("t1")], replayed: true }));
+    await flush();
+    expect(api.claimAlive).toEqual([[session("t1")]]);
+  });
+
+  it("une reconnexion repart du nouvel instantané", async () => {
+    const t = await linked({ running: [running("t1")] });
+    t.link.emit({ type: "unlinked" });
+    t.link.emit(snapshot({ running: [running("t2")] }));
+    await flush();
+    expect(api.claimAlive.at(-1)).toEqual([session("t2")]);
+  });
+
+  it("après unlinked, un snapshot rejoué ne garde rien de l'ancienne liste", async () => {
+    const t = await linked({ running: [running("t1")] });
+    t.link.emit({ type: "unlinked" });
+    t.link.emit(snapshot({ replayed: true }));
+    await flush();
+    expect(api.claimAlive.at(-1)).toEqual([]);
+  });
+
+  describe("envois restés sans réponse", () => {
+    /** L'onglet reçoit la même tâche à répartir, sous une tentative neuve, `times` fois. */
+    async function resend(
+      { api, t }: { api: FakeOrganisationApi; t: ReturnType<typeof tab> },
+      from: number,
+      times: number,
+    ) {
+      for (let n = from; n < from + times; n += 1) {
+        api.assignable = [{ ...assignmentFixture("t1"), attemptId: `essai-${n}` }];
+        await t.run.requestDispatch();
+        await flush();
+      }
+    }
+
+    async function linkedTab() {
+      const api = new FakeOrganisationApi();
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      return { api, t };
+    }
+
+    it("au-delà du plafond : rien n'est envoyé, un refus lisible est relayé, le compte repart", async () => {
+      const w = await linkedTab();
+      await resend(w, 1, MAX_UNANSWERED_LAUNCHES + 1);
+      expect(w.t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      expect(w.api.relayed).toEqual([
+        {
+          type: "rejected",
+          taskId: "t1",
+          agentId: assignmentFixture("t1").agent.id,
+          attemptId: `essai-${MAX_UNANSWERED_LAUNCHES + 1}`,
+          reason: "invalid_command",
+          message: UNANSWERED_LAUNCH_MESSAGE,
+        },
+      ]);
+      // « Relancer » : l'utilisateur obtient de nouveaux essais.
+      await resend(w, 10, 1);
+      expect(w.t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES + 1);
+    });
+
+    it("une réponse ou une nouvelle connexion remet le compte à zéro", async () => {
+      const w = await linkedTab();
+      await resend(w, 1, MAX_UNANSWERED_LAUNCHES);
+      w.t.link.emit(startedFixture("t1"));
+      await flush();
+      await resend(w, 10, MAX_UNANSWERED_LAUNCHES);
+      w.t.link.emit({ type: "unlinked" });
+      w.t.link.emit(snapshot());
+      await flush();
+      await resend(w, 20, MAX_UNANSWERED_LAUNCHES);
+      expect(w.t.link.launched).toHaveLength(3 * MAX_UNANSWERED_LAUNCHES);
+    });
+  });
+
+  describe("avec le vrai serveur : reprise d'une étape jamais démarrée", () => {
+    async function workflowTab() {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture()],
+        agents: [agentFixture()],
+        workflows: [
+          workflowFixture({
+            id: "wf",
+            steps: workflowFixture().steps.map((step) => ({ ...step, agentId: "agent-1" })),
+          }),
+        ],
+        tasks: [taskFixture({ status: "backlog", agentId: null })],
+      });
+      const started = await new StartWorkflowRun(...world.deps).execute("task-1", {
+        workflowId: "wf",
+      });
+      expect(started.ok).toBe(true);
+      const server = new ServerBackedOrganisationApi(world);
+      const t = tab(server);
+      t.link.emit(snapshot({ capacity: 2 }));
+      await vi.waitFor(() => expect(t.link.launched).toHaveLength(1));
+      const first = t.link.launched[0]!;
+      const ref = { taskId: first.taskId, agentId: first.agent.id, attemptId: first.attemptId };
+      /** La réservation expire côté serveur, puis des passages périodiques ont lieu. */
+      const expire = async () => {
+        world.clock.advance(DISPATCH_LEASE_MS + 1_000);
+        await t.tick(70_000);
+      };
+      return { ...t, world, ref, expire };
+    }
+
+    it("jamais démarrée : relancée sans rechargement", async () => {
+      const t = await workflowTab();
+      await t.expire();
+      await vi.waitFor(() => expect(t.link.launched).toHaveLength(2));
+      expect(t.link.launched[1]!.attemptId).not.toBe(t.ref.attemptId);
+    });
+
+    it("démarrée : jamais lancée deux fois", async () => {
+      const t = await workflowTab();
+      t.link.emit({ type: "started", ...t.ref });
+      await t.expire();
+      expect(t.link.launched).toHaveLength(1);
+    });
+
+    it("jamais de réponse : renvoyée un nombre limité de fois, puis en pause avec un motif", async () => {
+      const t = await workflowTab();
+      for (let pass = 0; pass < MAX_UNANSWERED_LAUNCHES + 2; pass += 1) await t.expire();
+      expect(t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      const paused = t.world.uow.snapshot().workflowRuns[0]!;
+      expect(paused).toMatchObject({ status: "paused", pauseMessage: UNANSWERED_LAUNCH_MESSAGE });
+      expect(paused.history.at(-1)).toMatchObject({ invalidCommand: true });
+    });
+
+    it("sans réponse puis démarrée : jamais mise en pause", async () => {
+      const t = await workflowTab();
+      for (let pass = 1; pass < MAX_UNANSWERED_LAUNCHES; pass += 1) await t.expire();
+      const last = t.link.launched.at(-1)!;
+      t.link.emit({
+        type: "started",
+        taskId: last.taskId,
+        agentId: last.agent.id,
+        attemptId: last.attemptId,
+      });
+      await t.expire();
+      await t.expire();
+      expect(t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      expect(t.world.uow.snapshot().workflowRuns[0]).toMatchObject({ status: "running" });
+    });
+
+    it("toujours refusée : envoyée une fois, puis attend l'utilisateur", async () => {
+      const t = await workflowTab();
+      t.link.emit({ type: "rejected", ...t.ref, reason: "invalid_command", message: "refusé" });
+      await t.tick(2_000);
+      await t.expire();
+      await t.expire();
+      expect(t.link.launched).toHaveLength(1);
+      expect(t.world.uow.snapshot().workflowRuns[0]).toMatchObject({ status: "paused" });
     });
   });
 });

@@ -149,10 +149,12 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
 
   override async claimTasks(
     capacity: number,
+    alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
     this.claimRequests.push(capacity);
+    this.claimAlive.push(alive);
     if (this.claimFailure) return err(this.claimFailure);
-    const claimed = await new ClaimTasksForDispatch(...this.world.deps).execute(capacity);
+    const claimed = await new ClaimTasksForDispatch(...this.world.deps).execute(capacity, alive);
     return claimed.ok ? ok(claimed.value) : err(rejection(claimed.error));
   }
 

@@ -367,6 +367,7 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
             missing: record.verdict.missing,
           },
     failure: record.failure,
+    ...(record.invalidCommand && { invalidCommand: record.invalidCommand }),
   })),
   /** Agent (#213) qui a lancé l'exécution : `{ agentId, sourceTaskId, requestId }`, ou `null`. */
   startedByAgent: run.startedByAgent === null ? null : { ...run.startedByAgent },

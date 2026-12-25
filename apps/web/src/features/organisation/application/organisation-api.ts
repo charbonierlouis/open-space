@@ -341,7 +341,10 @@ export interface OrganisationApi {
    * Demande au serveur de réserver les tâches à envoyer au bridge (au plus `capacity`, une par
    * agent) et renvoie leurs affectations, prêtes pour `task.assign`. Aucune tâche : liste vide.
    */
-  claimTasks(capacity: number): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
+  claimTasks(
+    capacity: number,
+    alive?: readonly AliveSession[],
+  ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
   /**
    * Rapporte les sessions vivantes du bridge ; le serveur déclare perdues les tâches en cours qui
    * n'y figurent plus (délai de grâce compris) et renvoie leurs identifiants.

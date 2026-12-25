@@ -501,6 +501,46 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     expect(c.actions.retry).toBe(true);
   });
 
+  it("commande refusée (#466) : le motif de l'ordinateur et « Relancer »", () => {
+    const c = failed({ kind: "rejected", reason: "invalid_command", message: "prompt requis." });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "L'ordinateur a refusé cette tâche : prompt requis.",
+    });
+    expect(c.actions.retry).toBe(true);
+  });
+
+  it("commande refusée : le préfixe technique du bridge n'est pas montré", () => {
+    const message = "commande invalide : task.assign : prompt requis";
+    const c = failed({ kind: "rejected", reason: "invalid_command", message });
+    expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche : prompt requis.");
+  });
+
+  it("commande refusée sans motif : la phrase reste lisible", () => {
+    const c = failed({ kind: "rejected", reason: "invalid_command", message: "  " });
+    expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche.");
+  });
+
+  it("commande refusée : un motif long est coupé, le balisage reste du texte", () => {
+    const c = failed({
+      kind: "rejected",
+      reason: "invalid_command",
+      message: `<b>${"mot ".repeat(100)}</b>`,
+    });
+    const text = c.line?.text ?? "";
+    expect(text).toContain("<b>mot");
+    expect(text.endsWith("…")).toBe(true);
+    expect(text.length).toBeLessThan(200);
+  });
+
+  it("déjà en cours sur l'ordinateur (refus) : texte propre à ce motif", () => {
+    const c = failed({ kind: "rejected", reason: "task_already_running", message: "x" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "L'ordinateur exécute déjà cette tâche.",
+    });
+  });
+
   it("session perdue : explication et « Relancer »", () => {
     const c = failed({ kind: "lost", message: "perdu" });
     expect(c.line).toEqual({

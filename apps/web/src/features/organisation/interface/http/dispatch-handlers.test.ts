@@ -8,7 +8,10 @@ import {
   officeFixture,
   taskFixture,
   toolFixture,
+  workflowFixture,
+  workflowRunFixture,
 } from "../../../../testing/organisation-fixtures";
+import { DISPATCH_LEASE_MS } from "../../domain/task";
 import { dispatchTasks, reconcileTasks } from "./handlers";
 import { dispatchSchema, reconcileSchema } from "./schemas";
 
@@ -83,6 +86,61 @@ describe("schémas dispatch et reconcile", () => {
     expect(reconcileSchema.safeParse({ alive: [{ taskId: TASK }] }).success).toBe(false);
     expect(reconcileSchema.safeParse({ alive: [{ ...entry, extra: 1 }] }).success).toBe(false);
     expect(reconcileSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("dispatch : sessions vivantes (#465)", () => {
+  const entry = { taskId: TASK, attemptId: ATTEMPT };
+  const parse = (alive: unknown) => dispatchSchema.safeParse({ capacity: 1, alive }).success;
+
+  it("accepte le champ facultatif, au même plafond que reconcile", () => {
+    expect(parse([])).toBe(true);
+    expect(parse(Array(64).fill(entry))).toBe(true);
+    expect(parse(Array(65).fill(entry))).toBe(false);
+  });
+
+  it.each([
+    "x",
+    null,
+    [{ taskId: TASK }],
+    [{ ...entry, attemptId: "x" }],
+    [{ ...entry, extra: 1 }],
+  ])("refuse %j", (alive) => {
+    expect(parse(alive)).toBe(false);
+  });
+
+  it("la route libère une étape expirée seulement si `alive` est fourni", async () => {
+    const { uow, dispatch } = await setup({
+      status: "in_progress",
+      attempt: { id: ATTEMPT, claimedAt: NOW - DISPATCH_LEASE_MS },
+    });
+    await uow.run((tx) =>
+      tx.workflowRuns.save(
+        workflowRunFixture({
+          taskId: TASK,
+          currentAttemptId: ATTEMPT,
+          steps: workflowFixture().steps.map((step) => ({ ...step, agentId: AGENT })),
+          history: [
+            {
+              stepId: "write",
+              agentId: AGENT,
+              attemptId: ATTEMPT,
+              startedAt: NOW - DISPATCH_LEASE_MS,
+              finishedAt: null,
+              issue: "running",
+              result: null,
+              resultTruncated: false,
+              verdict: null,
+              failure: null,
+              launchedAt: null,
+            },
+          ],
+        }),
+      ),
+    );
+    expect((await json(await dispatch({ capacity: 1 }))).assignments).toEqual([]);
+    const released = await json(await dispatch({ capacity: 1, alive: [] }));
+    expect(released.assignments).toMatchObject([{ taskId: TASK, agent: { id: AGENT } }]);
   });
 });
 

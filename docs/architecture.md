@@ -559,7 +559,9 @@ WebSocket écoutant encore à ce moment-là.
 - `interface/ws/command-parser.ts` : message non fiable → commande applicative validée
   (`ParsedCommand`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
 - `interface/ws/command-dispatcher.ts` : commande → cas d'usage (tronque la raison d'un refus de
-  permission, répond à l'émetteur seul en cas d'erreur).
+  permission, répond à l'émetteur seul en cas d'erreur). Une commande invalide écrit une ligne de
+  journal (#463) : motif et `taskId` s'il est lisible (coupé, caractères de contrôle neutralisés),
+  jamais le contenu de la commande.
 - `interface/ws/event-mapper.ts` : `DomainEvent` → `BridgeEvent` (troncature, neutralisation des
   caractères de contrôle, titre/détail des demandes).
 
@@ -2432,6 +2434,17 @@ snapshot suivant, ce qui rattrape ce qui n'a pas été écrit. L'arrêt n'est **
 `start()` reprend le relais (`resume()`) et repart d'un état propre, car React (StrictMode au
 montage en dev, Fast Refresh) rappelle `start()` sur la même instance après le nettoyage.
 
+**Commande refusée (#466).** Le bridge répond à un `task.assign` invalide par un `error` qui porte le
+`taskId`, sans `attemptId` ni `agentId`. `BridgeTaskExecutionLink` retient donc
+`taskId → { agentId, attemptId }` pour chaque envoi parti, et traduit un `error` **sans `requestId`**
+sur une tâche retenue en notice `rejected` de motif `invalid_command`, relayée comme un
+`task.rejected` (refus bloquant : pas de renvoi automatique). L'envoi est oublié à la première réponse
+sur cette tentative (`task.started`, refus, fin, snapshot qui la cite) et à `unlinked` ; tout autre
+`error` reste ignoré. La carte montre la même phrase, coupée (`refusedCommandText`), pour une tâche
+simple et pour une étape de workflow : le motif entier reste dans `pauseMessage`, et l'entrée
+d'historique de l'étape porte `invalidCommand: true` (`jsonb`, sans migration ; absent sur les
+anciennes entrées, dont le motif s'affiche tel quel). Un refus sans `taskId` (ancienne application de bureau) ne peut pas être relié.
+
 **Réconciliation** (à chaque `bridge.snapshot`, dans la file série des relais) : 1. relayer chaque
 fin rejouée (avec rejeu) ; 2. relayer un `task.started` pour chaque session en cours ; 3.
 `reconcile(alive)` avec `alive` = sessions du snapshot + démarrages vus sur la connexion depuis (lus au
@@ -3547,6 +3560,21 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   `attempt.claimedAt` (grâce jugée depuis le démarrage, comme `startTask`). Une étape réservée mais pas
   démarrée garde sa réservation (`DISPATCH_LEASE_MS`) puis retourne **en attente de répartition**
   (`stepAbandoned`), jamais en pause ; seule une session démarrée puis disparue met en pause.
+  Cette règle (`abandonStaleStep`, #465) sert à la réconciliation **et à la répartition** : sous
+  `lockDispatch`, avant la sélection, l'étape expirée est libérée et peut repartir dans le même
+  passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (même forme et même plafond que
+  `reconcile`) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
+  rien n'est libéré.
+  Côté navigateur (#468), `RunTaskExecution` tient cette liste : sessions du snapshot (rejoué compris),
+  plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois relayées) ; `unlinked`
+  la vide. `DispatchTasks` la lit au moment du passage, dans la file série, et omet le champ tant
+  qu'elle est inconnue.
+  Une application de bureau antérieure à #463 peut refuser une commande sans `taskId` : le site ne
+  relie pas ce refus à la tâche et l'étape repartirait à chaque expiration. `RunTaskExecution`
+  compte donc les envois sans réponse par tâche (oubliés à la première réponse et à `unlinked`) : après
+  `MAX_UNANSWERED_LAUNCHES` (3), il n'envoie plus et relaie un refus `invalid_command`, qui met le
+  workflow en pause avec un motif. Le compte est propre à un onglet : recharger la page avant ce
+  plafond le remet à zéro.
   Une étape dont l'agent a disparu ou changé de bureau est mise en pause par la répartition avec un
   motif (relancer suit l'agent dans son bureau). La consommation de chaque étape, échec compris, est
   **cumulée** sur la tâche (`addUsage`) ; un contrôle KO dont la suite est « Terminer » laisse ses

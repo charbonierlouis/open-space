@@ -15,6 +15,15 @@ export const MAX_DISPATCH_CAPACITY = 64;
 export const RELAY_RETRY_BASE_MS = 1_000;
 export const RELAY_RETRY_MAX_MS = 30_000;
 
+/**
+ * Envois d'une même tâche sans aucune réponse de l'ordinateur avant d'arrêter de la renvoyer (#468). Une
+ * application de bureau pas à jour refuse certaines commandes sans dire de quelle tâche il s'agit.
+ */
+export const MAX_UNANSWERED_LAUNCHES = 3;
+
+/** Motif donné à l'utilisateur quand ce plafond est atteint. */
+export const UNANSWERED_LAUNCH_MESSAGE = `aucune réponse après ${MAX_UNANSWERED_LAUNCHES} envois. Vérifiez que l'application de bureau est à jour`;
+
 /** Session en cours de l'ordinateur au moment où il est relié. */
 export interface RunningAttempt {
   readonly taskId: Id;

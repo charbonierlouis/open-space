@@ -24,6 +24,7 @@ import {
 } from "@open-space/shared/contracts";
 import type { AgentActionDesk } from "../../application/agent-action-desk";
 import type { AssignTask } from "../../application/assign-task";
+import type { Logger } from "../../application/ports/logger";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
@@ -44,6 +45,7 @@ import type { RespondToPermission } from "../../application/respond-to-permissio
 import type { StopBrowser } from "../../application/stop-browser";
 import type { ResumeBrowser, TakeOverBrowser } from "../../application/take-over-browser";
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
+import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
 import type { CeoChatEvent } from "../../domain/ceo/chat/events";
@@ -54,7 +56,26 @@ import { toToolsDiscovered } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
+/** Longueur au-delà de laquelle une valeur reçue est coupée dans le journal. */
+const MAX_LOGGED_VALUE_LENGTH = 100;
+
+/** Valeur non fiable reçue du site, sûre dans une ligne de journal : une seule ligne, courte. */
+const loggable = (value: string): string =>
+  // Coupée avant (coût borné) et après : neutraliser allonge le texte.
+  truncate(
+    neutralizeControlCharacters(value.slice(0, MAX_LOGGED_VALUE_LENGTH)),
+    MAX_LOGGED_VALUE_LENGTH,
+  ).value;
+
+/** Une ligne par refus (#463) : le motif et la tâche, jamais le contenu de la commande. */
+const refusalLine = (refusal: Extract<ParseResult, { ok: false }>): string => {
+  const task = refusal.taskId ? ` (tâche ${loggable(refusal.taskId)})` : "";
+  return `[ws] commande refusée${task} : ${neutralizeControlCharacters(refusal.error)}`;
+};
+
 export interface CommandDispatcherDeps {
+  /** Journal du bridge : une ligne par commande invalide (#463). */
+  logger: Pick<Logger, "info">;
   assignTask: Pick<AssignTask, "execute">;
   interruptAgent: Pick<InterruptAgent, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
@@ -134,6 +155,7 @@ export class CommandDispatcher {
     context: ConnectionContext = { origin: "origine inconnue", connectionId: "connexion inconnue" },
   ): void {
     if (!parsed.ok) {
+      this.deps.logger.info(refusalLine(parsed));
       reply({
         type: "error",
         message: `commande invalide : ${parsed.error}`,

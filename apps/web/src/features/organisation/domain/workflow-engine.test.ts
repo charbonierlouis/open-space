@@ -363,6 +363,7 @@ describe("applyWorkflowEvent : échecs", () => {
     expect(outcome.outcome).toBe("applied");
     expect(w.run).toMatchObject({ status: "paused", currentStepId: "develop" });
     expect(w.run.pauseMessage).toBe(extra.message);
+    expect(w.run.history.at(-1)).not.toHaveProperty("invalidCommand");
     expect(w.task).toMatchObject({ status: "in_progress", attempt: null, agentId: "agent-dev" });
     if (outcome.outcome === "applied") {
       expect(outcome.entries.map((entry) => entry.kind)).toEqual(["workflow.paused"]);
@@ -381,6 +382,7 @@ describe("applyWorkflowEvent : échecs", () => {
       message: "prompt requis",
     });
     expect(w.run).toMatchObject({ status: "paused", pauseMessage: "prompt requis" });
+    expect(w.run.history.at(-1)).toMatchObject({ issue: "failed", invalidCommand: true });
     expect(retryRun(w.run, 100)).toMatchObject({ ok: true, value: { status: "running" } });
   });
 

@@ -57,6 +57,7 @@ function toRecord(raw: unknown): RunHistoryEntry | null {
     resultTruncated: raw.resultTruncated,
     verdict,
     failure,
+    ...(raw.invalidCommand === true && { invalidCommand: true as const }),
   };
 }
 
