@@ -254,6 +254,25 @@ describe("parseAppCommand", () => {
   });
 });
 
+describe("parseAppCommand : task.assign incomplet (#463)", () => {
+  const error = "task.assign : taskId, agent, workingDirectory et prompt requis";
+
+  it.each([{ prompt: "" }, { agent: { id: "a1" } }, { workingDirectory: "" }])(
+    "joint la tâche visée au refus : %j",
+    (change) => {
+      expect(parseAppCommand(JSON.stringify({ ...ASSIGN, ...change }))).toEqual({
+        ok: false,
+        error,
+        taskId: "t",
+      });
+    },
+  );
+
+  it.each([{ taskId: "" }, { taskId: 12 }])("tâche illisible : aucun taskId (%j)", (change) => {
+    expect(parseAppCommand(JSON.stringify({ ...ASSIGN, ...change }))).toEqual({ ok: false, error });
+  });
+});
+
 describe("parseAppCommand : permission.response", () => {
   it("transmet alwaysAllow: true avec un accord (#207)", () => {
     expect(
