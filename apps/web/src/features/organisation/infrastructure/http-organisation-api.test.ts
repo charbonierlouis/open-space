@@ -770,6 +770,19 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
     expect(result).toEqual({ ok: true, value: [assignmentDto] });
   });
 
+  it("joint les sessions vivantes, réduites à leur tâche et leur tentative (#468)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { assignments: [] }));
+    const session = { taskId: "t1", attemptId: "x1", agentId: "a1" };
+    await new HttpOrganisationApi(fetchFn).claimTasks(3, [session]);
+    expect(bodyOf(calls[0])).toEqual({ capacity: 3, alive: [{ taskId: "t1", attemptId: "x1" }] });
+  });
+
+  it("envoie une liste vide quand aucune session ne tourne (#468)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { assignments: [] }));
+    await new HttpOrganisationApi(fetchFn).claimTasks(3, []);
+    expect(bodyOf(calls[0])).toEqual({ capacity: 3, alive: [] });
+  });
+
   it("conserve la sorte d'étape d'une affectation", async () => {
     const { fetchFn } = fakeFetch(() =>
       json(200, { assignments: [{ ...assignmentDto, stepKind: "check" }] }),
