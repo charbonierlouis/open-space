@@ -11,6 +11,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
@@ -33,6 +34,7 @@ function setup(
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

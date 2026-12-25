@@ -86,3 +86,8 @@ export const inertConnectorDeps: Pick<
 export const inertAgentActionDeps: Pick<CommandDispatcherDeps, "agentActions"> = {
   agentActions: { answer: () => "ignored" },
 };
+
+/** Message à un agent en tâche (#420) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertTaskMessageDeps: Pick<CommandDispatcherDeps, "sendTaskMessage"> = {
+  sendTaskMessage: { execute: () => null },
+};

@@ -183,6 +183,35 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         truncated: content.truncated,
       };
     }
+    // Champ par champ : `kind` ne quitte pas le bridge.
+    case "TaskMessageSent":
+      return {
+        type: "task.message_status",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+        messageId: event.messageId,
+        status: "sent",
+        text: event.text,
+      };
+    case "TaskMessageRead":
+      return {
+        type: "task.message_status",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+        messageId: event.messageId,
+        status: "read",
+      };
+    case "TaskMessageRejected":
+      return {
+        type: "task.message_status",
+        taskId: event.taskId,
+        attemptId: event.attemptId,
+        messageId: event.messageId,
+        status: "rejected",
+        reason: event.reason,
+      };
     case "InterruptRejected":
       return {
         type: "error",

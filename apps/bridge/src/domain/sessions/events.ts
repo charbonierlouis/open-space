@@ -2,6 +2,7 @@ import type {
   AgentActivity,
   Id,
   TaskFailureReason,
+  TaskMessageRejectionReason,
   StepVerdict,
   TaskRejectionReason,
   TaskUsage,
@@ -101,6 +102,34 @@ export interface ToolResultReceived {
   content: string;
 }
 
+/** Message de l'utilisateur ajouté à la session en cours (#420). */
+export interface TaskMessageSent {
+  kind: "TaskMessageSent";
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+  messageId: Id;
+  text: string;
+}
+
+/** L'agent a lu le message (#420). */
+export interface TaskMessageRead {
+  kind: "TaskMessageRead";
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+  messageId: Id;
+}
+
+/** Message non transmis (#420) : répondu à l'émetteur seul, jamais publié. */
+export interface TaskMessageRejected {
+  kind: "TaskMessageRejected";
+  taskId: Id;
+  attemptId: Id;
+  messageId: Id;
+  reason: TaskMessageRejectionReason;
+}
+
 /** Interruption demandée pour un agent qui n'a aucune tâche en cours. */
 export interface InterruptRejected {
   kind: "InterruptRejected";
@@ -138,6 +167,9 @@ export type SessionEvent =
   | AgentSpoke
   | ToolUsed
   | ToolResultReceived
+  | TaskMessageSent
+  | TaskMessageRead
+  | TaskMessageRejected
   | InterruptRejected;
 
 /** Changement d'activité d'une tâche ; `detail` n'est présent que s'il est renseigné. */

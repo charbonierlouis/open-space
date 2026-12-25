@@ -52,6 +52,11 @@ export class SessionPool {
     return this.active.get(agentId);
   }
 
+  /** Session active d'une tâche, si elle en a une. */
+  findByTask(taskId: Id): AgentSession | undefined {
+    return this.activeSessions().find((session) => session.taskId === taskId);
+  }
+
   /**
    * Vérifie, dans l'ordre : arrêt en cours, task_already_running, agent_busy (session active, puis
    * session interrompue pas encore arrêtée), capacity_reached. `null` si l'affectation est admise.
@@ -60,13 +65,8 @@ export class SessionPool {
     if (this.isClosing) {
       return { reason: "capacity_reached", message: "bridge en cours d'arrêt" };
     }
-    for (const session of this.active.values()) {
-      if (session.taskId === taskId) {
-        return {
-          reason: "task_already_running",
-          message: `la tâche ${taskId} est déjà en cours`,
-        };
-      }
+    if (this.findByTask(taskId)) {
+      return { reason: "task_already_running", message: `la tâche ${taskId} est déjà en cours` };
     }
     if (this.active.has(agentId)) {
       return { reason: "agent_busy", message: `l'agent ${agentId} exécute déjà une tâche` };

@@ -24,6 +24,7 @@ import {
 } from "@open-space/shared/contracts";
 import type { AgentActionDesk } from "../../application/agent-action-desk";
 import type { AssignTask } from "../../application/assign-task";
+import type { SendTaskMessage } from "../../application/send-task-message";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
@@ -31,6 +32,7 @@ import { supportsAgentActions } from "../../domain/organisation/protocol-support
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import { supportsAgentQuestions } from "../../domain/sessions/agent-question";
+import { supportsTaskMessages } from "../../domain/sessions/task-message";
 import { supportsClaudeLogin } from "../../domain/sessions/claude-login-support";
 import type { StartClaudeLogin } from "../../application/start-claude-login";
 import type { CheckModels } from "../../application/check-models";
@@ -57,6 +59,8 @@ import { truncate } from "./truncate";
 export interface CommandDispatcherDeps {
   assignTask: Pick<AssignTask, "execute">;
   interruptAgent: Pick<InterruptAgent, "execute">;
+  /** Message à un agent en tâche (#420). */
+  sendTaskMessage: Pick<SendTaskMessage, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
   /** Réponses des onglets aux actions d'organisation des agents (#212). */
   agentActions: Pick<AgentActionDesk, "answer">;
@@ -191,6 +195,23 @@ export class CommandDispatcher {
       case "interrupt":
         this.deps.interruptAgent.execute(command.agentId);
         return;
+      case "taskMessage": {
+        const { taskId, messageId } = command.command;
+        if (!supportsTaskMessages(context.protocolVersion ?? PROTOCOL_VERSION)) {
+          // Un pair de cette version ne la connaît pas : même réponse qu'à une commande inconnue.
+          reply({
+            type: "error",
+            message: "type de commande inconnu",
+            taskId,
+            requestId: messageId,
+          });
+          return;
+        }
+        // Transmis : annoncé à toutes les connexions. Refusé ou déjà reçu : répondu à l'émetteur seul.
+        const answer = this.deps.sendTaskMessage.execute(command.command);
+        if (answer) reply(toBridgeEvent(answer));
+        return;
+      }
       case "linkTool":
         // Une DEMANDE : l'accord se donne dans le terminal du bridge, jamais ici.
         this.deps.linkTool.execute(command.tool, context.origin, {

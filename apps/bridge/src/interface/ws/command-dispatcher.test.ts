@@ -20,6 +20,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 import type { ParsedCommand } from "./command-parser";
@@ -49,6 +50,7 @@ function setup(
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

@@ -5,6 +5,7 @@ import type { ConnectorsListing } from "../../domain/connectors/events";
 import { CommandDispatcher, type CommandDispatcherDeps } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertConnectorDeps,
   inertBrowserDeps,
   inertClaudeLoginDeps,
@@ -23,6 +24,7 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

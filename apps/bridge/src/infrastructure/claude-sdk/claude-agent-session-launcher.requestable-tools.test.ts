@@ -6,7 +6,11 @@ import type {
   LaunchTool,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import {
+  ClaudeAgentSessionLauncher,
+  type QueryFn,
+  type SessionPrompt,
+} from "./claude-agent-session-launcher";
 
 const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
   guard: async () => ({ decision: "none" }),
@@ -19,7 +23,7 @@ const callbacks = (over: Partial<SessionCallbacks> = {}): SessionCallbacks => ({
 });
 
 function fakeQuery() {
-  const calls: Array<{ prompt: string; options?: Options }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options }> = [];
   const queryFn: QueryFn = (params) => {
     calls.push(params);
     async function* gen() {

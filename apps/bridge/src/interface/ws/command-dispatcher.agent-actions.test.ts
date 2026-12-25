@@ -12,6 +12,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
 } from "./testing/browser-deps";
 
 const OUTCOME: AgentActionOutcome = {
@@ -27,6 +28,7 @@ function setup(answer: "accepted" | "ignored" | "invalid" | "unsupported") {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

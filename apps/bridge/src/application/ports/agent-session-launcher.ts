@@ -1,4 +1,4 @@
-import type { StepKind } from "@open-space/shared/domain";
+import type { Id, StepKind } from "@open-space/shared/domain";
 import type { QuestionAsking } from "../../domain/sessions/agent-question";
 import type { DeliverableDeclaration, VerdictRecording } from "../../domain/sessions/agent-session";
 import type { McpServerRef } from "../../domain/connectors/mcp-server-source";
@@ -175,15 +175,21 @@ export interface LaunchRequest {
   skillNotice?: string;
 }
 
+/** Session lancée : le flux de ses messages, et une entrée pour lui parler pendant qu'elle travaille. */
+export interface LaunchedSession extends AsyncIterable<SessionMessage> {
+  /**
+   * Ajoute un message de l'utilisateur (#420) : l'agent le lit entre deux actions, sans être
+   * interrompu, ce qu'annonce `message_read`. Le résultat final n'est rendu qu'une fois tous les
+   * messages traités. `false` : la session a rendu son résultat final ou est fermée, rien n'est transmis.
+   */
+  send(messageId: Id, text: string): boolean;
+}
+
 /**
  * Démarre une session d'agent et en relaie les messages. Le flux se termine après le résultat
  * final (ou une erreur, sous forme de `SessionFailed`) ; le consommateur peut le quitter plus tôt
  * (la session est alors fermée). `signal` interrompt la session.
  */
 export interface AgentSessionLauncher {
-  launch(
-    request: LaunchRequest,
-    callbacks: SessionCallbacks,
-    signal: AbortSignal,
-  ): AsyncIterable<SessionMessage>;
+  launch(request: LaunchRequest, callbacks: SessionCallbacks, signal: AbortSignal): LaunchedSession;
 }

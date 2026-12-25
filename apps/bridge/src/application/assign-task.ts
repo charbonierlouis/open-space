@@ -160,7 +160,7 @@ export class AssignTask {
     organisation: OrganisationContext | undefined,
     canAskUser: boolean,
   ): Promise<void> {
-    const { launcher, finish, handleMessage } = this.deps;
+    const { launcher, finish, handleMessage, runs } = this.deps;
     try {
       // Skills de l'espace de travail (#209) : découvertes une fois, au démarrage de la tâche ; une
       // lecture du disque qui échoue fait échouer la tâche proprement (jamais d'agent bloqué).
@@ -201,6 +201,7 @@ export class AssignTask {
         ),
         signal,
       );
+      runs.attach(session, messages);
       for await (const message of messages) {
         if (session.finished) break;
         handleMessage.execute(session, message);

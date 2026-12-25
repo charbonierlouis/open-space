@@ -8,6 +8,7 @@ import type {
 import type { SessionSpec } from "./session-spec";
 import { SessionMcpServers } from "../connectors/session-mcp-servers";
 import { DeliverableLedger } from "./deliverable-ledger";
+import { TaskMessageLedger } from "./task-message";
 import { missingVerdict, validateStepVerdict } from "./step-verdict";
 
 /** Réponse à l'outil de verdict : accepté, ou refusé avec un message pour l'agent. */
@@ -38,6 +39,8 @@ export class AgentSession {
   private extraAllowedTools: readonly string[] = [];
   /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
   readonly deliverables = new DeliverableLedger();
+  /** Messages de l'utilisateur pendant la tâche (#420). */
+  readonly messages = new TaskMessageLedger();
   /** Serveurs MCP chargés par la session (#290) : connecteurs admis, refusés, ouverts pour la session. */
   readonly mcpServers = new SessionMcpServers();
 

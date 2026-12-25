@@ -28,6 +28,7 @@ import { ReleaseBrowserWatcher, UnwatchBrowser, WatchBrowser } from "./watch-bro
 import { BrowserFrameStream, type BrowserFrameLimits } from "./browser-frame-stream";
 import type { BrowserFrameChannel } from "./ports/browser-frame-channel";
 import { ResumeBrowser, TakeOverBrowser } from "./take-over-browser";
+import { SendTaskMessage } from "./send-task-message";
 import { RespondToPermission } from "./respond-to-permission";
 import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
@@ -83,6 +84,8 @@ export interface SessionCoreDeps {
 export interface SessionCore {
   assignTask: AssignTask;
   interruptAgent: InterruptAgent;
+  /** Message de l'utilisateur à un agent en tâche (#420). */
+  sendTaskMessage: SendTaskMessage;
   respondToPermission: RespondToPermission;
   replayPendingPermissions: ReplayPendingPermissions;
   /** Actions d'organisation demandées par les agents (#212) : réponses, rejeu, fermeture. */
@@ -178,6 +181,7 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
       logger: deps.logger,
     }),
     interruptAgent,
+    sendTaskMessage: new SendTaskMessage(pool, runs, publisher),
     respondToPermission: new RespondToPermission(desk),
     replayPendingPermissions: new ReplayPendingPermissions(desk),
     agentActions,
