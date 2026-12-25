@@ -1,3 +1,4 @@
+import type { TaskAssignment } from "../domain/dispatch";
 import type { AliveSession } from "../domain/task";
 import type { DispatchTasks } from "./dispatch-tasks";
 import type { ReconcileTaskExecution } from "./reconcile-task-execution";
@@ -5,6 +6,8 @@ import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
 import type { SerialQueue } from "./serial-queue";
 import {
   MAX_DISPATCH_CAPACITY,
+  MAX_UNANSWERED_LAUNCHES,
+  UNANSWERED_LAUNCH_MESSAGE,
   type ExecutionNotice,
   type TaskExecutionLink,
 } from "./task-execution";
@@ -33,6 +36,9 @@ function withSessions(
  *
  * La liste des sessions vivantes (instantané, plus les démarrages, moins les fins) accompagne chaque
  * passage de répartition : le serveur ne libère jamais une étape qui y figure.
+ *
+ * Une tâche envoyée `MAX_UNANSWERED_LAUNCHES` fois sans aucune réponse n'est plus renvoyée : elle est
+ * refusée avec un motif lisible et attend l'utilisateur. Le compte vaut pour cet onglet et cette connexion.
  */
 export class RunTaskExecution {
   /** Numéro de la connexion courante (change au snapshot et à la perte du lien). */
@@ -41,6 +47,8 @@ export class RunTaskExecution {
   private startedSince: AliveSession[] = [];
   /** Sessions vivantes sur l'ordinateur ; `null` tant qu'aucun instantané n'est connu. */
   private alive: AliveSession[] | null = null;
+  /** Envois restés sans réponse, par tâche, sur la connexion courante. */
+  private readonly unanswered = new Map<string, number>();
 
   constructor(
     private readonly link: TaskExecutionLink,
@@ -66,6 +74,7 @@ export class RunTaskExecution {
       this.generation += 1;
       this.startedSince = [];
       this.alive = null;
+      this.unanswered.clear();
       this.dispatch.close();
       this.relay.stop();
     };
@@ -86,11 +95,13 @@ export class RunTaskExecution {
   }
 
   async handle(notice: ExecutionNotice): Promise<void> {
+    if ("taskId" in notice) this.unanswered.delete(notice.taskId);
     switch (notice.type) {
       case "unlinked":
         this.generation += 1;
         this.startedSince = [];
         this.alive = null;
+        this.unanswered.clear();
         this.dispatch.close();
         return;
       case "snapshot": {
@@ -136,6 +147,32 @@ export class RunTaskExecution {
   }
 
   private openDispatch(capacity: number): void {
-    this.dispatch.open(capacity, () => this.alive);
+    this.dispatch.open(
+      capacity,
+      () => this.alive,
+      (assignment) => this.admits(assignment),
+    );
+  }
+
+  /** Compte l'envoi ; au-delà du plafond, le refuse et le fait savoir au serveur. */
+  private admits({ taskId, attemptId, agent }: TaskAssignment): boolean {
+    const sent = this.unanswered.get(taskId) ?? 0;
+    if (sent < MAX_UNANSWERED_LAUNCHES) {
+      this.unanswered.set(taskId, sent + 1);
+      return true;
+    }
+    this.unanswered.delete(taskId);
+    // Sans attendre : appelé depuis un passage, le relais prend la suite dans la même file série.
+    void this.relay
+      .relay({
+        type: "rejected",
+        taskId,
+        agentId: agent.id,
+        attemptId,
+        reason: "invalid_command",
+        message: UNANSWERED_LAUNCH_MESSAGE,
+      })
+      .catch(() => undefined);
+    return false;
   }
 }

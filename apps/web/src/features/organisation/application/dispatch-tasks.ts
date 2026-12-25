@@ -1,3 +1,4 @@
+import type { TaskAssignment } from "../domain/dispatch";
 import type { AliveSession } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 import type { SerialQueue } from "./serial-queue";
@@ -30,6 +31,7 @@ import {
 export class DispatchTasks {
   private capacity: number | null = null;
   private alive: () => readonly AliveSession[] | null = () => null;
+  private admits: (assignment: TaskAssignment) => boolean = () => true;
   private running: Promise<void> | null = null;
   private again = false;
   private cancelPoll: (() => void) | null = null;
@@ -46,9 +48,15 @@ export class DispatchTasks {
   /**
    * Ouvre la répartition avec la capacité annoncée par l'ordinateur et démarre le passage périodique.
    * `alive` est lue à chaque passage ; `null` : sessions inconnues, le champ n'est pas envoyé.
+   * `admits` : dernier mot avant l'envoi de chaque affectation ; `false`, elle n'est pas envoyée.
    */
-  open(capacity: number, alive: () => readonly AliveSession[] | null = () => null): void {
+  open(
+    capacity: number,
+    alive: () => readonly AliveSession[] | null = () => null,
+    admits: (assignment: TaskAssignment) => boolean = () => true,
+  ): void {
     this.alive = alive;
+    this.admits = admits;
     this.setCapacity(Math.min(capacity, MAX_DISPATCH_CAPACITY));
     this.armPoll();
   }
@@ -108,6 +116,7 @@ export class DispatchTasks {
       const claimed = await this.api.claimTasks(capacity, alive).catch(() => null);
       if (!claimed || !claimed.ok) return;
       for (const assignment of claimed.value) {
+        if (!this.admits(assignment)) continue;
         if (!this.link.launch(assignment)) return;
       }
     });

@@ -22,7 +22,12 @@ import { RunTaskExecution } from "./run-task-execution";
 import { SerialQueue } from "./serial-queue";
 import { StartWorkflowRun } from "./start-workflow-run";
 import { DISPATCH_LEASE_MS } from "../domain/task";
-import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
+import {
+  MAX_DISPATCH_CAPACITY,
+  MAX_UNANSWERED_LAUNCHES,
+  UNANSWERED_LAUNCH_MESSAGE,
+  type SnapshotNotice,
+} from "./task-execution";
 
 const snapshot = (over: Partial<SnapshotNotice> = {}): SnapshotNotice => ({
   type: "snapshot",
@@ -525,6 +530,61 @@ describe("RunTaskExecution : sessions vivantes annoncées à la répartition (#4
     expect(api.claimAlive.at(-1)).toEqual([]);
   });
 
+  describe("envois restés sans réponse", () => {
+    /** L'onglet reçoit la même tâche à répartir, sous une tentative neuve, `times` fois. */
+    async function resend(
+      { api, t }: { api: FakeOrganisationApi; t: ReturnType<typeof tab> },
+      from: number,
+      times: number,
+    ) {
+      for (let n = from; n < from + times; n += 1) {
+        api.assignable = [{ ...assignmentFixture("t1"), attemptId: `essai-${n}` }];
+        await t.run.requestDispatch();
+        await flush();
+      }
+    }
+
+    async function linkedTab() {
+      const api = new FakeOrganisationApi();
+      const t = tab(api);
+      t.link.emit(snapshot());
+      await flush();
+      return { api, t };
+    }
+
+    it("au-delà du plafond : rien n'est envoyé, un refus lisible est relayé, le compte repart", async () => {
+      const w = await linkedTab();
+      await resend(w, 1, MAX_UNANSWERED_LAUNCHES + 1);
+      expect(w.t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      expect(w.api.relayed).toEqual([
+        {
+          type: "rejected",
+          taskId: "t1",
+          agentId: assignmentFixture("t1").agent.id,
+          attemptId: `essai-${MAX_UNANSWERED_LAUNCHES + 1}`,
+          reason: "invalid_command",
+          message: UNANSWERED_LAUNCH_MESSAGE,
+        },
+      ]);
+      // « Relancer » : l'utilisateur obtient de nouveaux essais.
+      await resend(w, 10, 1);
+      expect(w.t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES + 1);
+    });
+
+    it("une réponse ou une nouvelle connexion remet le compte à zéro", async () => {
+      const w = await linkedTab();
+      await resend(w, 1, MAX_UNANSWERED_LAUNCHES);
+      w.t.link.emit(startedFixture("t1"));
+      await flush();
+      await resend(w, 10, MAX_UNANSWERED_LAUNCHES);
+      w.t.link.emit({ type: "unlinked" });
+      w.t.link.emit(snapshot());
+      await flush();
+      await resend(w, 20, MAX_UNANSWERED_LAUNCHES);
+      expect(w.t.link.launched).toHaveLength(3 * MAX_UNANSWERED_LAUNCHES);
+    });
+  });
+
   describe("avec le vrai serveur : reprise d'une étape jamais démarrée", () => {
     async function workflowTab() {
       const world = createOrganisationWorld();
@@ -569,6 +629,31 @@ describe("RunTaskExecution : sessions vivantes annoncées à la répartition (#4
       t.link.emit({ type: "started", ...t.ref });
       await t.expire();
       expect(t.link.launched).toHaveLength(1);
+    });
+
+    it("jamais de réponse : renvoyée un nombre limité de fois, puis en pause avec un motif", async () => {
+      const t = await workflowTab();
+      for (let pass = 0; pass < MAX_UNANSWERED_LAUNCHES + 2; pass += 1) await t.expire();
+      expect(t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      const paused = t.world.uow.snapshot().workflowRuns[0]!;
+      expect(paused).toMatchObject({ status: "paused", pauseMessage: UNANSWERED_LAUNCH_MESSAGE });
+      expect(paused.history.at(-1)).toMatchObject({ invalidCommand: true });
+    });
+
+    it("sans réponse puis démarrée : jamais mise en pause", async () => {
+      const t = await workflowTab();
+      for (let pass = 1; pass < MAX_UNANSWERED_LAUNCHES; pass += 1) await t.expire();
+      const last = t.link.launched.at(-1)!;
+      t.link.emit({
+        type: "started",
+        taskId: last.taskId,
+        agentId: last.agent.id,
+        attemptId: last.attemptId,
+      });
+      await t.expire();
+      await t.expire();
+      expect(t.link.launched).toHaveLength(MAX_UNANSWERED_LAUNCHES);
+      expect(t.world.uow.snapshot().workflowRuns[0]).toMatchObject({ status: "running" });
     });
 
     it("toujours refusée : envoyée une fois, puis attend l'utilisateur", async () => {
