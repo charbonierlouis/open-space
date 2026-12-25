@@ -25,6 +25,8 @@ export interface AmbianceOption {
   readonly label: string;
   readonly floor: string;
   readonly wall: string;
+  /** Repère court sous le nom (« Défaut », métier évoqué) ; absent : aucun. */
+  readonly hint?: string;
 }
 
 /**
@@ -32,7 +34,13 @@ export interface AmbianceOption {
  * de composition (`src/app/ambiance-colors.test.ts`) garantit qu'elles restent identiques.
  */
 export const AMBIANCE_OPTIONS: readonly AmbianceOption[] = [
-  { id: "light_wood", label: "Parquet clair", floor: "#d9b47d", wall: "#bed2df" },
+  {
+    id: "light_wood",
+    label: "Parquet clair",
+    floor: "#d9b47d",
+    wall: "#bed2df",
+    hint: "Défaut",
+  },
   { id: "gaming", label: "Salle gaming", floor: "#34304a", wall: "#4f466b" },
   { id: "garden", label: "Jardin", floor: "#e6e9d6", wall: "#c3d6b2" },
   { id: "carpet", label: "Moquette", floor: "#a3b3cc", wall: "#ecdfc0" },
