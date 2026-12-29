@@ -446,6 +446,7 @@ async function* stream(
             ? followingTurn(held.usage, mapped.usage)
             : (mapped.usage ?? held?.usage);
         yield usage ? { ...failed, usage } : failed;
+        return;
       }
     }
     if (held) yield held;
