@@ -33,7 +33,7 @@ Un message ajouté au flux avec `@chemin` **joint le fichier sans passer par un 
 
 **Non vérifié** : `client_composed` sur un message lu pendant un tour (entre deux outils). La documentation du SDK indique que cette passe n'est pas concernée par l'option.
 
-**Pour #420** : poser `client_composed: true` **et** neutraliser les `@` dans le texte. Hors périmètre, à vérifier : le prompt initial d'une tâche part sans ces précautions.
+**Pour #420** : poser `client_composed: true` **et** neutraliser les `@` dans le texte.
 
 ### Non mesuré
 
