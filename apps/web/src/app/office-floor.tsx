@@ -6,7 +6,10 @@ import {
   type FloorSlot,
 } from "@/features/organisation/domain/floor-slot";
 import { occupiedSlots } from "@/features/organisation/domain/break-room";
-import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
+import {
+  useOrganisation,
+  useOrganisationSession,
+} from "@/features/organisation/ui/organisation-provider";
 import type { CameraCommandChannel } from "@/features/office-scene/domain/camera-commands";
 import { OfficeSceneBackdrop } from "@/features/office-scene/ui/office-scene-backdrop";
 import { browserDrivingAgentIds } from "@/features/agent-sessions/domain/browser-session";
@@ -16,6 +19,7 @@ import { AgentStatusList } from "@/features/office-scene/ui/agent-status-list";
 import { agentBubbles } from "@/features/office-scene/domain/agent-bubble";
 import { computeFloorPlan } from "@/features/office-scene/domain/floor-plan";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { keepFloorFresh } from "./floor-refresh";
 import { isBridgeOffline, toAgentFlags } from "./to-scene-status";
 import { useDayClock } from "./my-day-provider";
 import { useCeoStage } from "./use-ceo-stage";
@@ -72,6 +76,9 @@ export function OfficeFloor({
   selectedAgentId?: string | null;
 }) {
   const organisation = useOrganisation();
+  // Tâches créées hors de l'onglet : l'écran du CEO les compte sans recharger la page (#254).
+  const session = useOrganisationSession();
+  useEffect(() => keepFloorFresh(session, document), [session]);
   // « Animations d'ambiance » (#245) : s'applique sans recharger.
   const { enabled: ambianceAnimations } = useAmbianceSetting();
   // L'heure de « Ma journée » : la lumière de l'étage la suit (cosmétique, #15).
