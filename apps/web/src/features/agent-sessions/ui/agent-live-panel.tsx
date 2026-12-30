@@ -33,6 +33,7 @@ export function AgentLivePanel({
   onAssignTask,
   onInterrupt,
   browser,
+  composer,
 }: {
   name: string;
   view: AgentLiveView;
@@ -44,6 +45,8 @@ export function AgentLivePanel({
   onInterrupt: () => string | null;
   /** Vue en direct du navigateur de l'agent (#121), quand il en pilote un. */
   browser?: ReactNode;
+  /** Champ « Écrire à… » (#421), sous le journal. */
+  composer?: ReactNode;
 }) {
   const uid = useId();
   const [confirming, setConfirming] = useState(false);
@@ -215,7 +218,11 @@ export function AgentLivePanel({
                     <span className="ml-2 font-bold text-ink">{line.outcomeLabel}</span>
                   )}
                   {line.detail && (
-                    <span className="block font-mono text-xs whitespace-pre-wrap text-muted">
+                    <span
+                      className={`block whitespace-pre-wrap ${
+                        line.kind === "user_message" ? "text-ink" : "font-mono text-xs text-muted"
+                      }`}
+                    >
                       {line.detail}
                     </span>
                   )}
@@ -225,6 +232,8 @@ export function AgentLivePanel({
           })}
         </ol>
       </section>
+
+      {composer}
 
       <p className="border-t border-line px-6 py-3 text-xs text-muted max-sm:px-5">{view.footer}</p>
 

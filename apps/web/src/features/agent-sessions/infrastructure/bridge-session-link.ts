@@ -14,12 +14,14 @@ import {
   BROWSER_ACTION_OUTCOMES,
   BROWSER_SENSITIVE_REASONS,
   BROWSER_SESSION_STATES,
+  MAX_TASK_MESSAGE_LENGTH,
   type AgentActivity,
   type BrowserActionKind,
   type BrowserActionOutcome,
   type BrowserSensitiveReason,
   type BrowserSessionState,
   type PermissionOutcome,
+  type TaskMessageRejectionReason,
 } from "@open-space/shared/domain";
 import type { SessionLink } from "../application/ports";
 import type { SessionCommand } from "../domain/session-commands";
@@ -161,9 +163,11 @@ function toRunning(entry: unknown): RunningSession | null {
   if (!agentId || !taskId) return null;
   if (typeof entry.activity !== "string" || !ACTIVITIES.has(entry.activity)) return null;
   if (entry.detail !== undefined && typeof entry.detail !== "string") return null;
+  const attemptId = id(entry.attemptId);
   return {
     agentId,
     taskId,
+    ...(attemptId !== null ? { attemptId } : {}),
     activity: entry.activity as AgentActivity,
     ...(entry.detail !== undefined
       ? { detail: cut(entry.detail, MAX_ACTIVITY_DETAIL_LENGTH) }
@@ -270,6 +274,25 @@ function toBrowserState(m: ChannelMessage): SessionEvent | null {
   };
 }
 
+const MESSAGE_REJECTIONS = ["task_finished", "attempt_mismatch", "too_many_pending"] as const;
+
+function toTaskMessage(m: ChannelMessage): SessionEvent | null {
+  const taskId = id(m.taskId);
+  const messageId = id(m.messageId);
+  if (!taskId || !messageId) return null;
+  const base = { type: "task_message", taskId, messageId } as const;
+  if (m.status === "rejected") {
+    return isIn<TaskMessageRejectionReason>(MESSAGE_REJECTIONS, m.reason)
+      ? { ...base, status: "rejected", reason: m.reason }
+      : null;
+  }
+  const agentId = id(m.agentId);
+  if (!agentId) return null;
+  if (m.status === "read") return { ...base, status: "read", agentId };
+  if (m.status !== "sent" || typeof m.text !== "string") return null;
+  return { ...base, status: "sent", agentId, text: cut(m.text, MAX_TASK_MESSAGE_LENGTH) };
+}
+
 /** Message du bridge (DTO) → événement de session ; `null` si invalide ou sans rapport avec les sessions. */
 export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
   switch (m.type) {
@@ -279,6 +302,13 @@ export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
       return toTool(m);
     case "agent.message":
       return toMessage(m);
+    case "task.started": {
+      const taskId = id(m.taskId);
+      const attemptId = id(m.attemptId);
+      return taskId && attemptId ? { type: "task_started", taskId, attemptId } : null;
+    }
+    case "task.message_status":
+      return toTaskMessage(m);
     case "permission.request":
       return toPermissionRequest(m);
     case "permission.resolved":
@@ -305,6 +335,10 @@ export function toChannelMessage(command: SessionCommand): ChannelMessage {
   switch (command.type) {
     case "InterruptAgent":
       return { type: "agent.interrupt", agentId: command.agentId };
+    case "SendTaskMessage": {
+      const { taskId, attemptId, messageId, text } = command;
+      return { type: "task.message", taskId, attemptId, messageId, text };
+    }
     case "WatchBrowser":
       return { type: "browser.watch", agentId: command.agentId };
     case "UnwatchBrowser":

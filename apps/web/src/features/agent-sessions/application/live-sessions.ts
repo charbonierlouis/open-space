@@ -2,13 +2,14 @@ import { FORBIDDEN_TOOL_MESSAGE, type Id } from "@open-space/shared/domain";
 import { applyToBrowsers, type BrowserBoard } from "../domain/browser-session";
 import { applyToJournals, type JournalBoard } from "../domain/activity-journal";
 import { applyToBoard, type LiveBoard } from "../domain/live-activity";
+import { applyToAttempts, type AttemptBoard } from "../domain/task-attempts";
 import {
   EMPTY_PENDING,
   activeRequests,
   applyToPending,
   type PendingPermissions,
 } from "../domain/pending-permissions";
-import type { PermissionRequest } from "../domain/session-events";
+import type { PermissionRequest, SessionEvent } from "../domain/session-events";
 import type { Clock, SessionLink, ToolAutoAllowedCheck, ToolForbiddenCheck } from "./ports";
 
 /** État observable du travail en direct (immuable : un nouvel objet à chaque changement). */
@@ -17,6 +18,8 @@ export interface LiveSessionsState {
   readonly activities: LiveBoard;
   /** Journal borné de chaque agent (conservé quand l'ordinateur est délié). */
   readonly journals: JournalBoard;
+  /** Tentative en cours de chaque tâche, annoncée par l'ordinateur. */
+  readonly attempts: AttemptBoard;
   /** Navigateur piloté de chaque agent (image, journal des actions, état). */
   readonly browsers: BrowserBoard;
   /** Demandes d'autorisation en attente de réponse (non expirées), dans l'ordre d'arrivée. */
@@ -36,11 +39,13 @@ const nextExpiry = (permissions: readonly PermissionRequest[]): number | null =>
 export class LiveSessions {
   private activities: LiveBoard = {};
   private journals: JournalBoard = {};
+  private attempts: AttemptBoard = {};
   private browsers: BrowserBoard = {};
   private pending: PendingPermissions = EMPTY_PENDING;
   private state: LiveSessionsState = {
     activities: {},
     journals: {},
+    attempts: {},
     browsers: {},
     permissions: [],
     nextExpiryAt: null,
@@ -65,24 +70,32 @@ export class LiveSessions {
         this.sendRefusal(event.request.requestId);
         return;
       }
-      const now = this.clock.now();
-      const activities = applyToBoard(this.activities, event, now);
-      const journals = applyToJournals(this.journals, event, now, this.autoAllowed);
-      const browsers = applyToBrowsers(this.browsers, event);
-      const pending = applyToPending(this.pending, event);
-      if (
-        activities === this.activities &&
-        pending === this.pending &&
-        journals === this.journals &&
-        browsers === this.browsers
-      )
-        return;
-      this.activities = activities;
-      this.journals = journals;
-      this.browsers = browsers;
-      this.pending = pending;
-      this.publish(true);
+      this.apply(event);
     });
+  }
+
+  /** Applique un événement : reçu du lien, ou né ici (message que l'utilisateur vient d'envoyer). */
+  apply(event: SessionEvent): void {
+    const now = this.clock.now();
+    const activities = applyToBoard(this.activities, event, now);
+    const journals = applyToJournals(this.journals, event, now, this.autoAllowed);
+    const browsers = applyToBrowsers(this.browsers, event);
+    const pending = applyToPending(this.pending, event);
+    const attempts = applyToAttempts(this.attempts, event);
+    if (
+      attempts === this.attempts &&
+      activities === this.activities &&
+      pending === this.pending &&
+      journals === this.journals &&
+      browsers === this.browsers
+    )
+      return;
+    this.activities = activities;
+    this.journals = journals;
+    this.browsers = browsers;
+    this.pending = pending;
+    this.attempts = attempts;
+    this.publish(true);
   }
 
   subscribe(listener: () => void): () => void {
@@ -152,6 +165,7 @@ export class LiveSessions {
     this.state = {
       activities: this.activities,
       journals: this.journals,
+      attempts: this.attempts,
       browsers: this.browsers,
       permissions,
       nextExpiryAt: nextExpiry(permissions),

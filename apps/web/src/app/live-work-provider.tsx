@@ -18,11 +18,13 @@ import { autoAllowedServers } from "@/features/organisation/domain/connector-tru
 import { useClaudeConnectorList } from "./use-claude-connector-list";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
+import type { AttemptBoard } from "@/features/agent-sessions/domain/task-attempts";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
 import type {
   BrowserFrame,
   PermissionRequest,
 } from "@/features/agent-sessions/domain/session-events";
+import type { TaskMessageInput } from "@/features/agent-sessions/application/send-task-message";
 import { composeLiveSessions } from "@/features/agent-sessions/ui/compose-live-sessions";
 import { useLiveSessions } from "@/features/agent-sessions/ui/use-live-sessions";
 import type { ClaudeUsageState } from "@/features/claude-usage/application/claude-usage-store";
@@ -62,6 +64,7 @@ import {
   isClaudeDesktopImportAvailable,
   supportsConnectorTrust,
   isToolDiscoveryAvailable,
+  taskMessageAvailability,
 } from "@/features/bridge-connection/domain/command-policy";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
 import { useToolLinks } from "@/features/organisation/ui/use-tool-links";
@@ -98,6 +101,8 @@ export interface LiveWork {
   readonly linked: boolean;
   readonly activities: LiveBoard;
   readonly journals: JournalBoard;
+  /** Tentative en cours de chaque tâche : un message à un agent la vise (#421). */
+  readonly attempts: AttemptBoard;
   /** Navigateur piloté de chaque agent (#121) : image, journal des actions, état. */
   readonly browsers: BrowserBoard;
   readonly browser: LiveBrowser;
@@ -120,6 +125,9 @@ export interface LiveWork {
   /** Le bridge négocié gère les niveaux par skill (v22+) : « Toujours autoriser » d'une skill est proposé (#209). */
   readonly skillLevelsSupported: boolean;
   interrupt: (agentId: Id) => boolean;
+  /** Écrire à un agent en tâche (#421) : possible, ordinateur non relié ou assistant trop ancien. */
+  readonly taskMessageAvailability: ReturnType<typeof taskMessageAvailability>;
+  sendTaskMessage: (message: TaskMessageInput) => boolean;
   requestDispatch: () => void;
   readonly computerCapacity: number | null;
 }
@@ -425,6 +433,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       linked: state.status === "connected",
       activities: sessions.activities,
       journals: sessions.journals,
+      attempts: sessions.attempts,
       browsers: sessions.browsers,
       browser: browserActions,
       permissions: sessions.permissions,
@@ -440,6 +449,11 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
         negotiatedVersion !== null && negotiatedVersion >= SKILL_LEVELS_PROTOCOL_VERSION,
       answerPermission: (requestId, answer) => live.answerPermission.execute(requestId, answer),
       interrupt: (agentId) => live.interruptAgent.execute(agentId),
+      taskMessageAvailability: taskMessageAvailability({
+        status: state.status,
+        negotiatedProtocolVersion: negotiatedVersion,
+      }),
+      sendTaskMessage: (message) => live.sendTaskMessage.execute(message),
       requestDispatch: () => void execution.requestDispatch(),
       computerCapacity,
     }),

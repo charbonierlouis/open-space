@@ -6,6 +6,7 @@ import {
   type PermissionIssue,
   type ToolKind,
 } from "../domain/activity-journal";
+import type { TaskMessageDelivery } from "../domain/task-message";
 
 /** Ce que le panneau sait d'une tâche (le composition root la tire des tâches de l'organisation). */
 export interface PanelTask {
@@ -220,12 +221,27 @@ export interface JournalLine {
 export const AUTO_ALLOWED_NOTE = "Accordé automatiquement";
 
 /** Une entrée du journal, en mots simples. */
+const DELIVERY_LABELS: Readonly<Record<TaskMessageDelivery, string>> = {
+  sending: "Envoi…",
+  sent: "Envoyé",
+  read: "✓ Reçu",
+  rejected: "Non envoyé",
+  unconfirmed: "Non confirmé",
+};
+
 export function journalLine(entry: JournalEntry): JournalLine {
   const { kind, text } = entry;
   const withDetail = text !== undefined ? { detail: text } : {};
   switch (kind) {
     case "message":
       return { kind, title: "Dit", ...(text !== undefined ? { detail: `« ${text} »` } : {}) };
+    case "user_message":
+      return {
+        kind,
+        title: "Vous",
+        ...withDetail,
+        outcomeLabel: DELIVERY_LABELS[entry.delivery ?? "sending"],
+      };
     case "started":
       return { kind, title: "Démarre la tâche" };
     case "finished":
