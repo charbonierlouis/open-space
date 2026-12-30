@@ -10,6 +10,7 @@ export type AttemptBoard = Readonly<Record<Id, Id>>;
 export function applyToAttempts(board: AttemptBoard, event: SessionEvent): AttemptBoard {
   switch (event.type) {
     case "task_started":
+    case "task_resumed":
       return board[event.taskId] === event.attemptId
         ? board
         : { ...board, [event.taskId]: event.attemptId };
@@ -21,8 +22,8 @@ export function applyToAttempts(board: AttemptBoard, event: SessionEvent): Attem
     }
     case "snapshot":
       return Object.fromEntries(
-        event.snapshot.running.flatMap(({ taskId, attemptId }) =>
-          attemptId === undefined ? [] : [[taskId, attemptId]],
+        [...event.snapshot.running, ...(event.snapshot.paused ?? [])].flatMap(
+          ({ taskId, attemptId }) => (attemptId === undefined ? [] : [[taskId, attemptId]]),
         ),
       );
     case "unlinked":

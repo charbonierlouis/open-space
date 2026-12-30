@@ -6,6 +6,7 @@ import type {
   BrowserSessionState,
   Id,
   PermissionOutcome,
+  TaskControlRejectionReason,
   TaskMessageRejectionReason,
 } from "@open-space/shared/domain";
 
@@ -36,10 +37,19 @@ export interface RunningSession {
   readonly detail?: string;
 }
 
+/** Tâche en pause (#423) : aucune session ne tourne, l'agent reste à sa tâche. */
+export interface PausedSession {
+  readonly agentId: Id;
+  readonly taskId: Id;
+  readonly attemptId: Id;
+}
+
 /** Instantané des sessions à l'instant où l'ordinateur est relié. */
 export interface SessionsSnapshot {
   readonly capacity: number;
   readonly running: readonly RunningSession[];
+  /** Tâches en pause sur l'ordinateur (#423) ; absent : aucune. */
+  readonly paused?: readonly PausedSession[];
 }
 
 /** Image du navigateur d'un agent (JPEG en base64, sans préfixe), à n'afficher que comme image. */
@@ -100,6 +110,23 @@ export type SessionEvent =
   | { readonly type: "message"; readonly agentId: Id; readonly taskId: Id; readonly text: string }
   /** Suite d'un message de l'utilisateur à un agent en tâche (#421). */
   | TaskMessageEvent
+  /** L'utilisateur vient de demander une pause ou une reprise (#423). */
+  | {
+      readonly type: "task_control_requested";
+      readonly command: "pause" | "resume";
+      readonly taskId: Id;
+    }
+  | ({ readonly type: "task_paused" } & PausedSession)
+  | ({ readonly type: "task_resumed" } & PausedSession)
+  /** L'ordinateur refuse la pause ou la reprise : l'état de la tâche est inchangé. */
+  | {
+      readonly type: "task_control_rejected";
+      readonly command: "pause" | "resume";
+      readonly taskId: Id;
+      readonly reason: TaskControlRejectionReason;
+    }
+  /** La reprise n'est pas partie (place prise, ordinateur coupé). */
+  | { readonly type: "task_resume_failed"; readonly taskId: Id; readonly message: string }
   | { readonly type: "task_started"; readonly taskId: Id; readonly attemptId: Id }
   | { readonly type: "permission_requested"; readonly request: PermissionRequest }
   | {

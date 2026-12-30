@@ -2,14 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BUTTON } from "@/shared/ui/button";
+import { PauseIcon } from "@/shared/ui/icons";
 import { trapTabKey } from "@/shared/ui/trap-focus";
 import {
-  INTERRUPT_CANCEL_LABEL,
-  INTERRUPT_CONFIRM_LABEL,
   clockTime,
   interruptFocusTarget,
-  interruptQuestion,
-  interruptWarning,
+  interruptTexts,
   journalLine,
   type AgentLiveView,
 } from "./agent-live-view";
@@ -57,6 +55,8 @@ export function AgentLivePanel({
   // Une interruption vient d'être confirmée : si la carte disparaît ensuite, le focus va au titre.
   const restoreFocus = useRef(false);
   const { current } = view;
+  const paused = current?.phase === "paused";
+  const texts = interruptTexts(name, current?.title ?? "", paused);
 
   useEffect(() => {
     if (confirming) cancel.current?.focus();
@@ -94,13 +94,21 @@ export function AgentLivePanel({
       <p className="mx-6 mb-3 text-sm max-sm:mx-5">
         <span
           className={`inline-flex items-center gap-2 rounded-full px-3 py-1 font-bold ${
-            view.status.live ? "bg-success/10 text-success" : "bg-surface2 text-ink"
+            view.status.live
+              ? "bg-success/10 text-success"
+              : view.status.paused
+                ? "bg-warning/10 text-warning"
+                : "bg-surface2 text-ink"
           }`}
         >
-          <span
-            aria-hidden="true"
-            className={`size-2 rounded-full ${view.status.live ? "bg-success" : "bg-line-strong"}`}
-          />
+          {view.status.paused ? (
+            <PauseIcon className="size-4" />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${view.status.live ? "bg-success" : "bg-line-strong"}`}
+            />
+          )}
           {view.status.label}
         </span>
       </p>
@@ -113,7 +121,9 @@ export function AgentLivePanel({
           className="mx-6 mb-4 rounded-xl border border-line bg-surface2 p-4 max-sm:mx-5"
         >
           <p className="flex justify-between text-xs font-bold">
-            <span className="tracking-wide text-success uppercase">En cours</span>
+            <span className={`tracking-wide uppercase ${paused ? "text-warning" : "text-success"}`}>
+              {paused ? "En pause" : "En cours"}
+            </span>
             <span className="font-normal text-muted">{current.since}</span>
           </p>
           <h3 id={`${uid}-current`} className="mt-1 text-base font-bold break-words">
@@ -140,7 +150,7 @@ export function AgentLivePanel({
                 setConfirming(true);
               }}
             >
-              Interrompre
+              {texts.trigger}
             </button>
           </div>
           {error && (
@@ -247,17 +257,17 @@ export function AgentLivePanel({
           className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-t-3xl bg-surface p-5 shadow-[0_-8px_32px_rgba(28,27,34,0.25)]"
         >
           <h3 id={`${uid}-confirm`} className="text-lg font-bold">
-            {interruptQuestion(name)}
+            {texts.question}
           </h3>
           <p id={`${uid}-confirm-text`} className="mt-2 text-sm text-ink">
-            {interruptWarning(name, current.title)}
+            {texts.warning}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={confirm} className={confirmButton}>
-              {INTERRUPT_CONFIRM_LABEL}
+              {texts.confirm}
             </button>
             <button ref={cancel} type="button" onClick={close} className={button}>
-              {INTERRUPT_CANCEL_LABEL}
+              {texts.cancel}
             </button>
           </div>
         </div>

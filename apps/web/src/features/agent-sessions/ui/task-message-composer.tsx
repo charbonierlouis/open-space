@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { JournalEntry } from "../domain/activity-journal";
@@ -20,15 +20,21 @@ export function TaskMessageComposer({
   name,
   availability,
   target,
+  paused = false,
   entries,
   onSend,
+  actions,
 }: {
   name: string;
   availability: TaskMessageViewInput["availability"];
   target: TaskMessageTarget | null;
+  /** La tâche est en pause (#423). */
+  paused?: boolean;
   entries: readonly JournalEntry[];
   /** `false` : rien n'est parti (ordinateur non relié). */
   onSend: (message: TaskMessageTarget & { messageId: string; text: string }) => boolean;
+  /** Autres actions sur la tâche, à côté de « Envoyer » (#423). */
+  actions?: ReactNode;
 }) {
   const uid = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -42,6 +48,7 @@ export function TaskMessageComposer({
     name,
     availability,
     running: target !== null,
+    paused,
     draft,
     attempt,
     entry,
@@ -127,6 +134,7 @@ export function TaskMessageComposer({
             Copier mon message
           </button>
         )}
+        {actions}
       </div>
       <p role="status" className="sr-only">
         {copied ?? view.announcement}

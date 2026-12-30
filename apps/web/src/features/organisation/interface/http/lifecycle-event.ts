@@ -66,6 +66,7 @@ export const bridgeEventSchema = z.discriminatedUnion("type", [
   }),
   // Longueur et contenu : règles du domaine (`askQuestion`).
   z.strictObject({ type: z.literal("task.question"), ...taskRef, question: z.string() }),
+  z.strictObject({ type: z.literal("task.paused"), ...taskRef }),
 ]);
 
 export type RelayedBridgeEvent = z.output<typeof bridgeEventSchema>;
@@ -123,6 +124,13 @@ export function toLifecycleEvent(event: RelayedBridgeEvent): TaskLifecycleEvent 
         agentId: event.agentId,
         attemptId: event.attemptId,
         question: event.question,
+      };
+    case "task.paused":
+      return {
+        type: "paused",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
       };
     case "task.rejected":
       return {

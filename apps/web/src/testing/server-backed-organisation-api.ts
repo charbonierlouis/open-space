@@ -18,13 +18,14 @@ import { ChangeTaskStatus } from "@/features/organisation/application/change-tas
 import { CreateTask } from "@/features/organisation/application/create-task";
 import { DeleteTask } from "@/features/organisation/application/delete-task";
 import { ListTasks, MAX_TASK_PAGE_SIZE } from "@/features/organisation/application/list-tasks";
+import { ResumePausedTask } from "@/features/organisation/application/resume-paused-task";
 import { ReconcileRunningTasks } from "@/features/organisation/application/reconcile-running-tasks";
 import { ReviseTask } from "@/features/organisation/application/revise-task";
-import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "@/features/organisation/domain/dispatch";
 import type { OrganisationError } from "@/features/organisation/domain/errors";
 import { err, ok, type Result } from "@/features/organisation/domain/result";
 import {
-  type AliveSession,
+  type ReportedSession,
   type Task,
   type TaskDraft,
   type TaskView,
@@ -156,8 +157,17 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
     return claimed.ok ? ok(claimed.value) : err(rejection(claimed.error));
   }
 
+  override async resumeTask(
+    taskId: string,
+    capacity: number,
+  ): Promise<Result<TaskResumption, OrganisationApiFailure>> {
+    this.resumeRequests.push({ taskId, capacity });
+    const resumed = await new ResumePausedTask(...this.world.deps).execute(taskId, capacity);
+    return resumed.ok ? ok(resumed.value) : err(rejection(resumed.error));
+  }
+
   override async reconcile(
-    alive: readonly AliveSession[],
+    alive: readonly ReportedSession[],
   ): Promise<Result<{ readonly lost: readonly string[] }, OrganisationApiFailure>> {
     this.reconciled.push(alive);
     if (this.reconcileFailure) return err(this.reconcileFailure);

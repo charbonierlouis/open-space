@@ -1,0 +1,2 @@
+ALTER TABLE "tasks" ADD COLUMN "paused_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "tasks" ADD CONSTRAINT "tasks_paused_check" CHECK ("tasks"."paused_at" IS NULL OR ("tasks"."status" = 'in_progress' AND "tasks"."attempt_id" IS NOT NULL));

@@ -5,6 +5,7 @@ import {
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
   TASK_MESSAGE_PROTOCOL_VERSION,
+  TASK_PAUSE_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
@@ -25,6 +26,8 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "connector.import": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
   "task.message": TASK_MESSAGE_PROTOCOL_VERSION,
+  "task.pause": TASK_PAUSE_PROTOCOL_VERSION,
+  "task.resume": TASK_PAUSE_PROTOCOL_VERSION,
 };
 
 /** La version négociée permet-elle d'envoyer cette commande ? Sans version négociée, seules les commandes de base. */

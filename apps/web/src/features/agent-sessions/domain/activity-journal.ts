@@ -10,7 +10,14 @@ export const JOURNAL_MAX_TEXT = 300;
 /** Famille d'un outil, en termes que l'utilisateur comprend. */
 export type ToolKind = "read" | "search" | "edit" | "command" | "web" | "other";
 export type JournalKind =
-  ToolKind | "message" | "user_message" | "permission" | "started" | "finished";
+  | ToolKind
+  | "message"
+  | "user_message"
+  | "permission"
+  | "started"
+  | "paused"
+  | "resumed"
+  | "finished";
 export type PermissionIssue = "pending" | "allowed" | "denied" | "expired";
 
 export interface JournalEntry {
@@ -258,8 +265,21 @@ export function applyToJournals(
         (entry) => entry.delivery === "sending",
         (entry) => ({ ...entry, delivery: "unconfirmed" }),
       );
+    case "task_paused": {
+      const { agentId, taskId } = event;
+      const last = board[agentId]?.taskId === taskId ? board[agentId].entries.at(-1) : undefined;
+      // L'ordinateur rappelle l'état si on redemande la pause : une seule entrée.
+      return last?.kind === "paused"
+        ? board
+        : append(board, agentId, taskId, { at: now, kind: "paused" });
+    }
+    case "task_resumed":
+      return append(board, event.agentId, event.taskId, { at: now, kind: "resumed" });
     case "snapshot":
     case "task_started":
+    case "task_control_requested":
+    case "task_control_rejected":
+    case "task_resume_failed":
     case "browser_frame":
     case "browser_action":
     case "browser_state":

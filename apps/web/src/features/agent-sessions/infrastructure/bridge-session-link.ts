@@ -21,11 +21,17 @@ import {
   type BrowserSensitiveReason,
   type BrowserSessionState,
   type PermissionOutcome,
+  type TaskControlRejectionReason,
   type TaskMessageRejectionReason,
 } from "@open-space/shared/domain";
 import type { SessionLink } from "../application/ports";
 import type { SessionCommand } from "../domain/session-commands";
-import type { BrowserAction, RunningSession, SessionEvent } from "../domain/session-events";
+import type {
+  BrowserAction,
+  PausedSession,
+  RunningSession,
+  SessionEvent,
+} from "../domain/session-events";
 
 /** Message du canal : enveloppe seulement, le contenu est revalidé ici (jamais supposé conforme). */
 export interface ChannelMessage {
@@ -46,6 +52,8 @@ export interface ChannelLike {
 
 /** Au plus ce nombre de sessions retenues dans un snapshot (le bridge en envoie au plus `capacity`). */
 const MAX_RUNNING_SESSIONS = 50;
+/** Une tâche en pause (#423) ne prend pas de place : leur nombre peut dépasser la capacité. */
+const MAX_PAUSED_SESSIONS = 200;
 const MAX_ID_LENGTH = 200;
 
 const ACTIVITIES: ReadonlySet<string> = new Set<AgentActivity>([
@@ -175,6 +183,31 @@ function toRunning(entry: unknown): RunningSession | null {
   };
 }
 
+function toPausedSession(entry: unknown): PausedSession | null {
+  if (!isObject(entry)) return null;
+  const agentId = id(entry.agentId);
+  const taskId = id(entry.taskId);
+  const attemptId = id(entry.attemptId);
+  return agentId && taskId && attemptId ? { agentId, taskId, attemptId } : null;
+}
+
+const CONTROL_REJECTIONS = [
+  "task_finished",
+  "attempt_mismatch",
+  "not_paused",
+  "capacity_reached",
+  "agent_mismatch",
+  "project_changed",
+] as const satisfies readonly TaskControlRejectionReason[];
+
+function toControlRejected(m: ChannelMessage): SessionEvent | null {
+  const taskId = id(m.taskId);
+  if (!taskId || (m.command !== "pause" && m.command !== "resume")) return null;
+  return isIn<TaskControlRejectionReason>(CONTROL_REJECTIONS, m.reason)
+    ? { type: "task_control_rejected", command: m.command, taskId, reason: m.reason }
+    : null;
+}
+
 function toSnapshot(m: ChannelMessage): SessionEvent | null {
   const capacity = m.capacity;
   if (typeof capacity !== "number" || !Number.isInteger(capacity) || capacity < 1) return null;
@@ -183,7 +216,14 @@ function toSnapshot(m: ChannelMessage): SessionEvent | null {
     .slice(0, MAX_RUNNING_SESSIONS)
     .map(toRunning)
     .filter((session): session is RunningSession => session !== null);
-  return { type: "snapshot", snapshot: { capacity, running } };
+  const paused = (Array.isArray(m.paused) ? m.paused : [])
+    .slice(0, MAX_PAUSED_SESSIONS)
+    .map(toPausedSession)
+    .filter((session): session is PausedSession => session !== null);
+  return {
+    type: "snapshot",
+    snapshot: { capacity, running, ...(paused.length > 0 ? { paused } : {}) },
+  };
 }
 
 /** Borne haute de la longueur d'une saisie journalisée (valeur d'affichage seulement). */
@@ -307,6 +347,16 @@ export function toSessionEvent(m: ChannelMessage): SessionEvent | null {
       const attemptId = id(m.attemptId);
       return taskId && attemptId ? { type: "task_started", taskId, attemptId } : null;
     }
+    case "task.paused": {
+      const session = toPausedSession(m);
+      return session && { type: "task_paused", ...session };
+    }
+    case "task.resumed": {
+      const session = toPausedSession(m);
+      return session && { type: "task_resumed", ...session };
+    }
+    case "task.control_rejected":
+      return toControlRejected(m);
     case "task.message_status":
       return toTaskMessage(m);
     case "permission.request":
@@ -339,6 +389,8 @@ export function toChannelMessage(command: SessionCommand): ChannelMessage {
       const { taskId, attemptId, messageId, text } = command;
       return { type: "task.message", taskId, attemptId, messageId, text };
     }
+    case "PauseTask":
+      return { type: "task.pause", taskId: command.taskId, attemptId: command.attemptId };
     case "WatchBrowser":
       return { type: "browser.watch", agentId: command.agentId };
     case "UnwatchBrowser":

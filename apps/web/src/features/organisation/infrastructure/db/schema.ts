@@ -479,6 +479,8 @@ export const tasks = pgTable(
     // Tentative d'exécution (voir `domain/task.ts`) : les deux colonnes vont ensemble.
     attemptId: uuid("attempt_id"),
     attemptClaimedAt: timestamp("attempt_claimed_at", { withTimezone: true, mode: "date" }),
+    // Pause demandée par l'utilisateur (#423) : la session est arrêtée, la tentative gardée ; nul sinon.
+    pausedAt: timestamp("paused_at", { withTimezone: true, mode: "date" }),
     // Retour de la dernière relecture (voir `reworkTask`) ; nul tant que la tâche n'a pas été redemandée.
     feedback: text("feedback"),
     // Résultat que ce retour commente (copié au rework, car `result` est effacé au démarrage) ; nul sans retour.
@@ -555,6 +557,10 @@ export const tasks = pgTable(
     check(
       "tasks_attempt_check",
       sql`(${table.attemptId} IS NULL) = (${table.attemptClaimedAt} IS NULL)`,
+    ),
+    check(
+      "tasks_paused_check",
+      sql`${table.pausedAt} IS NULL OR (${table.status} = 'in_progress' AND ${table.attemptId} IS NOT NULL)`,
     ),
     check(
       "tasks_pending_question_check",

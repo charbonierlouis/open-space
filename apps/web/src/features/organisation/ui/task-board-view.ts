@@ -17,6 +17,7 @@ import {
   type TaskFailure,
   type TaskView,
 } from "../domain/task";
+import { isPaused } from "../domain/task-pause";
 import type { CeoRequestEntry } from "../application/ceo-delegation";
 import { ASK_CEO_LABEL, ceoEntryLine, decisionTrace, type DecisionTrace } from "./ceo-view";
 import type { WorkflowRunView } from "../application/workflow-run-api";
@@ -223,6 +224,9 @@ export const toActivityLine = (activity: AgentActivity): LineView => ACTIVITY_LI
 
 const WAITING_LINE: LineView = { tone: "waiting", text: "✋ Attend votre accord" };
 
+/** Pause demandée par l'utilisateur (#423). */
+const PAUSED_LINE: LineView = { tone: "warning", text: "⏸ En pause" };
+
 const USAGE_LIMIT_LINE: LineView = {
   tone: "info",
   text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
@@ -362,7 +366,8 @@ function waitLine(
   if (agentName === null) {
     return dispatch.startable.has(task.id) ? seats : { tone: "info", text: WAITING_FOR_MEMBER };
   }
-  const agentWorking = dispatch.occupied.some(
+  // En pause (#423), la tâche rend sa place mais garde son agent.
+  const agentWorking = [...dispatch.occupied, ...dispatch.tasks.filter(isPaused)].some(
     (other) => other.id !== task.id && other.agentId === task.agentId,
   );
   if (agentWorking || waitsBehind(task, dispatch.tasks)) {
@@ -402,6 +407,7 @@ function runningLine(task: TaskView, live: BoardLive): LineView {
     return { tone: "alert", text: "Ordinateur déconnecté" };
   }
   if (live.permissions.some((request) => request.taskId === task.id)) return WAITING_LINE;
+  if (isPaused(task)) return PAUSED_LINE;
   const activity = task.agentId === null ? undefined : live.activities[task.agentId];
   return activity && activity.taskId === task.id
     ? toActivityLine(activity.activity)
@@ -569,7 +575,11 @@ function toCard(
     needsClaudeLogin: withCeo
       ? entry?.phase === "failed" && entry.failure === "not_signed_in"
       : task.failure?.kind === "failed" && task.failure.reason === "not_signed_in",
-    workflow: workflowLine,
+    // Étape mise en pause par l'utilisateur (#423) : le workflow l'attend.
+    workflow:
+      workflowLine && isPaused(task) && run?.status === "running"
+        ? { tone: "alert", text: `${workflowLine.text} · en pause` }
+        : workflowLine,
     unavailableTools:
       task.status === "in_progress" ? (input.live.unavailableTools?.[task.id] ?? []) : [],
     doneAt: task.status === "done" ? clockLabel(task.updatedAt) : null,

@@ -56,6 +56,7 @@ export function beginWorkflowTask(
     ...heldBy(holder),
     officeId: holder.officeId,
     attempt: null,
+    pausedAt: null,
     failure: null,
     result: null,
     resultTruncated: false,
@@ -77,6 +78,7 @@ export function advanceWorkflowTask(task: Task, holder: StepHolder, now: number)
     ...heldBy(holder),
     officeId: holder.officeId ?? task.officeId,
     attempt: null,
+    pausedAt: null,
     failure: null,
     updatedAt: now,
   };
@@ -92,6 +94,7 @@ export const claimWorkflowStep = (
   ...task,
   agentId,
   attempt: { id: attemptId, claimedAt: now },
+  pausedAt: null,
   updatedAt: now,
 });
 
@@ -122,6 +125,7 @@ export function finishWorkflowTask(
     pendingQuestion: null,
     failure: null,
     attempt: null,
+    pausedAt: null,
     updatedAt: now,
   };
 }

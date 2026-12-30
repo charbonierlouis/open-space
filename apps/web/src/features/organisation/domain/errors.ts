@@ -9,6 +9,8 @@ export type ConflictCode =
   | "agent_has_open_tasks"
   | "invalid_transition"
   | "question_not_pending"
+  | "task_not_paused"
+  | "no_free_seat"
   | "task_not_editable"
   | "task_in_progress"
   | "task_claimed"

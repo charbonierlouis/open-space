@@ -31,6 +31,7 @@ const LAST_RESULT_KINDS: readonly RoutineLastResultKind[] = [
   "to_validate",
   "running",
   "waiting_answer",
+  "paused",
   "failed",
   "skipped_computer_off",
   "skipped_previous_running",

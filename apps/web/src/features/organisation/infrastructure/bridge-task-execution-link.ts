@@ -13,12 +13,13 @@ import {
 } from "@open-space/shared/domain";
 import {
   MAX_DISPATCH_CAPACITY,
+  MAX_REPORTED_SESSIONS,
   type ExecutionNotice,
   type FinishedEvent,
   type RunningAttempt,
   type TaskExecutionLink,
 } from "../application/task-execution";
-import type { TaskAssignment } from "../domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "../domain/dispatch";
 import { readStepVerdict } from "../domain/step-verdict";
 import { toSessionToolRefs } from "./session-tool-ref";
 
@@ -179,7 +180,18 @@ function toSnapshot(m: ChannelMessage): ExecutionNotice | null {
     .slice(-MAX_REPLAYED_FINISHES)
     .map(toFinished)
     .filter((entry): entry is FinishedEvent => entry !== null);
-  return { type: "snapshot", capacity, running, finished };
+  // Tâches en pause (#423) : absent avec un bridge plus ancien, ou sans pause.
+  const paused = (Array.isArray(m.paused) ? m.paused : [])
+    .slice(0, MAX_REPORTED_SESSIONS)
+    .map(toRunning)
+    .filter((entry): entry is RunningAttempt => entry !== null);
+  return {
+    type: "snapshot",
+    capacity,
+    running,
+    ...(paused.length > 0 ? { paused } : {}),
+    finished,
+  };
 }
 
 /** Message du bridge (DTO) → notice d'exécution ; `null` si invalide ou sans rapport avec les tâches. */
@@ -188,6 +200,17 @@ export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
     case "task.started": {
       const ref = toRunning(m);
       return ref ? { type: "started", ...ref } : null;
+    }
+    case "task.paused": {
+      const ref = toRunning(m);
+      return ref ? { type: "paused", ...ref } : null;
+    }
+    case "task.control_rejected": {
+      const taskId = id(m.taskId);
+      const attemptId = id(m.attemptId);
+      return m.command === "resume" && taskId && attemptId
+        ? { type: "resume_refused", taskId, attemptId }
+        : null;
     }
     case "task.completed":
       return toCompleted(m);
@@ -241,8 +264,23 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
    * secret ; sans outil (le CEO, un agent sans accès), le champ est absent.
    */
   launch(assignment: TaskAssignment): boolean {
-    const { taskId, attemptId, agent, workingDirectory, prompt, stepKind, tools, organisation } =
-      assignment;
+    const { prompt, stepKind } = assignment;
+    return this.channel.post({
+      type: "task.assign",
+      ...this.sessionFields(assignment),
+      prompt,
+      ...(stepKind !== undefined && { stepKind }),
+    });
+  }
+
+  /** Envoie `task.resume` (#423) : la configuration actuelle de l'agent, comme à l'affectation. */
+  resume(resumption: TaskResumption): boolean {
+    return this.channel.post({ type: "task.resume", ...this.sessionFields(resumption) });
+  }
+
+  /** Champs communs à `task.assign` et `task.resume`, selon la version négociée. */
+  private sessionFields(session: TaskResumption): Record<string, unknown> {
+    const { taskId, attemptId, agent, workingDirectory, tools, organisation } = session;
     const refs = toSessionToolRefs(tools);
     // Un bridge plus ancien refuserait le champ inconnu : l'assignation part sans (le site refuse
     // lui-même les outils interdits). Une restriction n'est jamais retirée pour un bridge v18.
@@ -254,8 +292,7 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
     const sendsOrganisation = version !== null && version >= AGENT_ACTIONS_PROTOCOL_VERSION;
     // Le catalogue des workflows (#213) est un ajout de la v24 : un bridge v23 refuserait le champ.
     const sendsWorkflows = version !== null && version >= AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION;
-    return this.channel.post({
-      type: "task.assign",
+    return {
       taskId,
       attemptId,
       agent: {
@@ -272,8 +309,6 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
         model: agent.model,
       },
       workingDirectory,
-      prompt,
-      ...(stepKind !== undefined && { stepKind }),
       ...(refs.length > 0 && { tools: refs }),
       ...(sendsOrganisation &&
         organisation !== undefined && {
@@ -300,6 +335,6 @@ export class BridgeTaskExecutionLink implements TaskExecutionLink {
               }),
           },
         }),
-    });
+    };
   }
 }

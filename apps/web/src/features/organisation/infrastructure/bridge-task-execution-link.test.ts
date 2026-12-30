@@ -14,6 +14,7 @@ import {
   BridgeTaskExecutionLink,
   type ChannelLike,
   type ChannelMessage,
+  toExecutionNotice,
 } from "./bridge-task-execution-link";
 import { toSessionToolRefs } from "./session-tool-ref";
 
@@ -721,5 +722,44 @@ describe("BridgeTaskExecutionLink : catalogue des workflows selon la version né
     } as never);
     const sent = channel.posted[0] as unknown as { organisation: { workflows: unknown } };
     expect(sent.organisation.workflows).toEqual(workflows);
+  });
+});
+
+describe("pause et reprise (#423)", () => {
+  const ref = { taskId: "t1", agentId: "a1", attemptId: "at1" };
+
+  it("traduit la pause, le refus d'une reprise et les tâches en pause de l'instantané", () => {
+    expect(toExecutionNotice({ type: "task.paused", ...ref })).toEqual({ type: "paused", ...ref });
+    expect(toExecutionNotice({ type: "task.paused", taskId: "t1" })).toBeNull();
+    const refusal = { type: "task.control_rejected", taskId: "t1", attemptId: "at1", reason: "x" };
+    expect(toExecutionNotice({ ...refusal, command: "resume" })).toEqual({
+      type: "resume_refused",
+      taskId: "t1",
+      attemptId: "at1",
+    });
+    expect(toExecutionNotice({ ...refusal, command: "pause" })).toBeNull();
+    const snapshot = { type: "bridge.snapshot", capacity: 1, running: [], finished: [] };
+    expect(toExecutionNotice({ ...snapshot, paused: [ref, { taskId: 3 }] })).toMatchObject({
+      paused: [ref],
+    });
+    expect(toExecutionNotice(snapshot)).not.toHaveProperty("paused");
+  });
+
+  it("envoie task.resume avec les mêmes champs que task.assign, sans consigne", () => {
+    const sent: { type: string }[] = [];
+    const link = new BridgeTaskExecutionLink(
+      { subscribe: () => () => {}, post: (message) => sent.push(message) > 0 },
+      () => 34,
+    );
+    const assignment = assignmentFixture("t1");
+    const { prompt, stepKind, ...resumption } = { stepKind: undefined, ...assignment };
+    expect(link.resume(resumption)).toBe(true);
+    link.launch(assignment);
+    const [resume, assign] = sent as Record<string, unknown>[];
+    expect(resume).toEqual({
+      ...Object.fromEntries(Object.entries(assign!).filter(([key]) => key !== "prompt")),
+      type: "task.resume",
+    });
+    expect([prompt, stepKind]).toEqual([assign!.prompt, undefined]);
   });
 });

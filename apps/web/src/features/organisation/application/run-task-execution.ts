@@ -1,7 +1,9 @@
+import type { Id } from "@open-space/shared/domain";
 import type { AliveSession } from "../domain/task";
 import type { DispatchTasks } from "./dispatch-tasks";
 import type { ReconcileTaskExecution } from "./reconcile-task-execution";
 import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
+import type { ResumeOutcome, ResumeTaskExecution } from "./resume-task-execution";
 import type { SerialQueue } from "./serial-queue";
 import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
 
@@ -14,6 +16,7 @@ import type { ExecutionNotice, TaskExecutionLink } from "./task-execution";
  *    capacité annoncée et un premier passage ;
  *  - started / completed / failed / question / rejected : relais en série ; une fin relayée (réussie,
  *    en échec ou sur une question : l'agent est libre) relance la répartition, jamais un refus ni un démarrage ;
+ *  - paused (#423) : relais, puis répartition (la place est libre) ; resume_refused : pause rétablie ;
  *  - unlinked : répartition fermée.
  */
 export class RunTaskExecution {
@@ -28,6 +31,7 @@ export class RunTaskExecution {
     private readonly reconcile: ReconcileTaskExecution,
     private readonly dispatch: DispatchTasks,
     private readonly queue: SerialQueue,
+    private readonly resumption: ResumeTaskExecution,
   ) {}
 
   /**
@@ -53,6 +57,11 @@ export class RunTaskExecution {
   /** Changement local des tâches (création, affectation…) : demande un passage de répartition. */
   requestDispatch(): Promise<void> {
     return this.dispatch.request();
+  }
+
+  /** Reprend une tâche en pause (#423) ; le motif si rien n'est parti. */
+  resume(taskId: Id): Promise<ResumeOutcome> {
+    return this.resumption.execute(taskId);
   }
 
   /** Capacité annoncée par l'ordinateur relié, et ses changements : l'écran explique l'attente (#412). */
@@ -95,11 +104,14 @@ export class RunTaskExecution {
         return;
       case "completed":
       case "failed":
+      case "paused":
       case "question": {
         const relayed = await this.relay.relay(notice);
         if (relayed !== "failed") await this.dispatch.request();
         return;
       }
+      case "resume_refused":
+        return this.resumption.refused(notice.taskId, notice.attemptId);
       case "rejected":
         await this.relay.relay(notice);
         return;

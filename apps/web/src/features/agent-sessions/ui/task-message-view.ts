@@ -9,6 +9,8 @@ export interface TaskMessageViewInput {
   readonly availability: "available" | "offline" | "outdated";
   /** La tâche visée tourne encore. */
   readonly running: boolean;
+  /** La tâche est en pause (#423) : le message attend la reprise. */
+  readonly paused?: boolean;
   readonly draft: string;
   /** Dernier envoi du texte saisi ; `sent` faux : l'ordinateur n'était pas relié. */
   readonly attempt: { readonly messageId: string; readonly sent: boolean } | null;
@@ -91,7 +93,7 @@ export function taskMessageView(input: TaskMessageViewInput): TaskMessageView {
     visible: running || draft !== "",
     label: `Écrire à ${name}`,
     placeholder: "Ex. : utilise plutôt le bleu de la charte",
-    help: `${name} le lira à son prochain pas, sans arrêter sa tâche. ${MAX_TASK_MESSAGE_LENGTH} caractères maximum. Ctrl + Entrée pour envoyer.`,
+    help: `${input.paused ? "Votre message sera lu à la reprise." : `${name} le lira à son prochain pas, sans arrêter sa tâche.`} ${MAX_TASK_MESSAGE_LENGTH} caractères maximum. Ctrl + Entrée pour envoyer.`,
     sendLabel: sending ? "Envoi…" : "Envoyer",
     canSend: notice === null && !sending && checked.kind === "valid",
     disabled: running && availability === "outdated",

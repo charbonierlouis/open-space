@@ -19,6 +19,7 @@ import { useClaudeConnectorList } from "./use-claude-connector-list";
 import type { BrowserBoard } from "@/features/agent-sessions/domain/browser-session";
 import type { JournalBoard } from "@/features/agent-sessions/domain/activity-journal";
 import type { AttemptBoard } from "@/features/agent-sessions/domain/task-attempts";
+import type { PauseBoard } from "@/features/agent-sessions/domain/task-pause";
 import type { LiveBoard } from "@/features/agent-sessions/domain/live-activity";
 import type {
   BrowserFrame,
@@ -64,6 +65,7 @@ import {
   isClaudeDesktopImportAvailable,
   supportsConnectorTrust,
   isToolDiscoveryAvailable,
+  isCommandAllowedAt,
   taskMessageAvailability,
 } from "@/features/bridge-connection/domain/command-policy";
 import type { ToolLinkState } from "@/features/organisation/ui/tool-link-state";
@@ -103,6 +105,8 @@ export interface LiveWork {
   readonly journals: JournalBoard;
   /** Tentative en cours de chaque tâche : un message à un agent la vise (#421). */
   readonly attempts: AttemptBoard;
+  /** Pause de chaque tâche, d'après l'ordinateur (#423). */
+  readonly pauses: PauseBoard;
   /** Navigateur piloté de chaque agent (#121) : image, journal des actions, état. */
   readonly browsers: BrowserBoard;
   readonly browser: LiveBrowser;
@@ -128,6 +132,11 @@ export interface LiveWork {
   /** Écrire à un agent en tâche (#421) : possible, ordinateur non relié ou assistant trop ancien. */
   readonly taskMessageAvailability: ReturnType<typeof taskMessageAvailability>;
   sendTaskMessage: (message: TaskMessageInput) => boolean;
+  /** La version négociée connaît la pause d'une tâche (#423). */
+  readonly taskPauseSupported: boolean;
+  pauseTask: (task: { taskId: Id; attemptId: Id }) => boolean;
+  /** Demande la reprise ; un échec est rendu dans `pauses`. */
+  resumeTask: (taskId: Id) => void;
   requestDispatch: () => void;
   readonly computerCapacity: number | null;
 }
@@ -434,6 +443,7 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
       activities: sessions.activities,
       journals: sessions.journals,
       attempts: sessions.attempts,
+      pauses: sessions.pauses,
       browsers: sessions.browsers,
       browser: browserActions,
       permissions: sessions.permissions,
@@ -454,6 +464,15 @@ export function LiveWorkProvider({ children }: { children: ReactNode }) {
         negotiatedProtocolVersion: negotiatedVersion,
       }),
       sendTaskMessage: (message) => live.sendTaskMessage.execute(message),
+      taskPauseSupported: isCommandAllowedAt("task.pause", negotiatedVersion),
+      pauseTask: (task) => live.pauseTask.execute(task),
+      resumeTask: (taskId) => {
+        live.sessions.apply({ type: "task_control_requested", command: "resume", taskId });
+        void execution.resume(taskId).then((outcome) => {
+          if (outcome.sent) return;
+          live.sessions.apply({ type: "task_resume_failed", taskId, message: outcome.message });
+        });
+      },
       requestDispatch: () => void execution.requestDispatch(),
       computerCapacity,
     }),
