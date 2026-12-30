@@ -4,9 +4,14 @@ import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "rea
 import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import type { JournalEntry } from "../domain/activity-journal";
-import { isDelivered, taskMessageView, type TaskMessageViewInput } from "./task-message-view";
+import {
+  isDelivered,
+  taskMessageView,
+  type MessageTask,
+  type TaskMessageViewInput,
+} from "./task-message-view";
 
-/** La tâche en cours à qui écrire. */
+/** La tentative que vise un message. */
 export interface TaskMessageTarget {
   readonly taskId: string;
   readonly attemptId: string;
@@ -19,13 +24,13 @@ export interface TaskMessageTarget {
 export function TaskMessageComposer({
   name,
   availability,
-  target,
+  task,
   entries,
   onSend,
 }: {
   name: string;
   availability: TaskMessageViewInput["availability"];
-  target: TaskMessageTarget | null;
+  task: MessageTask | null;
   entries: readonly JournalEntry[];
   /** `false` : rien n'est parti (ordinateur non relié). */
   onSend: (message: TaskMessageTarget & { messageId: string; text: string }) => boolean;
@@ -33,6 +38,8 @@ export function TaskMessageComposer({
   const uid = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
+  // La tâche pour laquelle le texte est saisi : il ne doit pas partir vers la suivante.
+  const [draftTask, setDraftTask] = useState<MessageTask | null>(null);
   const [attempt, setAttempt] = useState<TaskMessageViewInput["attempt"]>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const entry = attempt
@@ -41,7 +48,9 @@ export function TaskMessageComposer({
   const view = taskMessageView({
     name,
     availability,
-    running: target !== null,
+    running: task !== null,
+    attemptKnown: task?.attemptId !== undefined,
+    draftFor: draftTask && task && draftTask.taskId !== task.taskId ? draftTask.title : null,
     draft,
     attempt,
     entry,
@@ -51,17 +60,19 @@ export function TaskMessageComposer({
   if (attempt && isDelivered(entry?.delivery) && clearedId !== attempt.messageId) {
     setClearedId(attempt.messageId);
     setDraft("");
+    setDraftTask(null);
   }
 
   if (!view.visible) return null;
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!view.canSend || !target) return;
+    if (!view.canSend || task?.attemptId === undefined) return;
     // Sans réponse du bridge, le même identifiant évite une double transmission.
     const messageId =
       attempt && entry?.delivery === "unconfirmed" ? attempt.messageId : crypto.randomUUID();
-    const sent = onSend({ ...target, messageId, text: draft });
+    const { taskId, attemptId } = task;
+    const sent = onSend({ taskId, attemptId, messageId, text: draft });
     setAttempt({ messageId, sent });
     setCopied(null);
     field.current?.focus();
@@ -93,7 +104,9 @@ export function TaskMessageComposer({
         aria-describedby={`${uid}-help${view.notice ? ` ${uid}-notice` : ""}${invalid ? ` ${uid}-long` : ""}`}
         aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
-          setDraft(event.target.value);
+          const { value } = event.target;
+          setDraft(value);
+          setDraftTask(value === "" ? null : (draftTask ?? task));
           setAttempt(null);
           setCopied(null);
         }}

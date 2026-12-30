@@ -6,6 +6,7 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
 import { TaskMessageComposer } from "@/features/agent-sessions/ui/task-message-composer";
+import { messageTask } from "@/features/agent-sessions/ui/task-message-view";
 import { BrowserLiveView } from "@/features/agent-sessions/ui/browser-live-view";
 import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
@@ -120,10 +121,6 @@ export function AgentPanel({
     ...(journal ? { journal } : {}),
   });
 
-  const attemptId = view.current ? attempts[view.current.taskId] : undefined;
-  const messageTarget =
-    view.current && attemptId ? { taskId: view.current.taskId, attemptId } : null;
-
   // Vue du navigateur : le flux n'est demandé que si l'onglet « En direct » est à l'écran.
   const agentBrowser = browsers[agent.id];
   const browserModel = agentBrowser
@@ -216,7 +213,7 @@ export function AgentPanel({
                       key={agent.id}
                       name={agent.name}
                       availability={taskMessageAvailability}
-                      target={messageTarget}
+                      task={messageTask(view.current, attempts)}
                       entries={journal?.entries ?? []}
                       onSend={(message) => sendTaskMessage({ agentId: agent.id, ...message })}
                     />
