@@ -20,6 +20,21 @@ export interface AgentChatMessage {
   readonly createdAt: number;
 }
 
+/**
+ * Page relue, complétée des messages affichés depuis (envoyés pendant la lecture) : une réponse en
+ * retard n'efface rien. Les messages d'une autre conversation sont écartés.
+ */
+export function withNewerMessages(
+  page: { readonly conversationId: Id | null; readonly messages: readonly AgentChatMessage[] },
+  shown: readonly AgentChatMessage[],
+): readonly AgentChatMessage[] {
+  const lastSeq = page.messages.at(-1)?.seq ?? 0;
+  return [
+    ...page.messages,
+    ...shown.filter((m) => m.conversationId === page.conversationId && m.seq > lastSeq),
+  ];
+}
+
 export interface AgentChatConversation {
   readonly id: Id;
   readonly createdAt: number;
