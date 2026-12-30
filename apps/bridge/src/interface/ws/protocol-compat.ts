@@ -6,6 +6,7 @@ import {
   CLAUDE_USAGE_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
   TASK_MESSAGE_PROTOCOL_VERSION,
+  TASK_PAUSE_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
 type TaskFailed = Extract<BridgeEvent, { type: "task.failed" }>;
@@ -87,6 +88,27 @@ function adaptForQuestions(event: BridgeEvent): BridgeEvent | null {
 }
 
 /**
+ * La pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (34). Avant, une tâche en pause
+ * figure dans `running`, au repos : le site la croirait sinon perdue et la relancerait.
+ */
+function adaptForPause(event: BridgeEvent): BridgeEvent | null {
+  switch (event.type) {
+    case "task.paused":
+    case "task.resumed":
+    case "task.control_rejected":
+      return null;
+    case "bridge.snapshot": {
+      if (event.paused === undefined) return event;
+      const { paused, ...snapshot } = event;
+      const idle = paused.map((task) => ({ ...task, activity: "idle" as const }));
+      return { ...snapshot, running: [...snapshot.running, ...idle] };
+    }
+    default:
+      return event;
+  }
+}
+
+/**
  * Adapte un événement à la version de protocole négociée par UNE connexion (#15) :
  *  - `claude.usage` n'est envoyé qu'à partir de `CLAUDE_USAGE_PROTOCOL_VERSION` (`null` : rien à
  *    envoyer) et `task.failed` `usage_limit` devient `execution_error` avant (y compris dans le
@@ -101,9 +123,13 @@ function adaptForQuestions(event: BridgeEvent): BridgeEvent | null {
  *  - `task.question` (#326) n'est envoyé (et rejoué) qu'à partir de
  *    `AGENT_QUESTIONS_PROTOCOL_VERSION` (32).
  *  - `task.message_status` (#420) n'est envoyé qu'à partir de `TASK_MESSAGE_PROTOCOL_VERSION` (33).
+ *  - la pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (34) : avant, une tâche en
+ *    pause est montrée « en cours » dans `bridge.snapshot`.
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */
-export function adaptForProtocol(event: BridgeEvent, protocolVersion: number): BridgeEvent | null {
+export function adaptForProtocol(source: BridgeEvent, protocolVersion: number): BridgeEvent | null {
+  const event = protocolVersion >= TASK_PAUSE_PROTOCOL_VERSION ? source : adaptForPause(source);
+  if (event === null) return null;
   // `agent.action` n'est jamais envoyé à une connexion plus ancienne que la version de son action.
   if (event.type === "agent.action" && protocolVersion < agentActionProtocolVersion(event.action)) {
     return null;

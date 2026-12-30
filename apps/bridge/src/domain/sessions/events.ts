@@ -1,6 +1,7 @@
 import type {
   AgentActivity,
   Id,
+  TaskControlRejectionReason,
   TaskFailureReason,
   TaskMessageRejectionReason,
   StepVerdict,
@@ -102,6 +103,34 @@ export interface ToolResultReceived {
   content: string;
 }
 
+/** Tâche visée par un événement de pause (#422). */
+export interface PausedSession {
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+}
+
+/** La tâche est en pause (#422) : session arrêtée, place libre, agent toujours pris. */
+export interface TaskPaused extends PausedSession {
+  kind: "TaskPaused";
+}
+
+/** La tâche en pause a repris, sous la même tentative (#422). */
+export interface TaskResumed extends PausedSession {
+  kind: "TaskResumed";
+  /** Outils demandés mais NON chargés, comme au démarrage. */
+  unavailableTools?: ToolLinkReport[];
+}
+
+/** Mise en pause ou reprise refusée (#422) : répondu à l'émetteur seul, jamais publié. */
+export interface TaskControlRejected {
+  kind: "TaskControlRejected";
+  command: "pause" | "resume";
+  taskId: Id;
+  attemptId: Id;
+  reason: TaskControlRejectionReason;
+}
+
 /** Message de l'utilisateur ajouté à la session en cours (#420). */
 export interface TaskMessageSent {
   kind: "TaskMessageSent";
@@ -153,6 +182,8 @@ export interface SessionsSnapshot {
   kind: "SessionsSnapshot";
   capacity: number;
   running: RunningSession[];
+  /** Tâches en pause (#422) : aucune session ne tourne. */
+  paused: PausedSession[];
   finished: Array<TaskCompleted | TaskFailed | TaskQuestionAsked>;
 }
 
@@ -167,6 +198,9 @@ export type SessionEvent =
   | AgentSpoke
   | ToolUsed
   | ToolResultReceived
+  | TaskPaused
+  | TaskResumed
+  | TaskControlRejected
   | TaskMessageSent
   | TaskMessageRead
   | TaskMessageRejected

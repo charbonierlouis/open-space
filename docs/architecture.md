@@ -455,9 +455,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
   `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32,
-  `TASK_MESSAGE_PROTOCOL_VERSION` 33), comparée à la version négociée des deux côtés. Les
+  `TASK_MESSAGE_PROTOCOL_VERSION` 33, `TASK_PAUSE_PROTOCOL_VERSION` 34), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v33 (#420, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v34 (#422, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -5240,6 +5240,31 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
   garde. `toAgentText` retire toute arobase du texte donné à l'agent ; `client_composed` s'y ajoute, mais
   ne couvre pas un message lu entre deux outils. Un message ne résout aucune demande d'autorisation.
 - **Renvoi** : `messageId` rend la commande idempotente (`TaskMessageLedger`).
+
+### Pause d'une tâche (#422, v34)
+
+```
+task.pause  ─▶ PauseTask  ─▶ interrupt() ─▶ session arrêtée ─▶ SessionPool.pause ─▶ task.paused
+task.resume ─▶ ResumeTask ─▶ SessionPool.resume ─▶ RunSession (option resume du moteur) ─▶ task.resumed
+```
+
+- **Pause** : le moteur n'a pas de pause ; on l'interrompt et il garde sa conversation. `task.paused` n'est
+  émis, et la place libérée, qu'une fois la session réellement arrêtée (arrêt forcé après
+  `PAUSE_TIMEOUT_MS`) ; entre-temps tout outil est refusé. L'agent et la tâche restent pris.
+- **Reprise** : `RunSession` est le seul chemin de lancement, partagé avec `AssignTask`. Garde, outils et
+  skills sont recalculés avec la configuration reçue ; « Toujours autoriser » ne survit pas. Sans place :
+  `capacity_reached`, la tâche reste en pause. Dossier changé : `project_changed`, car le moteur range ses
+  conversations par dossier.
+- **Limite connue** : l'action coupée peut être relancée. `RESUME_PROMPT` demande d'en vérifier l'effet
+  avant ; ce n'est pas une garantie.
+- **En mémoire seulement** : à l'arrêt du bridge, la tâche en pause finit `interrupted`.
+- **Serveur (#423)** : `Task.pausedAt` (`CHECK` : en cours et avec sa tentative). La tâche rend sa place
+  (`occupiedSeats`) mais garde son agent. `task.paused` est relayé ; la reprise ne l'est pas, elle passe par
+  `POST /api/tasks/:id/resume` (`ResumePausedTask`), qui prend la place sous le verrou de répartition et rend
+  la configuration actuelle de l'agent. Refusée par l'ordinateur : le navigateur relaie de nouveau `paused`.
+- **Réconciliation** : les tâches en pause sont rapportées avec `paused: true`. L'ordinateur fait foi : le
+  serveur s'aligne, et déclare perdue une tâche en pause qu'il ne connaît plus.
+- **Site plus ancien** : la tâche en pause figure dans `running` au repos, pour ne pas être crue perdue.
 
 ### Question d'un agent à l'utilisateur (#258, v32)
 

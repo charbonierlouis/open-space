@@ -137,7 +137,10 @@ export function AgentAvatarLayer({
   const flagsRef = useRef(flags);
   const kindOf = useCallback(
     (agentId: string) =>
-      poseKindFor(activitiesRef.current[agentId]?.activity, flagsRef.current[agentId]?.paused),
+      poseKindFor(
+        activitiesRef.current[agentId]?.activity,
+        flagsRef.current[agentId]?.paused ?? flagsRef.current[agentId]?.pausedByUser,
+      ),
     [],
   );
   const reducedMotion = useRef(false);

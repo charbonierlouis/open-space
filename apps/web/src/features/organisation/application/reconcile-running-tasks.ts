@@ -8,11 +8,13 @@ import {
   isSessionLost,
   loseTask,
   releaseToGroup,
-  type AliveSession,
+  type ReportedSession,
+  type Task,
 } from "../domain/task";
+import { isPaused, pauseTask, resumeTask } from "../domain/task-pause";
 import { stepAbandoned, stepFailed, hasLiveAttempt } from "../domain/workflow-run";
 import { runAtomically } from "./atomic";
-import type { Clock, IdGenerator, OrganisationUnitOfWork } from "./ports";
+import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
 
@@ -32,7 +34,7 @@ export class ReconcileRunningTasks {
   ) {}
 
   execute(input: {
-    readonly alive: readonly AliveSession[];
+    readonly alive: readonly ReportedSession[];
   }): Promise<Result<{ lost: Id[] }, OrganisationError>> {
     return runAtomically(this.uow, async (tx) => {
       // Routines (#122) : verrou de répartition d'abord (même ordre que la répartition), puis les
@@ -47,6 +49,7 @@ export class ReconcileRunningTasks {
         ...(await tx.tasks.list({ status: "todo" })),
       ];
       for (const candidate of candidates) {
+        await this.syncPause(tx, candidate, input.alive, now);
         if (!isSessionLost(candidate, input.alive, now)) continue;
         const task = await tx.tasks.getForUpdate(candidate.id);
         if (!task || !isSessionLost(task, input.alive, now)) continue;
@@ -62,7 +65,12 @@ export class ReconcileRunningTasks {
             if (isClaimLive(task, now)) continue;
             await tx.workflowRuns.save(stepAbandoned(run, now));
             // Étape de groupe (#417) : l'agent n'a jamais démarré, un autre membre peut la prendre.
-            await tx.tasks.save({ ...releaseToGroup(task), attempt: null, updatedAt: now });
+            await tx.tasks.save({
+              ...releaseToGroup(task),
+              attempt: null,
+              pausedAt: null,
+              updatedAt: now,
+            });
             continue;
           }
           const failed = stepFailed(
@@ -76,7 +84,7 @@ export class ReconcileRunningTasks {
           );
           if (failed.outcome === "ignored") continue;
           await tx.workflowRuns.save(failed.run);
-          await tx.tasks.save({ ...task, attempt: null, updatedAt: now });
+          await tx.tasks.save({ ...task, attempt: null, pausedAt: null, updatedAt: now });
           await recordActivity(tx, this.ids, taskActivity("task.lost", task, now));
           lost.push(task.id);
           continue;
@@ -89,5 +97,25 @@ export class ReconcileRunningTasks {
       }
       return ok({ lost });
     });
+  }
+
+  /** Pause (#423) : l'ordinateur fait foi, un relais a pu se perdre pendant une coupure. */
+  private async syncPause(
+    tx: OrganisationTransaction,
+    candidate: Task,
+    alive: readonly ReportedSession[],
+    now: number,
+  ): Promise<void> {
+    const reported = (task: Task) =>
+      alive.find(({ taskId, attemptId }) => taskId === task.id && attemptId === task.attempt?.id);
+    const session = reported(candidate);
+    if (candidate.status !== "in_progress" || !session) return;
+    if (isPaused(candidate) === (session.paused === true)) return;
+    const task = await tx.tasks.getForUpdate(candidate.id);
+    if (!task || task.agentId === null || !reported(task)) return;
+    const synced = session.paused
+      ? pauseTask(task, { agentId: task.agentId, attemptId: session.attemptId }, now)
+      : resumeTask(task, now);
+    if (synced.ok) await tx.tasks.save(synced.value);
   }
 }

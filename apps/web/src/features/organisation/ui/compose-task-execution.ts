@@ -3,6 +3,7 @@ import { OPEN_GATE, type DispatchGate } from "../application/task-execution";
 import type { OrganisationSession } from "../application/organisation-session";
 import { ReconcileTaskExecution } from "../application/reconcile-task-execution";
 import { RelayTaskLifecycle } from "../application/relay-task-lifecycle";
+import { ResumeTaskExecution } from "../application/resume-task-execution";
 import { RunTaskExecution } from "../application/run-task-execution";
 import { SerialQueue } from "../application/serial-queue";
 import { HttpOrganisationApi } from "../infrastructure/http-organisation-api";
@@ -30,11 +31,13 @@ export function composeTaskExecution(
   const reload = () => session.refresh();
   const scheduler = new BrowserScheduler();
   const relay = new RelayTaskLifecycle(api, reload, queue, scheduler);
+  const dispatch = new DispatchTasks(api, link, scheduler, queue, gate);
   return new RunTaskExecution(
     link,
     relay,
     new ReconcileTaskExecution(api, reload, relay),
-    new DispatchTasks(api, link, scheduler, queue, gate),
+    dispatch,
     queue,
+    new ResumeTaskExecution(api, link, relay, queue, reload, () => dispatch.announcedCapacity()),
   );
 }

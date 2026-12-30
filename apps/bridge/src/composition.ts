@@ -516,7 +516,12 @@ export async function composeBridge(
   // sous-processus tourne encore, décision du CEO en cours et discussions avec le CEO (des sessions Claude).
   options.onRunningAgentsReader?.(
     () =>
-      core.activeCount + core.stoppingCount + (decideCeo.busy ? 1 : 0) + chatWithCeo.activeCount,
+      // Une tâche en pause serait perdue par un redémarrage : elle compte (#422).
+      core.activeCount +
+      core.pausedCount +
+      core.stoppingCount +
+      (decideCeo.busy ? 1 : 0) +
+      chatWithCeo.activeCount,
   );
   // Livrables (#124) : lecture confinée au projet et « Voir dans le dossier » ; compilation locale
   // des composants React (#153).

@@ -13,6 +13,7 @@ import {
   type Task,
   type TaskRoutineLink,
 } from "./task";
+import { isPaused } from "./task-pause";
 import type { WorkflowProgress } from "./workflow-run";
 
 // Routine (#122) : une tâche programmée ou répétée. Chaque exécution crée une tâche ordinaire, qui
@@ -446,6 +447,7 @@ export type RoutineLastResultKind =
   | "to_validate"
   | "running"
   | "waiting_answer"
+  | "paused"
   | "failed"
   | "skipped_computer_off"
   | "skipped_previous_running"
@@ -462,7 +464,7 @@ export interface RoutineLastResult {
 
 /** Le plus récent (par échéance) entre la dernière tâche de la routine et la dernière échéance sautée. */
 export function routineLastResult(
-  lastTask: Pick<Task, "status" | "failure" | "routine" | "pendingQuestion"> | null,
+  lastTask: Pick<Task, "status" | "failure" | "routine" | "pendingQuestion" | "pausedAt"> | null,
   lastSkip: RoutineSkip | null,
 ): RoutineLastResult | null {
   const taskDue = lastTask?.routine?.dueAt ?? null;
@@ -475,5 +477,6 @@ export function routineLastResult(
   if (lastTask.failure !== null && isBlockingFailure(lastTask.failure)) {
     return { kind: "failed", dueAt: taskDue };
   }
+  if (isPaused(lastTask)) return { kind: "paused", dueAt: taskDue };
   return { kind: isAwaitingAnswer(lastTask) ? "waiting_answer" : "running", dueAt: taskDue };
 }

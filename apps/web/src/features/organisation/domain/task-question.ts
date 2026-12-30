@@ -45,6 +45,7 @@ export function askQuestion(
     pendingQuestion: { text: text.value, askedAt: now, attemptId: input.attemptId },
     failure: null,
     attempt: null,
+    pausedAt: null,
     updatedAt: now,
   });
 }

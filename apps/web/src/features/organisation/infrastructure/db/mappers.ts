@@ -271,6 +271,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
   failure: row.failure,
   usage: row.usage,
   attempt: toAttempt(row),
+  pausedAt: row.pausedAt === null ? null : ms(row.pausedAt),
   feedback: row.feedback,
   reviewedResult: row.reviewedResult,
   reviewedResultTruncated: row.reviewedResultTruncated,
@@ -302,6 +303,7 @@ export const fromTask = ({
   routineManual: routine?.manual ?? false,
   attemptId: attempt?.id ?? null,
   attemptClaimedAt: attempt === null ? null : date(attempt.claimedAt),
+  pausedAt: task.pausedAt === null ? null : date(task.pausedAt),
   createdAt: date(task.createdAt),
   updatedAt: date(task.updatedAt),
 });

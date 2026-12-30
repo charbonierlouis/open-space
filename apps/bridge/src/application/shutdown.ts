@@ -18,7 +18,10 @@ export class Shutdown {
 
   async execute(timeoutMs = 5000): Promise<void> {
     this.pool.beginClosing();
-    for (const session of this.pool.activeSessions()) this.interrupt.execute(session.agentId);
+    // Une tâche en pause (#422) ne survit pas au bridge : elle finit interrompue, comme les autres.
+    for (const session of [...this.pool.activeSessions(), ...this.pool.pausedSessions()]) {
+      this.interrupt.execute(session.agentId);
+    }
     let cancelTimeout = () => {};
     const timeout = new Promise<void>((resolve) => {
       cancelTimeout = this.scheduler.schedule(timeoutMs, resolve);

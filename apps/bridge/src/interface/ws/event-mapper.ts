@@ -51,6 +51,15 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
             ...(detail ? { detail } : {}),
           };
         }),
+        ...(event.paused.length > 0
+          ? {
+              paused: event.paused.map(({ taskId, agentId, attemptId }) => ({
+                taskId,
+                agentId,
+                attemptId,
+              })),
+            }
+          : {}),
         finished: event.finished.map((finished) => {
           const mapped = toBridgeEvent(finished);
           // Les fins sont des événements de tâche : le mapper ne renvoie que ces trois types.
@@ -183,6 +192,31 @@ export function toBridgeEvent(event: DomainEvent): BridgeEvent {
         truncated: content.truncated,
       };
     }
+    case "TaskPaused":
+      return {
+        type: "task.paused",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+      };
+    case "TaskResumed":
+      return {
+        type: "task.resumed",
+        taskId: event.taskId,
+        agentId: event.agentId,
+        attemptId: event.attemptId,
+        ...(event.unavailableTools && event.unavailableTools.length > 0
+          ? { unavailableTools: event.unavailableTools.map(toLinkReport) }
+          : {}),
+      };
+    case "TaskControlRejected":
+      return {
+        type: "task.control_rejected",
+        command: event.command,
+        taskId: event.taskId,
+        attemptId: event.attemptId,
+        reason: event.reason,
+      };
     // Champ par champ : `kind` ne quitte pas le bridge.
     case "TaskMessageSent":
       return {

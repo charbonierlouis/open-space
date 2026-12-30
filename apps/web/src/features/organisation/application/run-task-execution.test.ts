@@ -17,6 +17,7 @@ import {
 import { DispatchTasks } from "./dispatch-tasks";
 import { ReconcileTaskExecution } from "./reconcile-task-execution";
 import { RelayTaskLifecycle } from "./relay-task-lifecycle";
+import { ResumeTaskExecution } from "./resume-task-execution";
 import { RunTaskExecution } from "./run-task-execution";
 import { SerialQueue } from "./serial-queue";
 import { DISPATCH_LEASE_MS } from "../domain/task";
@@ -37,12 +38,14 @@ function tab(api: FakeOrganisationApi) {
   let reloads = 0;
   const reload = async () => void (reloads += 1);
   const relay = new RelayTaskLifecycle(api, reload, queue, scheduler);
+  const dispatch = new DispatchTasks(api, link, scheduler, queue);
   const run = new RunTaskExecution(
     link,
     relay,
     new ReconcileTaskExecution(api, reload, relay),
-    new DispatchTasks(api, link, scheduler, queue),
+    dispatch,
     queue,
+    new ResumeTaskExecution(api, link, relay, queue, reload, () => dispatch.announcedCapacity()),
   );
   const stop = run.start();
   /** Fait passer `ms` de temps virtuel par pas d'une seconde (les rejeux s'enchaînent entre deux pas). */

@@ -223,6 +223,7 @@ describe("AuthenticateConnection", () => {
         kind: "SessionsSnapshot",
         capacity: 3,
         running: [{ taskId: "t1", agentId: "a1", attemptId: "cur", activity: "thinking" }],
+        paused: [],
         finished: [expect.objectContaining({ kind: "TaskFailed", attemptId: "old" })],
       },
     ]);

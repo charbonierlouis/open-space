@@ -43,6 +43,16 @@ export class SessionRuns {
     return this.launched.get(session)?.send(messageId, text) ?? false;
   }
 
+  /** Interrompt le moteur au mieux, en gardant sa conversation (#422). */
+  interrupt(session: AgentSession): void {
+    this.launched.get(session)?.interrupt();
+  }
+
+  /** Se résout quand la boucle de la session est réellement finie. */
+  settled(session: AgentSession): Promise<void> {
+    return this.bySession.get(session) ?? Promise.resolve();
+  }
+
   /** Suit la boucle de lecture de la session jusqu'à sa fin réelle. */
   track(session: AgentSession, loop: Promise<void>): void {
     const tracked = loop.finally(() => {

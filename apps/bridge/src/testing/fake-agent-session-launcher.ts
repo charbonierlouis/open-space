@@ -19,6 +19,8 @@ export class FakeLaunch {
   readonly sent: Array<{ messageId: string; text: string }> = [];
   /** `false` : simule un flux d'entrée déjà fermé. */
   acceptsMessages = true;
+  /** Nombre d'interruptions demandées (#422) ; le test simule ensuite la réaction du moteur. */
+  interrupts = 0;
   private readonly queue: Item[] = [];
   private wake: (() => void) | undefined;
 
@@ -83,6 +85,7 @@ export class FakeAgentSessionLauncher implements AgentSessionLauncher {
     this.launches.push(launch);
     return Object.assign(launch.stream(), {
       send: (messageId: string, text: string) => launch.send(messageId, text),
+      interrupt: () => void (launch.interrupts += 1),
     });
   }
 }

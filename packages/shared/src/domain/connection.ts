@@ -242,8 +242,13 @@
  *    Ajout pur, négocié (`TASK_MESSAGE_PROTOCOL_VERSION`) : un site n'envoie la commande qu'à un
  *    bridge v33 (sinon le champ est désactivé) ; un bridge v33 n'envoie pas l'événement à une
  *    connexion plus ancienne. `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v34 (#422) : pause d'une tâche. Commandes `task.pause` et `task.resume` (configuration actuelle de
+ *    l'agent), événements `task.paused`, `task.resumed`, `task.control_rejected`, et champ facultatif
+ *    `bridge.snapshot.paused`. Ajout pur, négocié (`TASK_PAUSE_PROTOCOL_VERSION`) : une connexion plus
+ *    ancienne ne reçoit aucun de ces événements et voit une tâche en pause dans `running` (activité
+ *    `idle`), pour ne pas la croire perdue. `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -422,6 +427,12 @@ export const AGENT_QUESTIONS_PROTOCOL_VERSION = 32;
  * `task.message_status` n'est émis que vers une connexion qui l'atteint.
  */
 export const TASK_MESSAGE_PROTOCOL_VERSION = 33;
+
+/**
+ * Version du protocole qui introduit la pause d'une tâche (#422) : `task.pause` et `task.resume` ne sont
+ * acceptées, et leurs événements émis, que si la version négociée l'atteint.
+ */
+export const TASK_PAUSE_PROTOCOL_VERSION = 34;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

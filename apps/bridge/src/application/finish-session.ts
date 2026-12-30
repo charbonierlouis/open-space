@@ -1,4 +1,4 @@
-import type { TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
+import type { Id, TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
 import type { DomainEvent } from "../domain/events";
 import type { AgentSession } from "../domain/sessions/agent-session";
 import type { FinishedTaskLog } from "../domain/sessions/finished-task-log";
@@ -41,6 +41,11 @@ export class FinishSession {
     this.agentActions?.cancelAllFor(session);
     // Navigateur de l'agent : contexte détruit, état `idle` annoncé.
     this.browsers?.end(session);
+    this.publishEnd(events);
+    return true;
+  }
+
+  private publishEnd(events: DomainEvent[]): void {
     for (const event of events) {
       // Journal des fins : rejouées à une connexion tardive (`bridge.snapshot`).
       if (
@@ -52,6 +57,21 @@ export class FinishSession {
       }
       this.publisher.publish(event);
     }
+  }
+
+  /** La session, réellement arrêtée, passe en pause (#422) : ni fin ni échec, l'agent reste pris. */
+  pause(session: AgentSession): void {
+    if (!this.pool.pause(session)) return;
+    const { taskId, agentId, attemptId } = session;
+    this.publisher.publish({ kind: "TaskPaused", taskId, agentId, attemptId });
+    this.publisher.publish(activityChanged(session, "idle"));
+  }
+
+  /** Abandonne la tâche en pause d'un agent (#422). `false` s'il n'en a pas. */
+  abandonPaused(agentId: Id): boolean {
+    const session = this.pool.abandonPaused(agentId);
+    if (!session) return false;
+    this.publishEnd(this.interruption(session));
     return true;
   }
 
@@ -66,7 +86,7 @@ export class FinishSession {
         agentId,
         attemptId,
         result,
-        usage,
+        usage: session.totalUsage(usage) ?? usage,
         ...(verdict ? { verdict } : {}),
         ...(deliverables.length > 0 ? { deliverables } : {}),
         ...(truncated ? { deliverablesTruncated: true } : {}),
@@ -96,6 +116,7 @@ export class FinishSession {
 
   fail(session: AgentSession, reason: TaskFailureReason, message: string, usage?: TaskUsage): void {
     const { agentId, taskId, attemptId } = session;
+    const total = session.totalUsage(usage);
     const ended = this.execute(session, [
       {
         kind: "TaskFailed",
@@ -104,7 +125,7 @@ export class FinishSession {
         attemptId,
         reason,
         message,
-        ...(usage ? { usage } : {}),
+        ...(total ? { usage: total } : {}),
       },
       activityChanged(session, "error"),
     ]);
@@ -121,8 +142,13 @@ export class FinishSession {
   }
 
   interrupt(session: AgentSession): void {
+    this.execute(session, this.interruption(session));
+  }
+
+  private interruption(session: AgentSession): DomainEvent[] {
     const { agentId, taskId, attemptId } = session;
-    this.execute(session, [
+    const usage = session.totalUsage();
+    return [
       {
         kind: "TaskFailed",
         taskId,
@@ -130,8 +156,9 @@ export class FinishSession {
         attemptId,
         reason: "interrupted",
         message: "tâche interrompue",
+        ...(usage ? { usage } : {}),
       },
       { kind: "AgentActivityChanged", agentId, activity: "idle" },
-    ]);
+    ];
   }
 }

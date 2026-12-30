@@ -11,6 +11,7 @@ export * from "./organisation";
 export * from "./agent-actions";
 export * from "./agent-questions";
 export * from "./task-message";
+export * from "./task-pause";
 export * from "./tools";
 export * from "./claude-connectors";
 export * from "./claude-desktop-connectors";

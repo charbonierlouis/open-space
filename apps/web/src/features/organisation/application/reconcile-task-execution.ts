@@ -1,7 +1,11 @@
-import type { AliveSession } from "../domain/task";
+import type { AliveSession, ReportedSession } from "../domain/task";
 import type { OrganisationApi } from "./organisation-api";
 import type { RelayTaskLifecycle } from "./relay-task-lifecycle";
-import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
+import {
+  MAX_DISPATCH_CAPACITY,
+  MAX_REPORTED_SESSIONS,
+  type SnapshotNotice,
+} from "./task-execution";
 
 /**
  * Cas d'usage : à la réception du snapshot de l'ordinateur, remet le serveur d'accord avec ce qui
@@ -12,7 +16,8 @@ import { MAX_DISPATCH_CAPACITY, type SnapshotNotice } from "./task-execution";
  * `alive` = sessions du snapshot + démarrages vus sur cette connexion depuis (`startedSince`, lu au
  * moment de réconcilier), dédoublonnées par tâche et plafonnées à `MAX_DISPATCH_CAPACITY` (limite du
  * serveur), les sessions du snapshot d'abord. Si un relais n'a pas pu être écrit (arrêt), on ne réconcilie pas : une tâche terminée dont la
- * fin n'est pas écrite serait déclarée perdue à tort.
+ * fin n'est pas écrite serait déclarée perdue à tort. Les tâches en pause (#423) sont rapportées comme
+ * telles, en plus : elles ne sont pas perdues, et le serveur s'aligne sur l'ordinateur.
  */
 export class ReconcileTaskExecution {
   constructor(
@@ -38,11 +43,15 @@ export class ReconcileTaskExecution {
     let reconciled = false;
     if (relaysSucceeded) {
       // Une session par tâche, celles du snapshot d'abord, plafonnée comme le serveur l'accepte.
-      const alive = new Map<string, AliveSession>();
+      const alive = new Map<string, ReportedSession>();
       for (const session of [...snapshot.running, ...startedSince()]) {
         if (alive.size >= MAX_DISPATCH_CAPACITY) break;
         if (alive.has(session.taskId)) continue;
         alive.set(session.taskId, { taskId: session.taskId, attemptId: session.attemptId });
+      }
+      for (const { taskId, attemptId } of snapshot.paused ?? []) {
+        if (alive.size >= MAX_REPORTED_SESSIONS) break;
+        if (!alive.has(taskId)) alive.set(taskId, { taskId, attemptId, paused: true });
       }
       const result = await this.api.reconcile([...alive.values()]).catch(() => null);
       reconciled = result !== null && result.ok;

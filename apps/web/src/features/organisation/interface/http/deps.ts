@@ -17,6 +17,7 @@ import { AssignTask } from "../../application/assign-task";
 import { AssignTaskFromCeo } from "../../application/assign-task-from-ceo";
 import { ListCeoTeam } from "../../application/list-ceo-team";
 import { AnswerTaskQuestion } from "../../application/answer-task-question";
+import { ResumePausedTask } from "../../application/resume-paused-task";
 import { ChangeTaskStatus } from "../../application/change-task-status";
 import { ListPendingQuestions } from "../../application/list-pending-questions";
 import { ClaimTasksForDispatch } from "../../application/claim-tasks-for-dispatch";
@@ -194,6 +195,7 @@ export interface OrganisationUseCases {
   readonly reviseTask: ReviseTask;
   readonly changeTaskStatus: ChangeTaskStatus;
   readonly answerTaskQuestion: AnswerTaskQuestion;
+  readonly resumePausedTask: ResumePausedTask;
   readonly listPendingQuestions: ListPendingQuestions;
   readonly deleteTask: DeleteTask;
   readonly applyTaskLifecycleEvent: ApplyTaskLifecycleEvent;
@@ -310,6 +312,7 @@ function createUseCases(
     reviseTask: new ReviseTask(uow, ids, clock),
     changeTaskStatus: new ChangeTaskStatus(uow, ids, clock),
     answerTaskQuestion: new AnswerTaskQuestion(uow, ids, clock),
+    resumePausedTask: new ResumePausedTask(uow, ids, clock),
     listPendingQuestions: new ListPendingQuestions(uow),
     deleteTask: new DeleteTask(uow, ids, clock),
     applyTaskLifecycleEvent: new ApplyTaskLifecycleEvent(uow, ids, clock),

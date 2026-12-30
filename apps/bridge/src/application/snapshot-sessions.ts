@@ -24,6 +24,9 @@ export class SnapshotSessions {
         activity: session.activity,
         ...(session.activityDetail ? { detail: session.activityDetail } : {}),
       })),
+      paused: this.pool
+        .pausedSessions()
+        .map(({ taskId, agentId, attemptId }) => ({ taskId, agentId, attemptId })),
       finished: this.finished.entries(),
     });
   }

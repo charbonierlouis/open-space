@@ -3,6 +3,7 @@ import { applyToBrowsers, type BrowserBoard } from "../domain/browser-session";
 import { applyToJournals, type JournalBoard } from "../domain/activity-journal";
 import { applyToBoard, type LiveBoard } from "../domain/live-activity";
 import { applyToAttempts, type AttemptBoard } from "../domain/task-attempts";
+import { applyToPauses, type PauseBoard } from "../domain/task-pause";
 import {
   EMPTY_PENDING,
   activeRequests,
@@ -20,6 +21,8 @@ export interface LiveSessionsState {
   readonly journals: JournalBoard;
   /** Tentative en cours de chaque tâche, annoncée par l'ordinateur. */
   readonly attempts: AttemptBoard;
+  /** Pause de chaque tâche (#423). */
+  readonly pauses: PauseBoard;
   /** Navigateur piloté de chaque agent (image, journal des actions, état). */
   readonly browsers: BrowserBoard;
   /** Demandes d'autorisation en attente de réponse (non expirées), dans l'ordre d'arrivée. */
@@ -40,12 +43,14 @@ export class LiveSessions {
   private activities: LiveBoard = {};
   private journals: JournalBoard = {};
   private attempts: AttemptBoard = {};
+  private pauses: PauseBoard = {};
   private browsers: BrowserBoard = {};
   private pending: PendingPermissions = EMPTY_PENDING;
   private state: LiveSessionsState = {
     activities: {},
     journals: {},
     attempts: {},
+    pauses: {},
     browsers: {},
     permissions: [],
     nextExpiryAt: null,
@@ -82,8 +87,10 @@ export class LiveSessions {
     const browsers = applyToBrowsers(this.browsers, event);
     const pending = applyToPending(this.pending, event);
     const attempts = applyToAttempts(this.attempts, event);
+    const pauses = applyToPauses(this.pauses, event);
     if (
       attempts === this.attempts &&
+      pauses === this.pauses &&
       activities === this.activities &&
       pending === this.pending &&
       journals === this.journals &&
@@ -95,6 +102,7 @@ export class LiveSessions {
     this.browsers = browsers;
     this.pending = pending;
     this.attempts = attempts;
+    this.pauses = pauses;
     this.publish(true);
   }
 
@@ -166,6 +174,7 @@ export class LiveSessions {
       activities: this.activities,
       journals: this.journals,
       attempts: this.attempts,
+      pauses: this.pauses,
       browsers: this.browsers,
       permissions,
       nextExpiryAt: nextExpiry(permissions),

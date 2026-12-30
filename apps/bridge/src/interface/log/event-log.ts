@@ -42,6 +42,11 @@ function formatRawEventLog(event: BridgeEvent): string | null {
     // Jamais le texte de la question : il est destiné à l'app.
     case "task.question":
       return `[${event.agentId}] task.question ${event.taskId}`;
+    case "task.paused":
+    case "task.resumed":
+      return `[${event.agentId}] ${event.type} ${event.taskId}`;
+    case "task.control_rejected":
+      return `[bridge] task.${event.command} refusée ${event.taskId} ${event.reason}`;
     // Jamais le texte du message : il appartient à l'utilisateur.
     case "task.message_status":
       return event.status === "rejected"

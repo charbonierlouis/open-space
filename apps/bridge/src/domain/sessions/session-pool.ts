@@ -18,6 +18,8 @@ export class SessionPool {
   private readonly stopping = new Map<Id, AgentSession>();
   /** Capacité de terminer chaque session : détenue par le pool seul. */
   private readonly ends = new WeakMap<AgentSession, () => boolean>();
+  /** Tâches en pause (#422), par agent : hors capacité, mais l'agent reste pris. */
+  private readonly paused = new Map<Id, AgentSession>();
   private isClosing = false;
 
   constructor(private readonly limit: number) {}
@@ -44,6 +46,19 @@ export class SessionPool {
     return this.stopping.size;
   }
 
+  get pausedCount(): number {
+    return this.paused.size;
+  }
+
+  pausedSessions(): AgentSession[] {
+    return [...this.paused.values()];
+  }
+
+  /** Session en pause d'une tâche, si elle en a une. */
+  findPaused(taskId: Id): AgentSession | undefined {
+    return this.pausedSessions().find((session) => session.taskId === taskId);
+  }
+
   activeSessions(): AgentSession[] {
     return [...this.active.values()];
   }
@@ -57,6 +72,10 @@ export class SessionPool {
     return this.activeSessions().find((session) => session.taskId === taskId);
   }
 
+  private get isFull(): boolean {
+    return this.active.size + this.stopping.size >= this.limit;
+  }
+
   /**
    * Vérifie, dans l'ordre : arrêt en cours, task_already_running, agent_busy (session active, puis
    * session interrompue pas encore arrêtée), capacity_reached. `null` si l'affectation est admise.
@@ -68,6 +87,12 @@ export class SessionPool {
     if (this.findByTask(taskId)) {
       return { reason: "task_already_running", message: `la tâche ${taskId} est déjà en cours` };
     }
+    if (this.findPaused(taskId)) {
+      return { reason: "task_already_running", message: `la tâche ${taskId} est en pause` };
+    }
+    if (this.paused.has(agentId)) {
+      return { reason: "agent_busy", message: `l'agent ${agentId} a une tâche en pause` };
+    }
     if (this.active.has(agentId)) {
       return { reason: "agent_busy", message: `l'agent ${agentId} exécute déjà une tâche` };
     }
@@ -77,7 +102,7 @@ export class SessionPool {
         message: `l'agent ${agentId} termine encore sa tâche précédente`,
       };
     }
-    if (this.active.size + this.stopping.size >= this.limit) {
+    if (this.isFull) {
       return {
         reason: "capacity_reached",
         message: `limite de ${this.limit} agent(s) simultané(s) atteinte`,
@@ -105,6 +130,36 @@ export class SessionPool {
     if (!this.ends.get(session)?.()) return false;
     if (this.active.get(session.agentId) === session) this.active.delete(session.agentId);
     return true;
+  }
+
+  /**
+   * Met la session, réellement arrêtée, en pause : sa place est libre, son agent reste pris. `false` si
+   * elle était déjà terminée. L'ancienne session ne peut plus rien produire.
+   */
+  pause(session: AgentSession): boolean {
+    if (!this.finish(session)) return false;
+    this.paused.set(session.agentId, session);
+    return true;
+  }
+
+  /** Reprend une tâche en pause avec les droits actuels de l'agent ; `null` s'il n'y a aucune place. */
+  resume(paused: AgentSession, spec: SessionSpec): AgentSession | null {
+    if (this.paused.get(paused.agentId) !== paused || spec.agentId !== paused.agentId) {
+      throw new Error("la reprise vise une autre session en pause");
+    }
+    if (this.isClosing || this.isFull) return null;
+    this.paused.delete(paused.agentId);
+    const { session, end } = AgentSession.continue(paused, spec);
+    this.ends.set(session, end);
+    this.active.set(session.agentId, session);
+    return session;
+  }
+
+  /** Abandonne la tâche en pause d'un agent et la rend, s'il en a une. */
+  abandonPaused(agentId: Id): AgentSession | undefined {
+    const session = this.paused.get(agentId);
+    this.paused.delete(agentId);
+    return session;
   }
 
   /** La session (déjà terminée) tourne encore : l'agent reste occupé et compte dans la capacité. */

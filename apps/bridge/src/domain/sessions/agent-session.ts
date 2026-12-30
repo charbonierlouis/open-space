@@ -4,11 +4,13 @@ import type {
   SkillLevels,
   StepKind,
   StepVerdict,
+  TaskUsage,
 } from "@open-space/shared/domain";
 import type { SessionSpec } from "./session-spec";
 import { SessionMcpServers } from "../connectors/session-mcp-servers";
 import { DeliverableLedger } from "./deliverable-ledger";
 import { TaskMessageLedger } from "./task-message";
+import { addUsage } from "./task-usage";
 import { missingVerdict, validateStepVerdict } from "./step-verdict";
 
 /** Réponse à l'outil de verdict : accepté, ou refusé avec un message pour l'agent. */
@@ -37,10 +39,11 @@ export class AgentSession {
   /** Droits relevés par « Toujours autoriser » (#207) : valables pour cette session seulement. */
   private skillLevelsOverride: SkillLevels | undefined;
   private extraAllowedTools: readonly string[] = [];
-  /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
-  readonly deliverables = new DeliverableLedger();
-  /** Messages de l'utilisateur pendant la tâche (#420). */
-  readonly messages = new TaskMessageLedger();
+  /** Mise en pause demandée (#422) : le moteur s'arrête, plus aucun outil n'est permis. */
+  private pauseRequested = false;
+  private brief: string | undefined;
+  private conversation: Id | undefined;
+  private consumed: TaskUsage | undefined;
   /** Serveurs MCP chargés par la session (#290) : connecteurs admis, refusés, ouverts pour la session. */
   readonly mcpServers = new SessionMcpServers();
 
@@ -49,6 +52,10 @@ export class AgentSession {
     readonly attemptId: Id,
     readonly spec: SessionSpec,
     readonly stepKind: StepKind,
+    /** Livrables de la tâche (#124) : fichiers créés par `Write` ou déclarés par l'agent. */
+    readonly deliverables = new DeliverableLedger(),
+    /** Messages de l'utilisateur pendant la tâche (#420). */
+    readonly messages = new TaskMessageLedger(),
   ) {}
 
   /** Réservé au pool : crée la session et la capacité de la terminer (aucune méthode publique). */
@@ -58,13 +65,72 @@ export class AgentSession {
     spec: SessionSpec,
     stepKind: StepKind = "work",
   ): OpenedSession {
-    const session = new AgentSession(taskId, attemptId, spec, stepKind);
+    return AgentSession.withEnd(new AgentSession(taskId, attemptId, spec, stepKind));
+  }
+
+  /**
+   * Réservé au pool : suite d'une session mise en pause (#422), même tâche et même tentative. Garde ce
+   * qui appartient à la tâche (conversation, messages, livrables, verdict, consommation), jamais les
+   * droits relevés ni les serveurs de l'ancienne session : `spec` porte les droits actuels.
+   */
+  static continue(paused: AgentSession, spec: SessionSpec): OpenedSession {
+    const { taskId, attemptId, stepKind, deliverables, messages } = paused;
+    const session = new AgentSession(taskId, attemptId, spec, stepKind, deliverables, messages);
+    session.projectDir = paused.projectDir;
+    session.brief = paused.brief;
+    session.conversation = paused.conversation;
+    session.consumed = paused.consumed;
+    session.lastVerdict = paused.lastVerdict;
+    return AgentSession.withEnd(session);
+  }
+
+  private static withEnd(session: AgentSession): OpenedSession {
     const end = () => {
       if (session.done) return false;
       session.done = true;
       return true;
     };
     return { session, end };
+  }
+
+  /** Une mise en pause a été demandée : cette session ne travaille plus. */
+  get pausing(): boolean {
+    return this.pauseRequested;
+  }
+
+  /** Demande la mise en pause. `false` si elle l'était déjà. */
+  requestPause(): boolean {
+    if (this.pauseRequested) return false;
+    this.pauseRequested = true;
+    return true;
+  }
+
+  /** Consigne d'origine de la tâche, pour repartir du début si l'agent n'avait encore rien répondu. */
+  get prompt(): string | undefined {
+    return this.brief;
+  }
+
+  usePrompt(prompt: string): void {
+    this.brief ??= prompt;
+  }
+
+  /** Conversation du moteur à reprendre ; absente tant que l'agent n'a rien répondu. */
+  get conversationId(): Id | undefined {
+    return this.conversation;
+  }
+
+  noteConversation(id: Id): void {
+    this.conversation = id;
+  }
+
+  /** Retient la consommation d'une session interrompue par une pause. */
+  noteConsumed(usage: TaskUsage): void {
+    this.consumed = addUsage(this.consumed, usage);
+  }
+
+  /** Consommation de la tâche entière : sessions d'avant les pauses, plus la dernière. */
+  totalUsage(last?: TaskUsage): TaskUsage | undefined {
+    return last === undefined ? this.consumed : addUsage(this.consumed, last);
   }
 
   get agentId(): Id {

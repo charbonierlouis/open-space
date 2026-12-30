@@ -21,6 +21,18 @@ function Icon({ children, className }: { children: ReactNode; className?: string
 
 type IconProps = { className?: string };
 
+export const PauseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 5v14M16 5v14" />
+  </Icon>
+);
+
+export const PlayIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M7 4.5v15l12-7.5z" />
+  </Icon>
+);
+
 export const BuildingIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
