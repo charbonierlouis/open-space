@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { journalLine } from "./agent-live-view";
-import { isDelivered, taskMessageView, type TaskMessageViewInput } from "./task-message-view";
+import { applyToAttempts } from "../domain/task-attempts";
+import {
+  isDelivered,
+  messageTask,
+  taskMessageView,
+  type TaskMessageViewInput,
+} from "./task-message-view";
 
 const base: TaskMessageViewInput = {
   name: "Camille",
   availability: "available",
   running: true,
+  attemptKnown: true,
+  draftFor: null,
   draft: "Utilise le bleu",
   attempt: null,
   entry: undefined,
@@ -95,6 +103,43 @@ describe("taskMessageView", () => {
     const shown = view({ availability: "offline" });
     expect(shown.canSend).toBe(false);
     expect(shown.notice).toContain("Ouvrez Open Space sur votre ordinateur");
+  });
+
+  it("liaison coupée : la tâche tourne toujours, le champ ne la dit pas terminée", () => {
+    const current = { taskId: "t1", title: "A" };
+    const started = applyToAttempts({}, {
+      type: "task_started",
+      agentId: "a1",
+      taskId: "t1",
+      attemptId: "at1",
+    } as never);
+    const task = messageTask(current, applyToAttempts(started, { type: "unlinked" } as never));
+    expect(task).toEqual(current);
+    const shown = view({
+      availability: "offline",
+      running: task !== null,
+      attemptKnown: task?.attemptId !== undefined,
+      draft: "",
+    });
+    expect(shown.visible).toBe(true);
+    expect(shown.canSend).toBe(false);
+    expect(shown.notice).toContain("L'ordinateur n'est pas relié");
+  });
+
+  it("tentative pas encore annoncée : patienter, sans envoi", () => {
+    const shown = view({ attemptKnown: false });
+    expect(shown.canSend).toBe(false);
+    expect(shown.notice).toContain("patientez");
+  });
+
+  it("texte écrit pour une autre tâche : envoi bloqué, effaçable et copiable", () => {
+    expect(view({ draftFor: "Rédiger le rapport" })).toMatchObject({
+      canSend: false,
+      readOnly: false,
+      canCopy: true,
+      notice:
+        "Ce message était pour « Rédiger le rapport ». Copiez-le ou effacez le champ avant d'écrire à Camille.",
+    });
   });
 
   it("annonce l'envoi puis la réception", () => {

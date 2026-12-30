@@ -30,9 +30,10 @@ import { TaskMessageComposer } from "@/features/agent-sessions/ui/task-message-c
 const scenario = window.__SCENARIO__;
 window.__SENT__ = [];
 function App() {
-  const [running, setRunning] = useState(true);
+  const [task, setTask] = useState({ taskId: "t1", title: "Tâche A", attemptId: "at1" });
   const [entries, setEntries] = useState([]);
-  window.__FINISH__ = () => setRunning(false);
+  window.__FINISH__ = () => setTask(null);
+  window.__NEXT__ = () => setTask({ taskId: "t2", title: "Tâche B", attemptId: "at2" });
   window.__DELIVER__ = () => setEntries((known) => known.map((e) => ({ ...e, delivery: "read" })));
   return (
     <main className="py-6">
@@ -40,7 +41,7 @@ function App() {
       <TaskMessageComposer
         name="Camille"
         availability={scenario.availability ?? "available"}
-        target={running ? { taskId: "t1", attemptId: "at1" } : null}
+        task={task}
         entries={entries}
         onSend={(message) => {
           window.__SENT__.push(message.text);
@@ -170,6 +171,28 @@ describe.skipIf(!available)("« Écrire à… » : axe-core et clavier — Chrom
           await page.getByRole("button", { name: "Copier mon message" }).waitFor();
           expect(await violations(page)).toEqual([]);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      it("la tâche suivante démarre : le brouillon ne peut pas partir vers elle", async () => {
+        const page = await open(width);
+        try {
+          const field = page.getByRole("textbox", { name: "Écrire à Camille" });
+          await field.fill("Pour la tâche A");
+          await page.evaluate(() => (window as never as { __FINISH__: () => void }).__FINISH__());
+          await page.evaluate(() => (window as never as { __NEXT__: () => void }).__NEXT__());
+          await page.getByRole("status").filter({ hasText: "était pour « Tâche A »" }).waitFor();
+          await field.press("Control+Enter");
+          expect(
+            await page.evaluate(() => (window as never as { __SENT__: string[] }).__SENT__),
+          ).toEqual([]);
+          await page.getByRole("button", { name: "Copier mon message" }).waitFor();
+          expect(await violations(page)).toEqual([]);
+          await field.fill("");
+          await field.fill("Pour la tâche B");
+          expect(await page.getByRole("button", { name: "Envoyer" }).isEnabled()).toBe(true);
         } finally {
           await page.close();
         }
