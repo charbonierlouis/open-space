@@ -238,6 +238,29 @@ describe.skipIf(!available)("discussion avec un agent : axe-core — Chromium r�
       },
       "Supprimer",
     ],
+    [
+      "historique, action refusée",
+      {
+        state: {
+          ...BASE,
+          history: [{ id: "conv-0", createdAt: NOW, updatedAt: NOW, endedAt: NOW }],
+          error: "Suppression impossible pour le moment.",
+        },
+      },
+      "Suppression impossible pour le moment.",
+    ],
+    [
+      "ancienne conversation, action refusée",
+      {
+        state: {
+          ...BASE,
+          viewing: "conv-0",
+          messages: TALK,
+          error: "Suppression impossible pour le moment.",
+        },
+      },
+      "Suppression impossible pour le moment.",
+    ],
   ];
 
   for (const { width, height } of [

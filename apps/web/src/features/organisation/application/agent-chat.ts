@@ -5,6 +5,7 @@ import {
 } from "@open-space/shared/domain";
 import {
   composeAgentChatRequest,
+  withNewerMessages,
   type AgentChatConversation,
   type AgentChatExchangeFailure,
   type AgentChatMessage,
@@ -72,6 +73,8 @@ export class AgentChatSession {
   private cancelTimeout: (() => void) | null = null;
   /** Numéro de la demande en cours : une préparation dépassée (arrêt, reprise) n'envoie rien. */
   private attempt = 0;
+  /** Numéro du dernier chargement : la réponse d'un chargement dépassé est ignorée. */
+  private loads = 0;
   private sending = false;
 
   constructor(
@@ -102,21 +105,33 @@ export class AgentChatSession {
 
   /** Charge (ou relit) la conversation en cours. */
   async open(): Promise<void> {
+    const load = ++this.loads;
+    const { conversationId, viewing, messages, nextBefore } = this.state;
     this.set({
-      load: this.state.load === "ready" ? "ready" : "loading",
+      load: this.state.load === "ready" && viewing === null ? "ready" : "loading",
       viewing: null,
       history: null,
+      // Au retour d'une ancienne conversation, ses messages ne passent pas pour ceux en cours.
+      messages: messages.filter((message) => message.conversationId === conversationId),
+      nextBefore: viewing === null ? nextBefore : null,
       error: null,
     });
     const page = await this.deps.api.history(this.agentId);
+    if (load !== this.loads) return;
     if (!page.ok) {
       this.set({ load: "error", error: messageOf(page.error) });
+      return;
+    }
+    const current = this.state.conversationId;
+    if (current !== conversationId && current !== page.value.conversationId) {
+      // Un message envoyé entre-temps a ouvert une conversation que cette page ne connaît pas.
+      this.set({ load: "ready" });
       return;
     }
     this.set({
       load: "ready",
       conversationId: page.value.conversationId,
-      messages: page.value.messages,
+      messages: withNewerMessages(page.value, this.state.messages),
       nextBefore: page.value.nextBefore,
     });
   }
@@ -124,15 +139,17 @@ export class AgentChatSession {
   async loadOlder(): Promise<void> {
     const { nextBefore, viewing } = this.state;
     if (nextBefore === null) return;
+    const load = this.loads;
     const page = await this.deps.api.history(this.agentId, {
       before: nextBefore,
       ...(viewing ? { conversationId: viewing } : {}),
     });
+    if (load !== this.loads) return;
     if (!page.ok) {
       this.set({ error: messageOf(page.error) });
       return;
     }
-    if (this.state.viewing !== viewing || this.state.nextBefore !== nextBefore) return;
+    if (this.state.nextBefore !== nextBefore) return;
     this.set({
       messages: [...page.value.messages, ...this.state.messages],
       nextBefore: page.value.nextBefore,
@@ -159,10 +176,21 @@ export class AgentChatSession {
         this.set({ error: messageOf(sent.error) });
         return false;
       }
+      const { conversationId } = sent.value;
       this.set({
-        load: "ready",
-        conversationId: sent.value.conversationId,
-        messages: [...this.state.messages, sent.value],
+        conversationId,
+        // Une ancienne conversation ouverte entre-temps garde ses propres messages.
+        ...(this.state.viewing === null
+          ? {
+              load: "ready",
+              messages: [
+                ...this.state.messages.filter(
+                  (m) => m.conversationId === conversationId && m.id !== sent.value.id,
+                ),
+                sent.value,
+              ],
+            }
+          : {}),
       });
       void this.ask();
       return true;
@@ -218,7 +246,9 @@ export class AgentChatSession {
       this.set({ error: messageOf(started.error) });
       return;
     }
+    this.loads += 1;
     this.set({
+      load: "ready",
       conversationId: null,
       viewing: null,
       history: null,
@@ -230,7 +260,9 @@ export class AgentChatSession {
   }
 
   async showHistory(): Promise<void> {
+    const load = this.loads;
     const listed = await this.deps.api.list(this.agentId);
+    if (load !== this.loads) return;
     if (!listed.ok) {
       this.set({ error: messageOf(listed.error) });
       return;
@@ -241,7 +273,10 @@ export class AgentChatSession {
   /** Relit une conversation ; celle en cours reprend la discussion. */
   async view(conversationId: Id): Promise<void> {
     if (conversationId === this.state.conversationId) return this.open();
+    const load = ++this.loads;
+    this.set({ error: null });
     const page = await this.deps.api.history(this.agentId, { conversationId });
+    if (load !== this.loads) return;
     if (!page.ok) {
       this.set({ error: messageOf(page.error) });
       return;
@@ -259,12 +294,13 @@ export class AgentChatSession {
   async remove(conversationId: Id): Promise<void> {
     const current = conversationId === this.state.conversationId;
     if (current) this.cancel();
+    this.set({ error: null });
     const removed = await this.deps.api.remove(this.agentId, conversationId);
     if (!removed.ok) {
       this.set({ error: messageOf(removed.error) });
       return;
     }
-    if (current) this.set({ conversationId: null, exchange: null });
+    if (current) this.set({ conversationId: null, messages: [], nextBefore: null, exchange: null });
     await this.open();
   }
 
