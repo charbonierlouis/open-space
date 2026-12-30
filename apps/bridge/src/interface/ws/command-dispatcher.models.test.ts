@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertConnectorDeps,
   inertUpdateDeps,
   inertClaudeLoginDeps,
@@ -22,9 +24,11 @@ function setup(answer: Promise<ModelAvailability>) {
     ...inertAgentActionDeps,
     ...inertTaskMessageDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },

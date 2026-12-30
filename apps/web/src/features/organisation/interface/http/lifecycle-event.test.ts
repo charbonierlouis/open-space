@@ -127,3 +127,20 @@ describe("limite d'utilisation (#15)", () => {
     });
   });
 });
+
+describe("commande invalide (#464)", () => {
+  it("accepte le motif du site sur un refus et le transmet au domaine", () => {
+    const parsed = bridgeEventSchema.safeParse({
+      type: "task.rejected",
+      taskId: ID,
+      agentId: ID,
+      attemptId: ID,
+      reason: "invalid_command",
+      message: "prompt requis",
+    });
+    expect(parsed.success && toLifecycleEvent(parsed.data)).toMatchObject({
+      type: "rejected",
+      reason: "invalid_command",
+    });
+  });
+});

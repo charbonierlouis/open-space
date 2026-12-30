@@ -3,7 +3,7 @@ import type { PausePhase, TaskPause } from "../domain/task-pause";
 export interface TaskPauseViewInput extends Pick<TaskPause, "rejection" | "message"> {
   readonly name: string;
   readonly phase: PausePhase;
-  /** L'assistant de l'ordinateur connaît la pause (v34) ; sinon le bouton est retiré, pas grisé. */
+  /** L'assistant de l'ordinateur connaît la pause (v35) ; sinon le bouton est retiré, pas grisé. */
   readonly supported: boolean;
   readonly linked: boolean;
 }

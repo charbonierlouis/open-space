@@ -182,12 +182,12 @@ Question d'un agent (protocole v32, #326) : la session reçoit l'outil `ask_user
 votre réponse (panneau de l'agent), puis repart dans une nouvelle session avec la question et la réponse.
 Avec un site plus ancien, l'outil n'est pas proposé.
 
-Message à un agent en tâche (protocole v33, #420) : `task.message` ajoute une consigne à la session en
+Message à un agent en tâche (protocole v34, #420) : `task.message` ajoute une consigne à la session en
 cours, sans l'interrompre ; l'agent la lit à la fin de son action. `task.message_status` annonce `sent`,
 `read` ou `rejected` (tâche finie, autre tentative, 5 messages déjà en attente). Un message, 500 caractères
 au plus, ne vaut jamais accord pour une demande d'autorisation, et ses mentions `@fichier` sont neutralisées.
 
-Pause d'une tâche (protocole v34, #422) : `task.pause` coupe l'action en cours, annule les demandes
+Pause d'une tâche (protocole v35, #422) : `task.pause` coupe l'action en cours, annule les demandes
 d'autorisation en attente, ferme le navigateur et libère la place ; `task.resume` reprend la même
 conversation avec les droits **actuels** de l'agent. Une action coupée peut être relancée à la reprise. Une
 tâche en pause ne survit pas à la fermeture d'Open Space sur l'ordinateur : elle finit interrompue.
@@ -301,6 +301,10 @@ les deux.
 **Migration 0030 : migrer d'abord, déployer ensuite.** Elle ajoute le nombre maximal d'agents au travail
 d'une entreprise (#409). Sans cette colonne, le nouveau code ne lit plus aucune entreprise et l'API répond
 500 ; l'ancien code, qui l'ignore, continue de fonctionner avec elle. Même réserve que ci-dessus pour la 0027.
+
+**Migration 0033 : migrer d'abord, déployer ensuite.** Elle ajoute la date de fin d'une tâche (#449) et la
+remplit, pour les tâches déjà terminées, avec leur dernière modification. L'ancien code, qui l'ignore,
+continue de fonctionner avec elle.
 
 **Migrations 0031 et 0032 : migrer d'abord, déployer ensuite.** Elles ajoutent les groupes d'agents (#397) :
 deux tables vides et une colonne facultative sur les tâches. Sans elles, le nouveau code ne lit plus les

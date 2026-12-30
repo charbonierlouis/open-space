@@ -1,6 +1,5 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
 import type { Id } from "@open-space/shared/domain";
 import type { CeoChatState } from "../application/ceo-chat";
 import type { ProposalCorrections } from "../application/conversation-api";
@@ -8,9 +7,9 @@ import { BUTTON } from "@/shared/ui/button";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { ClaudeLoginCta, useResendGate } from "./claude-login-invitation";
 import { CeoChatProposalCard, type ChatTeamMember } from "./ceo-chat-proposal-card";
+import { BUBBLE, ChatGroup, ChatLog, ChatStreaming, ChatTyping } from "./chat-thread-parts";
 import {
   exchangeView,
-  formatMessageTime,
   groupMessages,
   bubbleText,
   lapsedProposalNote,
@@ -22,8 +21,6 @@ import {
 
 const SECONDARY = BUTTON.secondary;
 const SUGGESTIONS = ["Où en est l'équipe ?", "Qui est libre ?", "Qu'y a-t-il à valider ?"];
-/** Distance au bas (px) en dessous de laquelle le fil suit les nouveaux messages. */
-const STICKY_PX = 80;
 
 export interface ThreadActions {
   retry: () => void;
@@ -74,13 +71,8 @@ export function ClaudeLoginFailure({
   );
 }
 
-/** Texte du modèle ou de l'utilisateur : toujours du texte brut, avec ses retours à la ligne. */
-const BUBBLE = "max-w-[85%] rounded-xl px-3 py-2.5 text-sm break-words whitespace-pre-wrap";
-
 /**
- * Corps de la fenêtre : l'état (chargement, erreur, vide) ou le fil `role="log"` (annoncé poliment :
- * chaque message ajouté est lu). La réponse en cours est marquée `aria-busy` : elle n'est lue qu'une
- * fois terminée, ajoutée comme message, pas à chaque morceau.
+ * Corps de la fenêtre : l'état (chargement, erreur, vide) ou le fil (`ChatLog`).
  */
 export function CeoChatThread({
   state,
@@ -102,23 +94,8 @@ export function CeoChatThread({
   onOpenTask: (taskId: Id) => void;
 }) {
   const screen = screenOf(state);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stuck = useRef(true);
-  const before = useRef<{ firstId: string | null; height: number }>({ firstId: null, height: 0 });
   const exchange = exchangeView(state.exchange);
   const first = state.messages[0]?.id ?? null;
-  const writingText = state.exchange?.phase === "writing" ? state.exchange.text : "";
-
-  // Le fil suit les nouveaux messages tant qu'on est en bas ; des messages plus anciens chargés en haut
-  // ne le font pas sauter.
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    const prepended = before.current.firstId !== null && before.current.firstId !== first;
-    if (prepended) element.scrollTop += element.scrollHeight - before.current.height;
-    else if (stuck.current) element.scrollTop = element.scrollHeight;
-    before.current = { firstId: first, height: element.scrollHeight };
-  }, [screen, first, state.messages.length, state.exchange, writingText]);
 
   if (screen === "loading") {
     return (
@@ -163,19 +140,7 @@ export function CeoChatThread({
 
   const groups = groupMessages(state.messages);
   return (
-    <div
-      ref={scroller}
-      role="log"
-      aria-live="polite"
-      aria-relevant="additions"
-      aria-label="Messages de la discussion"
-      tabIndex={0}
-      onScroll={(event) => {
-        const el = event.currentTarget;
-        stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_PX;
-      }}
-      className={`flex flex-1 flex-col gap-3 overflow-y-auto p-3 ${FOCUS_RING}`}
-    >
+    <ChatLog firstId={first}>
       {state.hasMore && (
         <button
           type="button"
@@ -189,18 +154,14 @@ export function CeoChatThread({
       {groups.map((group) => {
         const mine = group.author === "user";
         return (
-          <section
+          <ChatGroup
             key={group.key}
-            aria-label={`${group.authorLabel}, ${formatMessageTime(group.startedAt, now, timeZone)}`}
-            className={`flex flex-col gap-1 ${mine ? "items-end" : "items-start"}`}
+            authorLabel={group.authorLabel}
+            startedAt={group.startedAt}
+            mine={mine}
+            now={now}
+            timeZone={timeZone}
           >
-            <p className="px-1 text-xs text-ink">
-              <span className="font-bold">{group.authorLabel}</span>
-              {" · "}
-              <time dateTime={new Date(group.startedAt).toISOString()}>
-                {formatMessageTime(group.startedAt, now, timeZone)}
-              </time>
-            </p>
             {group.messages.map((message) => {
               const card = proposalCardView(message, state.proposals[message.id], directory, now);
               const text = bubbleText(message);
@@ -237,25 +198,13 @@ export function CeoChatThread({
                 </div>
               );
             })}
-          </section>
+          </ChatGroup>
         );
       })}
 
-      {exchange?.kind === "typing" && (
-        <p role="status" className="flex items-center gap-2 px-1 text-sm font-bold text-ink">
-          {/* Seul le point décoratif clignote : le texte garde son contraste en permanence. */}
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"
-          />
-          {exchange.label}
-        </p>
-      )}
+      {exchange?.kind === "typing" && <ChatTyping label={exchange.label} />}
       {exchange?.kind === "streaming" && (
-        <div className="flex flex-col items-start gap-1" aria-busy="true">
-          <p className="px-1 text-xs font-bold text-ink">{exchange.label}</p>
-          <p className={`${BUBBLE} bg-surface2 text-ink`}>{exchange.text}</p>
-        </div>
+        <ChatStreaming label={exchange.label} text={exchange.text} />
       )}
       {exchange?.kind === "queued" && (
         <p className="rounded-xl bg-warning/10 px-3 py-2 text-sm font-bold text-warning">
@@ -290,6 +239,6 @@ export function CeoChatThread({
           </button>
         </div>
       )}
-    </div>
+    </ChatLog>
   );
 }

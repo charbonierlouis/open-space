@@ -5,8 +5,10 @@ import type { ToolRef } from "../../domain/tools/tool-ref";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertConnectorDeps,
   inertUpdateDeps,
@@ -31,9 +33,11 @@ function setup() {
     ...inertAgentActionDeps,
     ...inertTaskMessageDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

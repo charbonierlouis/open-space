@@ -12,6 +12,11 @@ export const inertBrowserDeps: Pick<
   resumeBrowser: { execute: () => "ok" },
 };
 
+/** Journal muet (#463), pour les tests du dispatcher qui n'en parlent pas. */
+export const inertLoggerDeps: Pick<CommandDispatcherDeps, "logger"> = {
+  logger: { info: () => {} },
+};
+
 /** Livrables (#124) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
 export const inertDeliverableDeps: Pick<
   CommandDispatcherDeps,
@@ -95,4 +100,9 @@ export const inertTaskMessageDeps: Pick<
   sendTaskMessage: { execute: () => null },
   pauseTask: { execute: () => null },
   resumeTask: { execute: () => null },
+};
+
+/** Discussion avec un agent (#329) inerte. */
+export const inertAgentChatDeps = {
+  chatWithAgent: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
 };

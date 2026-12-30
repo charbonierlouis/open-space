@@ -15,7 +15,13 @@ import type { ToolAccess } from "../domain/tool-access";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
-import type { ReportedSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
+import type {
+  AliveSession,
+  ReportedSession,
+  CeoDecisionSource,
+  TaskDraft,
+  TaskView,
+} from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /**
@@ -341,7 +347,10 @@ export interface OrganisationApi {
    * Demande au serveur de réserver les tâches à envoyer au bridge (au plus `capacity`, une par
    * agent) et renvoie leurs affectations, prêtes pour `task.assign`. Aucune tâche : liste vide.
    */
-  claimTasks(capacity: number): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
+  claimTasks(
+    capacity: number,
+    alive?: readonly AliveSession[],
+  ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
   /**
    * Reprend une tâche en pause (#423) : le serveur prend la place et renvoie la configuration actuelle de
    * l'agent, prête pour `task.resume`. Refus : `task_not_paused`, `no_free_seat`, `agent_not_in_office`,

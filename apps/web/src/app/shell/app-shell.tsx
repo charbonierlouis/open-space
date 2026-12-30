@@ -678,6 +678,8 @@ export function AppShell() {
                       closeAttempt: attempt,
                     }) => (
                       <AgentPanel
+                        onOpenChat={closeChat}
+                        chatDismissed={chatOpen}
                         agent={agent}
                         sheet={sheet}
                         hidden={hidden}

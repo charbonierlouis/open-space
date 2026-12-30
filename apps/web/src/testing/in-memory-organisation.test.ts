@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeAgentConversationIsolationContract,
+  describeAgentConversationRepositoryContract,
+} from "./agent-conversation-repository-contract";
+import {
   describeAgentLimitContract,
   describeCompanyRepositoryContract,
 } from "./company-repository-contract";
@@ -26,6 +30,17 @@ describeOrganisationRepositoryContract(
   "InMemoryOrganisationUnitOfWork",
   () => new InMemoryOrganisationUnitOfWork(),
 );
+
+describeAgentConversationRepositoryContract(
+  "InMemoryOrganisationUnitOfWork",
+  () => new InMemoryOrganisationUnitOfWork(),
+);
+
+describeAgentConversationIsolationContract("InMemoryOrganisationStore", () => ({
+  store: new InMemoryOrganisationStore(),
+  companyA: uid("company-a"),
+  companyB: uid("company-b"),
+}));
 
 describeCompanyIsolationContract("InMemoryOrganisationStore", () => ({
   store: new InMemoryOrganisationStore(),

@@ -14,6 +14,7 @@ export function toAgentFlags(
   >[],
   offices: readonly Pick<Office, "id" | "workingDirectory">[],
   usagePaused: boolean,
+  replyingAgentIds: readonly string[] = [],
 ): Record<string, AgentFlags> {
   const flags: Record<string, AgentFlags> = {};
   const withProject = new Set(offices.filter(hasProject).map((office) => office.id));
@@ -34,6 +35,9 @@ export function toAgentFlags(
             ? { paused: true }
             : null;
     if (flag) flags[agentId] = { ...flags[agentId], ...flag };
+  }
+  for (const agentId of replyingAgentIds) {
+    flags[agentId] = { ...flags[agentId], replying: true };
   }
   return flags;
 }

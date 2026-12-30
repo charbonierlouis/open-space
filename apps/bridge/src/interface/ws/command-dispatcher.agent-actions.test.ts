@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertDiscoveryDeps,
   inertModelDeps,
   inertConnectorDeps,
@@ -30,9 +32,11 @@ function setup(answer: "accepted" | "ignored" | "invalid" | "unsupported") {
     ...inertAgentActionDeps,
     ...inertTaskMessageDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

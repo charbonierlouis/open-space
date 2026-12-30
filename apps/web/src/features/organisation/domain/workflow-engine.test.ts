@@ -16,6 +16,7 @@ import { applyWorkflowEvent, stepAssignment, type WorkflowEventOutcome } from ".
 import {
   TOO_MANY_LOOPS_MESSAGE,
   currentStep,
+  retryRun,
   startWorkflowRun,
   stepStarted,
   type WorkflowRun,
@@ -362,10 +363,27 @@ describe("applyWorkflowEvent : échecs", () => {
     expect(outcome.outcome).toBe("applied");
     expect(w.run).toMatchObject({ status: "paused", currentStepId: "develop" });
     expect(w.run.pauseMessage).toBe(extra.message);
+    expect(w.run.history.at(-1)).not.toHaveProperty("invalidCommand");
     expect(w.task).toMatchObject({ status: "in_progress", attempt: null, agentId: "agent-dev" });
     if (outcome.outcome === "applied") {
       expect(outcome.entries.map((entry) => entry.kind)).toEqual(["workflow.paused"]);
     }
+  });
+
+  it("commande invalide (#464) : le workflow se met en pause et l'étape peut être relancée", () => {
+    const w = world();
+    const { attemptId, agentId } = w.launch();
+    w.apply({
+      type: "rejected",
+      taskId: "task-1",
+      agentId,
+      attemptId,
+      reason: "invalid_command",
+      message: "prompt requis",
+    });
+    expect(w.run).toMatchObject({ status: "paused", pauseMessage: "prompt requis" });
+    expect(w.run.history.at(-1)).toMatchObject({ issue: "failed", invalidCommand: true });
+    expect(retryRun(w.run, 100)).toMatchObject({ ok: true, value: { status: "running" } });
   });
 
   it("limite d'utilisation (#15) : l'étape repasse en attente, le workflow n'est pas mis en pause", () => {

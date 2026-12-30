@@ -5,8 +5,10 @@ import { chatRequest } from "../../testing/ceo-chat-fixtures";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertDiscoveryDeps,
   inertModelDeps,
   inertConnectorDeps,
@@ -24,8 +26,10 @@ function setup(chatEvents: CeoChatEvent[] = []) {
   const replies: BridgeEvent[] = [];
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     ...inertUpdateDeps,

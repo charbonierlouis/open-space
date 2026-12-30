@@ -3,6 +3,7 @@ import { ClaudeConnectionProvider } from "@/features/bridge-connection/ui/claude
 import { OrganisationProvider } from "@/features/organisation/ui/organisation-provider";
 import { AmbianceHost } from "./ambiance-host";
 import { AgentActionsHost } from "./agent-actions-host";
+import { AgentChatProvider } from "./agent-chat-provider";
 import { CeoChatProvider } from "./ceo-chat-provider";
 import { ClaudeLoginAccessHost } from "./claude-login-access-host";
 import { LiveWorkProvider } from "./live-work-provider";
@@ -26,15 +27,17 @@ export default function Home() {
                 <LiveWorkProvider>
                   <AgentActionsHost>
                     <CeoChatProvider>
-                      <MyDayProvider>
-                        <WorkflowRunsHost>
-                          <main className="relative flex-1">
-                            <AmbianceHost>
-                              <AppShell />
-                            </AmbianceHost>
-                          </main>
-                        </WorkflowRunsHost>
-                      </MyDayProvider>
+                      <AgentChatProvider>
+                        <MyDayProvider>
+                          <WorkflowRunsHost>
+                            <main className="relative flex-1">
+                              <AmbianceHost>
+                                <AppShell />
+                              </AmbianceHost>
+                            </main>
+                          </WorkflowRunsHost>
+                        </MyDayProvider>
+                      </AgentChatProvider>
                     </CeoChatProvider>
                   </AgentActionsHost>
                 </LiveWorkProvider>

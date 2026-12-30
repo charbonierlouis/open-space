@@ -1,5 +1,5 @@
 {
-  "id": "218c6d2d-80da-49a4-b5af-35e30258b5f3",
+  "id": "50fb20e9-9b7a-4b3a-959d-62dfdcd805aa",
   "prevId": "800bf4f7-a420-4705-b682-64343106ed8b",
   "version": "7",
   "dialect": "postgresql",
@@ -145,8 +145,12 @@
           "name": "activity_entries_company_id_companies_id_fk",
           "tableFrom": "activity_entries",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -214,8 +218,12 @@
           "name": "agent_group_members_company_id_companies_id_fk",
           "tableFrom": "agent_group_members",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -223,8 +231,14 @@
           "name": "agent_group_members_company_group_fk",
           "tableFrom": "agent_group_members",
           "tableTo": "agent_groups",
-          "columnsFrom": ["company_id", "group_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "group_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -232,8 +246,14 @@
           "name": "agent_group_members_company_agent_fk",
           "tableFrom": "agent_group_members",
           "tableTo": "agents",
-          "columnsFrom": ["company_id", "agent_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -241,7 +261,10 @@
       "compositePrimaryKeys": {
         "agent_group_members_pk": {
           "name": "agent_group_members_pk",
-          "columns": ["group_id", "agent_id"]
+          "columns": [
+            "group_id",
+            "agent_id"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -302,8 +325,12 @@
           "name": "agent_groups_company_id_companies_id_fk",
           "tableFrom": "agent_groups",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -311,8 +338,14 @@
           "name": "agent_groups_company_office_fk",
           "tableFrom": "agent_groups",
           "tableTo": "offices",
-          "columnsFrom": ["company_id", "office_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -322,12 +355,19 @@
         "agent_groups_company_id_id_unique": {
           "name": "agent_groups_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         },
         "agent_groups_name_unique": {
           "name": "agent_groups_name_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "office_id", "normalized_name"]
+          "columns": [
+            "company_id",
+            "office_id",
+            "normalized_name"
+          ]
         }
       },
       "policies": {},
@@ -524,8 +564,12 @@
           "name": "agents_company_id_companies_id_fk",
           "tableFrom": "agents",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -533,8 +577,14 @@
           "name": "agents_company_office_fk",
           "tableFrom": "agents",
           "tableTo": "offices",
-          "columnsFrom": ["company_id", "office_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -544,7 +594,10 @@
         "agents_company_id_id_unique": {
           "name": "agents_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "policies": {},
@@ -595,8 +648,12 @@
           "name": "break_rooms_company_id_companies_id_fk",
           "tableFrom": "break_rooms",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -773,8 +830,12 @@
           "name": "company_tools_company_id_companies_id_fk",
           "tableFrom": "company_tools",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -782,7 +843,10 @@
       "compositePrimaryKeys": {
         "company_tools_company_id_id_pk": {
           "name": "company_tools_company_id_id_pk",
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -880,8 +944,12 @@
           "name": "conversation_messages_company_id_companies_id_fk",
           "tableFrom": "conversation_messages",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -889,8 +957,14 @@
           "name": "conversation_messages_company_conversation_fk",
           "tableFrom": "conversation_messages",
           "tableTo": "conversations",
-          "columnsFrom": ["company_id", "conversation_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -900,12 +974,18 @@
         "conversation_messages_conversation_seq_unique": {
           "name": "conversation_messages_conversation_seq_unique",
           "nullsNotDistinct": false,
-          "columns": ["conversation_id", "seq"]
+          "columns": [
+            "conversation_id",
+            "seq"
+          ]
         },
         "conversation_messages_conversation_request_unique": {
           "name": "conversation_messages_conversation_request_unique",
           "nullsNotDistinct": false,
-          "columns": ["conversation_id", "request_id"]
+          "columns": [
+            "conversation_id",
+            "request_id"
+          ]
         }
       },
       "policies": {},
@@ -1011,8 +1091,12 @@
           "name": "conversations_company_id_companies_id_fk",
           "tableFrom": "conversations",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1022,7 +1106,10 @@
         "conversations_company_id_id_unique": {
           "name": "conversations_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "policies": {},
@@ -1115,8 +1202,12 @@
           "name": "custom_profiles_company_id_companies_id_fk",
           "tableFrom": "custom_profiles",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1273,8 +1364,12 @@
           "name": "deliverables_company_id_companies_id_fk",
           "tableFrom": "deliverables",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1282,8 +1377,14 @@
           "name": "deliverables_company_task_fk",
           "tableFrom": "deliverables",
           "tableTo": "tasks",
-          "columnsFrom": ["company_id", "task_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "task_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1291,8 +1392,14 @@
           "name": "deliverables_company_agent_fk",
           "tableFrom": "deliverables",
           "tableTo": "agents",
-          "columnsFrom": ["company_id", "agent_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1300,8 +1407,14 @@
           "name": "deliverables_company_office_fk",
           "tableFrom": "deliverables",
           "tableTo": "offices",
-          "columnsFrom": ["company_id", "office_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1311,7 +1424,10 @@
         "deliverables_task_path_unique": {
           "name": "deliverables_task_path_unique",
           "nullsNotDistinct": false,
-          "columns": ["task_id", "path"]
+          "columns": [
+            "task_id",
+            "path"
+          ]
         }
       },
       "policies": {},
@@ -1440,8 +1556,12 @@
           "name": "offices_company_id_companies_id_fk",
           "tableFrom": "offices",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1451,12 +1571,19 @@
         "offices_slot_unique": {
           "name": "offices_slot_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "slot_x", "slot_y"]
+          "columns": [
+            "company_id",
+            "slot_x",
+            "slot_y"
+          ]
         },
         "offices_company_id_id_unique": {
           "name": "offices_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "policies": {},
@@ -1530,7 +1657,10 @@
       "compositePrimaryKeys": {
         "rate_limit_windows_key_window_start_pk": {
           "name": "rate_limit_windows_key_window_start_pk",
-          "columns": ["key", "window_start"]
+          "columns": [
+            "key",
+            "window_start"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -1586,8 +1716,12 @@
           "name": "routine_skips_company_id_companies_id_fk",
           "tableFrom": "routine_skips",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1595,8 +1729,14 @@
           "name": "routine_skips_company_routine_fk",
           "tableFrom": "routine_skips",
           "tableTo": "routines",
-          "columnsFrom": ["company_id", "routine_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "routine_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1604,7 +1744,10 @@
       "compositePrimaryKeys": {
         "routine_skips_pk": {
           "name": "routine_skips_pk",
-          "columns": ["routine_id", "due_at"]
+          "columns": [
+            "routine_id",
+            "due_at"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -1766,8 +1909,12 @@
           "name": "routines_company_id_companies_id_fk",
           "tableFrom": "routines",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1775,8 +1922,14 @@
           "name": "routines_company_office_fk",
           "tableFrom": "routines",
           "tableTo": "offices",
-          "columnsFrom": ["company_id", "office_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1784,8 +1937,14 @@
           "name": "routines_company_agent_fk",
           "tableFrom": "routines",
           "tableTo": "agents",
-          "columnsFrom": ["company_id", "assignee_agent_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "assignee_agent_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1795,7 +1954,10 @@
         "routines_company_id_id_unique": {
           "name": "routines_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "policies": {},
@@ -1903,12 +2065,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "paused_at": {
-          "name": "paused_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "feedback": {
           "name": "feedback",
           "type": "text",
@@ -1987,6 +2143,12 @@
         "created_by_agent_request_id": {
           "name": "created_by_agent_request_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -2150,8 +2312,12 @@
           "name": "tasks_company_id_companies_id_fk",
           "tableFrom": "tasks",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2159,8 +2325,14 @@
           "name": "tasks_company_office_fk",
           "tableFrom": "tasks",
           "tableTo": "offices",
-          "columnsFrom": ["company_id", "office_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2168,8 +2340,14 @@
           "name": "tasks_company_agent_fk",
           "tableFrom": "tasks",
           "tableTo": "agents",
-          "columnsFrom": ["company_id", "agent_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2177,8 +2355,14 @@
           "name": "tasks_company_group_fk",
           "tableFrom": "tasks",
           "tableTo": "agent_groups",
-          "columnsFrom": ["company_id", "group_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "group_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2186,8 +2370,14 @@
           "name": "tasks_company_routine_fk",
           "tableFrom": "tasks",
           "tableTo": "routines",
-          "columnsFrom": ["company_id", "routine_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "routine_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2197,7 +2387,10 @@
         "tasks_company_id_id_unique": {
           "name": "tasks_company_id_id_unique",
           "nullsNotDistinct": false,
-          "columns": ["company_id", "id"]
+          "columns": [
+            "company_id",
+            "id"
+          ]
         }
       },
       "policies": {},
@@ -2213,10 +2406,6 @@
         "tasks_attempt_check": {
           "name": "tasks_attempt_check",
           "value": "(\"tasks\".\"attempt_id\" IS NULL) = (\"tasks\".\"attempt_claimed_at\" IS NULL)"
-        },
-        "tasks_paused_check": {
-          "name": "tasks_paused_check",
-          "value": "\"tasks\".\"paused_at\" IS NULL OR (\"tasks\".\"status\" = 'in_progress' AND \"tasks\".\"attempt_id\" IS NOT NULL)"
         },
         "tasks_pending_question_check": {
           "name": "tasks_pending_question_check",
@@ -2444,8 +2633,12 @@
           "name": "workflow_runs_company_id_companies_id_fk",
           "tableFrom": "workflow_runs",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2453,8 +2646,14 @@
           "name": "workflow_runs_company_task_fk",
           "tableFrom": "workflow_runs",
           "tableTo": "tasks",
-          "columnsFrom": ["company_id", "task_id"],
-          "columnsTo": ["company_id", "id"],
+          "columnsFrom": [
+            "company_id",
+            "task_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2614,8 +2813,12 @@
           "name": "workflows_company_id_companies_id_fk",
           "tableFrom": "workflows",
           "tableTo": "companies",
-          "columnsFrom": ["company_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }

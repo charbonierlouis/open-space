@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { AppCommand, SessionToolRef } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -137,6 +138,7 @@ export const taskDto = (task: Task) => ({
   routine: task.routine,
   /** Agent (#212) qui a créé la tâche : `{ agentId, sourceTaskId, depth, requestId }`, ou `null`. */
   createdByAgent: task.createdByAgent === null ? null : { ...task.createdByAgent },
+  completedAt: task.completedAt,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
 });
@@ -354,6 +356,8 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
   currentStepId: run.currentStepId,
   /** L'étape courante attend d'être envoyée à l'ordinateur. */
   awaitingDispatch: isAwaitingDispatch(run),
+  /** Le bridge a confirmé le démarrage de la session de la dernière étape réservée. */
+  launched: run.history.at(-1)?.launchedAt != null,
   /** L'exécution explique encore la tâche (`isCurrentRun`) ; faux : une ancienne exécution. */
   current,
   loops: run.loops,
@@ -377,6 +381,7 @@ export const workflowRunDto = (run: WorkflowRun, current = true) => ({
             missing: record.verdict.missing,
           },
     failure: record.failure,
+    ...(record.invalidCommand && { invalidCommand: record.invalidCommand }),
   })),
   /** Agent (#213) qui a lancé l'exécution : `{ agentId, sourceTaskId, requestId }`, ou `null`. */
   startedByAgent: run.startedByAgent === null ? null : { ...run.startedByAgent },
@@ -462,5 +467,22 @@ export const conversationMessageDto = (message: ConversationMessage) => ({
   author: message.author,
   content: message.content,
   proposal: message.proposal,
+  createdAt: message.createdAt,
+});
+
+export const agentConversationDto = (conversation: AgentConversation) => ({
+  id: conversation.id,
+  agentId: conversation.agentId,
+  createdAt: conversation.createdAt,
+  updatedAt: conversation.updatedAt,
+  endedAt: conversation.endedAt,
+});
+
+export const agentMessageDto = (message: AgentMessage) => ({
+  id: message.id,
+  conversationId: message.conversationId,
+  seq: message.seq,
+  author: message.author,
+  content: message.content,
   createdAt: message.createdAt,
 });

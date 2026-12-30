@@ -455,9 +455,9 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
   `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32,
-  `TASK_MESSAGE_PROTOCOL_VERSION` 33, `TASK_PAUSE_PROTOCOL_VERSION` 34), comparée à la version négociée des deux côtés. Les
+  `AGENT_CHAT_PROTOCOL_VERSION` 33, `TASK_MESSAGE_PROTOCOL_VERSION` 34, `TASK_PAUSE_PROTOCOL_VERSION` 35), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v34 (#422, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v35 (#422, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -560,7 +560,9 @@ WebSocket écoutant encore à ce moment-là.
 - `interface/ws/command-parser.ts` : message non fiable → commande applicative validée
   (`ParsedCommand`) ; `task.assign` → `SessionSpec` + prompt + `taskId`.
 - `interface/ws/command-dispatcher.ts` : commande → cas d'usage (tronque la raison d'un refus de
-  permission, répond à l'émetteur seul en cas d'erreur).
+  permission, répond à l'émetteur seul en cas d'erreur). Une commande invalide écrit une ligne de
+  journal (#463) : motif et `taskId` s'il est lisible (coupé, caractères de contrôle neutralisés),
+  jamais le contenu de la commande.
 - `interface/ws/event-mapper.ts` : `DomainEvent` → `BridgeEvent` (troncature, neutralisation des
   caractères de contrôle, titre/détail des demandes).
 
@@ -1113,6 +1115,15 @@ qui restent, les nouveaux passent à la suite. Tables `agent_groups` et `agent_g
 « du même bureau » est vérifié par le domaine. Toute écriture prend d'abord `lockDispatch()`, et
 `MoveAgent` aussi (**ordre des verrous** : répartition, bureau, agent) : un agent ne peut pas partir pendant
 qu'on l'ajoute. Le déplacer ou le renvoyer le retire de ses groupes, fermer un bureau supprime les siens.
+
+**Archivage des tâches terminées (#449)** : `approveTask` pose `Task.completedAt` (migration 0033). Une tâche
+`done` depuis plus de 24 h (`ARCHIVE_DELAY_MS`) est archivée : la règle (`archivedAt`) se déduit de cette
+date, sans tâche planifiée ni écriture. `ListTasks` (`GET /api/tasks`, donc le tableau et le contexte du
+CEO) ne la renvoie plus ; `GetTask`, l'historique des routines, les livrables et l'activité la lisent
+toujours. La réouverture (#341) devra effacer `completedAt`.
+Elle ne retient pas non plus son bureau : `CloseOffice` rattache au bureau du CEO les tâches archivées et
+leurs livrables (groupe vidé, rien supprimé).
+Un tableau resté ouvert retire lui-même les cartes à leur échéance (`currentTasks`, heure relue toutes les 30 s, horloge du navigateur) ; si la carte avait le focus, il passe à sa voisine (`neighborCard`).
 
 **Tâche confiée à un groupe (#415)** : `Task.groupId` (migration 0032). « À faire » veut dire un agent **ou**
 un groupe ; `agentId` est alors le membre qui a pris la tâche. `taskCandidates` (`domain/dispatch.ts`) est la
@@ -1936,6 +1947,28 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   (soit 30 par image) ; ~8 images/s en rendu logiciel (CPU), non représentatif d'un GPU. Le nombre de draw calls
   de géométrie ne dépend plus du nombre de pièces ; seules les étiquettes croissent.
 
+### Ajouter un thème de bureau (#241)
+
+Dans l'interface, un thème s'appelle une « ambiance ». La liste est déclarée trois fois (les contextes ne
+s'importent pas) ; `src/app/ambiance-lists.test.ts` fait échouer la CI au premier oubli. Partir des tests
+(ordre et libellés dans `office-options-view.test.ts`), puis :
+
+1. **Identifiant** : `AMBIANCES` (`organisation/domain/ambiance.ts`) et `ROOM_AMBIANCES`
+   (`office-scene/domain/ambiance-furniture.ts`).
+2. **Migration** : la contrainte `offices_ambiance_check` est générée depuis `AMBIANCES` ; lancer
+   `db:generate`, ne réécrire aucune ligne de `offices`, et tester que les valeurs existantes restent valides.
+3. **Habillage** (`AMBIANCE_STYLES`) : sol, mur, plinthes, fenêtres ou néons, **tapis** (`deskRug`),
+   **décor mural** (`wallDecor`) et **couleurs des postes** (`desk`).
+4. **Mobilier** (`FURNITURE_CATALOG`) : hors des postes et des portes (vérifié par les tests) ; un nouveau
+   type de meuble (`FurnitureKind`) demande aussi son dessin dans `office-scene/ui`.
+5. **Sélecteur** (`AMBIANCE_OPTIONS`, `organisation/ui/office-options-view.ts`) : libellé, couleurs de sol et
+   de mur identiques à la scène (`src/app/ambiance-colors.test.ts`), repère facultatif (`hint`, métier évoqué).
+   La vignette est dessinée à partir de ces couleurs : rien à ajouter au composant.
+6. **Documentation** : le langage ubiquitaire et les invariants de `Office.ambiance` ci-dessus.
+
+Déploiement : la lecture tolérante d'une ambiance inconnue (#439) doit être en production **avant** tout
+nouveau thème, sinon un retour arrière fait planter les pages qui lisent le bureau.
+
 ### Mes bureaux et Construire une pièce (#44)
 
 Remplace le panneau des bureaux de #14 (`OrganisationPanel`, `CreateOfficeForm`, supprimés) par les
@@ -2024,8 +2057,8 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
 - **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
   `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
   `nearest ?? chosen` puis `resolveSlot`.
-- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 × 2 dans une carte, 4 colonnes quand
-  la place y est) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
+- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 colonnes à l'étroit, puis 3 et 5 selon
+  la place ; une carte par thème avec vignette SVG mur, sol et mobilier, #440) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
   plan : toujours visible dans la zone qui défile) ; menu « … » ouvert vers le bas, ou vers le haut si `menuPlacement`
   (pur) mesure que le bas manque de place dans la zone qui défile (`data-modal-scroll`).
 - **Vocabulaire** : le message de `task_in_progress` du domaine dit « projet » (code d'erreur inchangé).
@@ -2414,6 +2447,17 @@ démontage React) : désabonnement, répartition fermée, démarrages oubliés, 
 snapshot suivant, ce qui rattrape ce qui n'a pas été écrit. L'arrêt n'est **pas définitif** :
 `start()` reprend le relais (`resume()`) et repart d'un état propre, car React (StrictMode au
 montage en dev, Fast Refresh) rappelle `start()` sur la même instance après le nettoyage.
+
+**Commande refusée (#466).** Le bridge répond à un `task.assign` invalide par un `error` qui porte le
+`taskId`, sans `attemptId` ni `agentId`. `BridgeTaskExecutionLink` retient donc
+`taskId → { agentId, attemptId }` pour chaque envoi parti, et traduit un `error` **sans `requestId`**
+sur une tâche retenue en notice `rejected` de motif `invalid_command`, relayée comme un
+`task.rejected` (refus bloquant : pas de renvoi automatique). L'envoi est oublié à la première réponse
+sur cette tentative (`task.started`, refus, fin, snapshot qui la cite) et à `unlinked` ; tout autre
+`error` reste ignoré. La carte montre la même phrase, coupée (`refusedCommandText`), pour une tâche
+simple et pour une étape de workflow : le motif entier reste dans `pauseMessage`, et l'entrée
+d'historique de l'étape porte `invalidCommand: true` (`jsonb`, sans migration ; absent sur les
+anciennes entrées, dont le motif s'affiche tel quel). Un refus sans `taskId` (ancienne application de bureau) ne peut pas être relié.
 
 **Réconciliation** (à chaque `bridge.snapshot`, dans la file série des relais) : 1. relayer chaque
 fin rejouée (avec rejeu) ; 2. relayer un `task.started` pour chaque session en cours ; 3.
@@ -3530,6 +3574,22 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   `attempt.claimedAt` (grâce jugée depuis le démarrage, comme `startTask`). Une étape réservée mais pas
   démarrée garde sa réservation (`DISPATCH_LEASE_MS`) puis retourne **en attente de répartition**
   (`stepAbandoned`), jamais en pause ; seule une session démarrée puis disparue met en pause.
+  Cette règle (`abandonStaleStep`, #465) sert à la réconciliation **et à la répartition** : sous
+  `lockDispatch`, avant la sélection, l'étape expirée est libérée et peut repartir dans le même
+  passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (`taskId` et `attemptId`, 64 au
+  plus ; `reconcile` accepte en plus `paused`, 256 au plus) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
+  rien n'est libéré.
+  Côté navigateur (#468), `RunTaskExecution` tient cette liste : sessions du snapshot (rejoué compris),
+  tâches en pause incluses, plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois
+  relayées ; une mise en pause ne retire rien) ; `unlinked`
+  la vide. `DispatchTasks` la lit au moment du passage, dans la file série, et omet le champ tant
+  qu'elle est inconnue.
+  Une application de bureau antérieure à #463 peut refuser une commande sans `taskId` : le site ne
+  relie pas ce refus à la tâche et l'étape repartirait à chaque expiration. `RunTaskExecution`
+  compte donc les envois sans réponse par tâche (oubliés à la première réponse et à `unlinked`) : après
+  `MAX_UNANSWERED_LAUNCHES` (3), il n'envoie plus et relaie un refus `invalid_command`, qui met le
+  workflow en pause avec un motif. Le compte est propre à un onglet : recharger la page avant ce
+  plafond le remet à zéro.
   Une étape dont l'agent a disparu ou changé de bureau est mise en pause par la répartition avec un
   motif (relancer suit l'agent dans son bureau). La consommation de chaque étape, échec compris, est
   **cumulée** sur la tâche (`addUsage`) ; un contrôle KO dont la suite est « Terminer » laisse ses
@@ -5226,7 +5286,7 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
 - **Fenêtre de demande** : `GrantAgent.target(tool, input)` reçoit l'entrée de l'outil ; l'annonce est
   « Skill <nom> réglée sur Automatique ».
 
-### Message à un agent en tâche (#420, v33)
+### Message à un agent en tâche (#420, v34)
 
 `task.message` ─▶ `SendTaskMessage` ─▶ entrée en flux de la session ─▶ `task.message_status`.
 
@@ -5241,7 +5301,7 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
   ne couvre pas un message lu entre deux outils. Un message ne résout aucune demande d'autorisation.
 - **Renvoi** : `messageId` rend la commande idempotente (`TaskMessageLedger`).
 
-### Pause d'une tâche (#422, v34)
+### Pause d'une tâche (#422, v35)
 
 ```
 task.pause  ─▶ PauseTask  ─▶ interrupt() ─▶ session arrêtée ─▶ SessionPool.pause ─▶ task.paused
@@ -5694,6 +5754,33 @@ bridge (`DesktopConnectorSummary`, `domain/connectors/desktop/`) restent tels qu
   pause comme `usage_limit`) affiché « Claude n'est pas connecté sur cet ordinateur » avec le bouton,
   le lien entre contextes passant par `src/app`. Valeurs NON fiables : `claude.login_failed.reason`
   hors union ⇒ `no_terminal` ; raisons d'échec validées par les listes exhaustives du shared kernel.
+
+### Discussion avec un agent, côté bridge (#329, #402)
+
+`agent.chat` (protocole 33) fait répondre un agent hors de toute tâche : cas d'usage
+`ChatWithAgent`, port `AgentChatResponder`, hors `SessionPool` et hors snapshot. Une réponse à la
+fois par agent, 2 par bridge, 120 s ; le dossier du bureau n'est jamais créé.
+
+**Lecture seule garantie par le bridge** (essai : `docs/essais/401-discussion-lecture-seule.md`),
+quels que soient les droits de l'agent :
+
+1. `tools: ["Read", "Glob", "Grep"]`, aucun réglage, mémoire automatique, connecteur ni sous-agent.
+2. Hook `PreToolUse` (`guard-agent-chat-tool.ts`) : confinement et chemins sensibles sur le chemin
+   réel. `canUseTool` n'est pas consulté pour les lectures.
+3. `Grep` réduit à la liste des fichiers ; hook `PostToolUse` qui **filtre** les noms trouvés, et
+   abandon de la réponse si un nom sensible atteint quand même le modèle.
+4. Aucun `@` brut dans le message : `@chemin` joindrait le fichier sans passer par la garde.
+
+À rejouer à chaque montée de version du SDK. Limites : un secret écrit dans un fichier ordinaire
+reste lisible ; un lien physique vers un secret n'est pas reconnu.
+
+### Discussion avec un agent, côté serveur (#403)
+
+Agrégat `AgentConversation` (tables `agent_conversations` et `agent_conversation_messages`,
+migration 0033), séparé de la conversation du CEO ; une seule ouverte par agent, effacée avec lui
+(cascade). API sous `/api/agents/:agentId/conversation…`. Le contexte de `agent.chat` est construit
+par le serveur (`GetAgentChatContext`) : profil, consignes, bureau, tâches de CET agent, résumé et
+10 derniers messages. Le résumé et la fenêtre sont ceux du CEO (`conversation-context.ts`).
 
 ## TDD
 

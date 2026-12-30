@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import {
   DELIVERABLE_KINDS,
@@ -9,7 +10,7 @@ import {
 } from "@open-space/shared/domain";
 import type { TaskDeliverable } from "../../domain/deliverable";
 import type { Agent } from "../../domain/agent";
-import { isAmbiance, type Ambiance } from "../../domain/ambiance";
+import { DEFAULT_AMBIANCE, isAmbiance, type Ambiance } from "../../domain/ambiance";
 import { readCeoDecisionSource } from "../../domain/ceo-decision";
 import type { Company } from "../../domain/company";
 import type { Conversation, ConversationMessage } from "../../domain/conversation";
@@ -34,6 +35,8 @@ import type {
   agents,
   companies,
   companyTools,
+  agentConversationMessages,
+  agentConversations,
   conversationMessages,
   conversations,
   customProfiles,
@@ -56,10 +59,16 @@ type Row<T extends { $inferSelect: unknown }> = Omit<T["$inferSelect"], "company
 const ms = (date: Date): number => date.getTime();
 const date = (instant: number): Date => new Date(instant);
 
-/** Ambiance lue en base : la contrainte CHECK la garantit ; une autre valeur est un défaut de données. */
-function toAmbiance(raw: string): Ambiance {
-  if (!isAmbiance(raw)) throw new Error(`Ambiance inconnue en base : « ${raw} ».`);
-  return raw;
+/**
+ * Ambiance lue en base. Une valeur inconnue vient d'une version plus récente (retour arrière, #439) :
+ * le bureau s'affiche avec l'ambiance par défaut, sans faire échouer la lecture.
+ */
+function toAmbiance(raw: string, officeId: string): Ambiance {
+  if (isAmbiance(raw)) return raw;
+  console.error(
+    `[organisation] ambiance inconnue en base : ${JSON.stringify(raw)} (bureau ${officeId}), affichée avec l'ambiance par défaut.`,
+  );
+  return DEFAULT_AMBIANCE;
 }
 
 /** Type d'outil de l'ancien modèle (#290) : ses lignes restent en base, ignorées. */
@@ -116,7 +125,7 @@ export const toOffice = (row: Row<typeof offices>): Office => ({
   workingDirectory: row.workingDirectory,
   seats: row.seats,
   slot: { x: row.slotX, y: row.slotY },
-  ambiance: toAmbiance(row.ambiance),
+  ambiance: toAmbiance(row.ambiance, row.id),
   toolAccess: toToolAccess(row.toolAccess),
   guidelines: toGuidelines(row.guidelines),
   createdAt: ms(row.createdAt),
@@ -258,6 +267,15 @@ function toCreatedByAgent(row: Row<typeof tasks>): Task["createdByAgent"] {
   };
 }
 
+/**
+ * Une tâche terminée sans date de fin (validée par l'ancien code pendant le déploiement de la
+ * migration 0033) prend sa dernière modification, comme les tâches déjà terminées à ce moment-là.
+ */
+const toCompletedAt = (row: Row<typeof tasks>): number | null => {
+  const end = row.completedAt ?? (row.status === "done" ? row.updatedAt : null);
+  return end === null ? null : ms(end);
+};
+
 export const toTask = (row: Row<typeof tasks>): Task => ({
   id: row.id,
   title: row.title,
@@ -282,6 +300,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
     : null,
   routine: toRoutineLink(row),
   createdByAgent: toCreatedByAgent(row),
+  completedAt: toCompletedAt(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -304,6 +323,7 @@ export const fromTask = ({
   attemptId: attempt?.id ?? null,
   attemptClaimedAt: attempt === null ? null : date(attempt.claimedAt),
   pausedAt: task.pausedAt === null ? null : date(task.pausedAt),
+  completedAt: task.completedAt === null ? null : date(task.completedAt),
   createdAt: date(task.createdAt),
   updatedAt: date(task.updatedAt),
 });
@@ -614,3 +634,41 @@ export const fromConversationMessage = (
   requestId: message.requestId ?? null,
   createdAt: date(message.createdAt),
 });
+
+export const toAgentConversation = (row: Row<typeof agentConversations>): AgentConversation => ({
+  id: row.id,
+  agentId: row.agentId,
+  endedAt: row.endedAt === null ? null : ms(row.endedAt),
+  lastSeq: row.lastSeq,
+  summary: row.summary,
+  summarizedThrough: row.summarizedThrough,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromAgentConversation = (
+  conversation: AgentConversation,
+): Row<typeof agentConversations> => ({
+  ...conversation,
+  endedAt: conversation.endedAt === null ? null : date(conversation.endedAt),
+  createdAt: date(conversation.createdAt),
+  updatedAt: date(conversation.updatedAt),
+});
+
+export const toAgentMessage = (row: Row<typeof agentConversationMessages>): AgentMessage => ({
+  id: row.id,
+  conversationId: row.conversationId,
+  seq: row.seq,
+  author: toKind(row.author, AGENT_MESSAGE_AUTHORS, "auteur de message"),
+  content: row.content,
+  ...(row.requestId !== null && { requestId: row.requestId }),
+  createdAt: ms(row.createdAt),
+});
+
+export const fromAgentMessage = (message: AgentMessage): Row<typeof agentConversationMessages> => ({
+  ...message,
+  requestId: message.requestId ?? null,
+  createdAt: date(message.createdAt),
+});
+
+const AGENT_MESSAGE_AUTHORS = ["user", "agent"] as const;

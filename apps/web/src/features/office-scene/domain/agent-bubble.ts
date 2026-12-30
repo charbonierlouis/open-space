@@ -106,8 +106,9 @@ export const PASTILLE_RANK = {
   editing: 9,
   command: 9,
   working: 10,
-  to_review: 11,
-  idle: 12,
+  replying: 11,
+  to_review: 12,
+  idle: 13,
 } as const;
 
 export type PastilleState = keyof typeof PASTILLE_RANK;
@@ -131,6 +132,7 @@ const TEXT: Record<PastilleState, string> = {
   editing: "Édite un fichier",
   command: "Lance une commande",
   working: "Travaille",
+  replying: "Répond…",
   to_review: "Travail à relire",
   idle: "Disponible",
 };
@@ -171,6 +173,8 @@ export interface AgentFlags {
   readonly question?: true;
   /** Une tâche en cours. */
   readonly working?: true;
+  /** L'agent rédige une réponse dans une discussion (#406) ; jamais enregistré. */
+  readonly replying?: true;
   /** Un résultat attend la relecture. */
   readonly toReview?: true;
   /** Limite d'utilisation Claude atteinte et une tâche en attente. */
@@ -203,6 +207,7 @@ export function pastilleContent(input: PastilleInput): PastilleContent {
     input.flags?.paused && content("paused"),
     input.sharing && content("screen_share"),
     input.flags?.working && content("working"),
+    input.flags?.replying && content("replying"),
     input.flags?.toReview && content("to_review"),
   ];
   return candidates.reduce<PastilleContent>(

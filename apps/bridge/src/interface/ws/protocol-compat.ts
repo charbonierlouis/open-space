@@ -88,7 +88,7 @@ function adaptForQuestions(event: BridgeEvent): BridgeEvent | null {
 }
 
 /**
- * La pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (34). Avant, une tâche en pause
+ * La pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (35). Avant, une tâche en pause
  * figure dans `running`, au repos : le site la croirait sinon perdue et la relancerait.
  */
 function adaptForPause(event: BridgeEvent): BridgeEvent | null {
@@ -122,8 +122,8 @@ function adaptForPause(event: BridgeEvent): BridgeEvent | null {
  *    `CONNECTOR_TRUST_PROTOCOL_VERSION` (28) : retiré de chaque connecteur avant.
  *  - `task.question` (#326) n'est envoyé (et rejoué) qu'à partir de
  *    `AGENT_QUESTIONS_PROTOCOL_VERSION` (32).
- *  - `task.message_status` (#420) n'est envoyé qu'à partir de `TASK_MESSAGE_PROTOCOL_VERSION` (33).
- *  - la pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (34) : avant, une tâche en
+ *  - `task.message_status` (#420) n'est envoyé qu'à partir de `TASK_MESSAGE_PROTOCOL_VERSION` (34).
+ *  - la pause (#422) n'existe qu'à partir de `TASK_PAUSE_PROTOCOL_VERSION` (35) : avant, une tâche en
  *    pause est montrée « en cours » dans `bridge.snapshot`.
  * L'événement d'origine, partagé entre connexions, n'est jamais modifié.
  */

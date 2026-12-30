@@ -1,3 +1,12 @@
+import {
+  DeleteAgentConversation,
+  GetAgentChatContext,
+  GetAgentConversation,
+  ListAgentConversations,
+  RecordAgentChatMessage,
+  RecordAgentChatReply,
+  StartNewAgentConversation,
+} from "../../application/agent-conversation";
 import { CreateAgentGroup } from "../../application/create-agent-group";
 import { DeleteAgentGroup } from "../../application/delete-agent-group";
 import { ListAgentGroups } from "../../application/list-agent-groups";
@@ -234,6 +243,13 @@ export interface OrganisationUseCases {
   readonly recordUserMessage: RecordUserMessage;
   readonly recordCeoReply: RecordCeoReply;
   readonly startNewConversation: StartNewConversation;
+  readonly getAgentConversation: GetAgentConversation;
+  readonly listAgentConversations: ListAgentConversations;
+  readonly recordAgentChatMessage: RecordAgentChatMessage;
+  readonly recordAgentChatReply: RecordAgentChatReply;
+  readonly startNewAgentConversation: StartNewAgentConversation;
+  readonly deleteAgentConversation: DeleteAgentConversation;
+  readonly getAgentChatContext: GetAgentChatContext;
   readonly markConversationRead: MarkConversationRead;
   readonly acceptMessageProposal: AcceptMessageProposal;
   readonly declineTaskProposal: DeclineTaskProposal;
@@ -303,7 +319,7 @@ function createUseCases(
     createTaskFromAgent: new CreateTaskFromAgent(uow, ids, clock),
     createWorkflowFromAgent: new CreateWorkflowFromAgent(uow, ids, clock),
     startWorkflowFromAgent: new StartWorkflowFromAgent(uow, ids, clock),
-    listTasks: new ListTasks(uow),
+    listTasks: new ListTasks(uow, clock),
     getTask: new GetTask(uow),
     updateTask: new UpdateTask(uow, ids, clock),
     assignTask: new AssignTask(uow, ids, clock),
@@ -344,6 +360,13 @@ function createUseCases(
     recordUserMessage: new RecordUserMessage(uow, ids, clock),
     recordCeoReply: new RecordCeoReply(uow, ids, clock),
     startNewConversation: new StartNewConversation(uow, ids, clock),
+    getAgentConversation: new GetAgentConversation(uow),
+    listAgentConversations: new ListAgentConversations(uow),
+    recordAgentChatMessage: new RecordAgentChatMessage(uow, ids, clock),
+    recordAgentChatReply: new RecordAgentChatReply(uow, ids, clock),
+    startNewAgentConversation: new StartNewAgentConversation(uow, ids, clock),
+    deleteAgentConversation: new DeleteAgentConversation(uow),
+    getAgentChatContext: new GetAgentChatContext(uow),
     markConversationRead: new MarkConversationRead(uow, clock),
     acceptMessageProposal: new AcceptMessageProposal(uow, ids, clock),
     declineTaskProposal: new DeclineTaskProposal(uow, clock),

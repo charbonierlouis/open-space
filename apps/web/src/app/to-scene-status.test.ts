@@ -72,3 +72,12 @@ describe("isBridgeOffline : l'ordinateur n'est plus relié", () => {
     expect(isBridgeOffline({ status: "connected", attempt: 0 })).toBe(false);
   });
 });
+
+describe("toAgentFlags : les discussions en cours (#406)", () => {
+  it("marque les agents qui répondent, en gardant leurs autres états", () => {
+    expect(toAgentFlags([task("a", "review")], offices, false, ["a", "b"])).toEqual({
+      a: { toReview: true, replying: true },
+      b: { replying: true },
+    });
+  });
+});

@@ -1,3 +1,8 @@
+import type { ChatWithAgent } from "../../application/chat-with-agent";
+import type { AgentChatEvent } from "../../domain/agent-chat/events";
+import { supportsAgentChat } from "../../domain/agent-chat/protocol-support";
+import { toAgentChatBridgeEvent } from "./agent-chat-mapper";
+import type { AgentChatCommand } from "./agent-chat-parser";
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
 import {
   PROTOCOL_VERSION,
@@ -27,6 +32,7 @@ import type { AssignTask } from "../../application/assign-task";
 import type { PauseTask } from "../../application/pause-task";
 import type { ResumeTask } from "../../application/resume-task";
 import type { SendTaskMessage } from "../../application/send-task-message";
+import type { Logger } from "../../application/ports/logger";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
 import type { DiscoverInstalledTools } from "../../application/discover-installed-tools";
@@ -49,6 +55,7 @@ import type { RespondToPermission } from "../../application/respond-to-permissio
 import type { StopBrowser } from "../../application/stop-browser";
 import type { ResumeBrowser, TakeOverBrowser } from "../../application/take-over-browser";
 import type { UnwatchBrowser, WatchBrowser } from "../../application/watch-browser";
+import { neutralizeControlCharacters } from "../../domain/text/neutralize";
 import { supportsBridgeUpdate } from "../../domain/update/update-policy";
 import type { UpdateBridge } from "../../application/update-bridge";
 import type { CeoChatEvent } from "../../domain/ceo/chat/events";
@@ -59,7 +66,26 @@ import { toToolsDiscovered } from "./discovery-mapper";
 import { toBridgeEvent } from "./event-mapper";
 import { truncate } from "./truncate";
 
+/** Longueur au-delà de laquelle une valeur reçue est coupée dans le journal. */
+const MAX_LOGGED_VALUE_LENGTH = 100;
+
+/** Valeur non fiable reçue du site, sûre dans une ligne de journal : une seule ligne, courte. */
+const loggable = (value: string): string =>
+  // Coupée avant (coût borné) et après : neutraliser allonge le texte.
+  truncate(
+    neutralizeControlCharacters(value.slice(0, MAX_LOGGED_VALUE_LENGTH)),
+    MAX_LOGGED_VALUE_LENGTH,
+  ).value;
+
+/** Une ligne par refus (#463) : le motif et la tâche, jamais le contenu de la commande. */
+const refusalLine = (refusal: Extract<ParseResult, { ok: false }>): string => {
+  const task = refusal.taskId ? ` (tâche ${loggable(refusal.taskId)})` : "";
+  return `[ws] commande refusée${task} : ${neutralizeControlCharacters(refusal.error)}`;
+};
+
 export interface CommandDispatcherDeps {
+  /** Journal du bridge : une ligne par commande invalide (#463). */
+  logger: Pick<Logger, "info">;
   assignTask: Pick<AssignTask, "execute">;
   interruptAgent: Pick<InterruptAgent, "execute">;
   /** Message à un agent en tâche (#420). */
@@ -74,6 +100,7 @@ export interface CommandDispatcherDeps {
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   /** Discussion avec le CEO (#126) : une réponse à la fois par connexion, à l'émetteur seul. */
   chatWithCeo: Pick<ChatWithCeo, "execute" | "reject" | "cancel">;
+  chatWithAgent: Pick<ChatWithAgent, "execute" | "reject" | "cancel">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
   /** Connecteurs et plugins déjà installés dans Claude (#148). */
@@ -144,6 +171,7 @@ export class CommandDispatcher {
     context: ConnectionContext = { origin: "origine inconnue", connectionId: "connexion inconnue" },
   ): void {
     if (!parsed.ok) {
+      this.deps.logger.info(refusalLine(parsed));
       reply({
         type: "error",
         message: `commande invalide : ${parsed.error}`,
@@ -185,6 +213,11 @@ export class CommandDispatcher {
         return;
       case "decideCeoInvalid":
         this.deps.decideCeo.reject(command.requestId, command.taskId, command.message);
+        return;
+      case "chatWithAgent":
+      case "chatWithAgentInvalid":
+      case "cancelAgentChat":
+        this.dispatchAgentChat(command, reply, context);
         return;
       case "chatWithCeo":
       case "chatWithCeoInvalid":
@@ -568,6 +601,32 @@ export class CommandDispatcher {
         return;
       case "cancelCeoChat":
         this.deps.chatWithCeo.cancel(context.connectionId, command.requestId, emit);
+        return;
+    }
+  }
+
+  /** Discussion avec un agent (#329) : réponses à l'émetteur seul. */
+  private dispatchAgentChat(
+    command: AgentChatCommand,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId =
+      command.kind === "chatWithAgent" ? command.request.requestId : command.requestId;
+    if (!supportsAgentChat(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      reply({ type: "error", message: "type de commande inconnu", requestId });
+      return;
+    }
+    const emit = (event: AgentChatEvent) => reply(toAgentChatBridgeEvent(event));
+    switch (command.kind) {
+      case "chatWithAgent":
+        void this.deps.chatWithAgent.execute(context.connectionId, command.request, emit);
+        return;
+      case "chatWithAgentInvalid":
+        this.deps.chatWithAgent.reject(command.requestId, command.message, emit);
+        return;
+      case "cancelAgentChat":
+        this.deps.chatWithAgent.cancel(context.connectionId, command.requestId, emit);
         return;
     }
   }

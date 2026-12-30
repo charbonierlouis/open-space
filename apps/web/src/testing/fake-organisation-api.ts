@@ -32,6 +32,7 @@ import {
   retryTask,
   reworkTask,
   updateTask as applyTaskChanges,
+  type AliveSession,
   type ReportedSession,
   type Task,
   type TaskDraft,
@@ -203,6 +204,8 @@ export class FakeOrganisationApi implements OrganisationApi {
   claimFailure: OrganisationApiFailure | null = null;
   /** Capacités demandées à `claimTasks`, dans l'ordre. */
   readonly claimRequests: number[] = [];
+  /** Sessions vivantes jointes à chaque `claimTasks`, dans l'ordre (`undefined` : champ omis). */
+  readonly claimAlive: (readonly AliveSession[] | undefined)[] = [];
   /** Tâches que `reconcile` déclarera perdues. */
   lostTaskIds: string[] = [];
   /** Panne de `reconcile`. */
@@ -865,8 +868,10 @@ export class FakeOrganisationApi implements OrganisationApi {
 
   async claimTasks(
     capacity: number,
+    alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
     this.claimRequests.push(capacity);
+    this.claimAlive.push(alive);
     if (this.claimFailure) return err(this.claimFailure);
     return ok(this.assignable.splice(0, capacity));
   }

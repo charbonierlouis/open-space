@@ -16,6 +16,7 @@ import {
   boardAvailability,
   boardLayout,
   clockLabel,
+  currentTasks,
   dropDecision,
   reconcileOfficeFilter,
   taskBoardView,
@@ -501,6 +502,46 @@ describe("taskBoardView : motifs d'échec lisibles et « Relancer »", () => {
     expect(c.actions.retry).toBe(true);
   });
 
+  it("commande refusée (#466) : le motif de l'ordinateur et « Relancer »", () => {
+    const c = failed({ kind: "rejected", reason: "invalid_command", message: "prompt requis." });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "L'ordinateur a refusé cette tâche : prompt requis.",
+    });
+    expect(c.actions.retry).toBe(true);
+  });
+
+  it("commande refusée : le préfixe technique du bridge n'est pas montré", () => {
+    const message = "commande invalide : task.assign : prompt requis";
+    const c = failed({ kind: "rejected", reason: "invalid_command", message });
+    expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche : prompt requis.");
+  });
+
+  it("commande refusée sans motif : la phrase reste lisible", () => {
+    const c = failed({ kind: "rejected", reason: "invalid_command", message: "  " });
+    expect(c.line?.text).toBe("L'ordinateur a refusé cette tâche.");
+  });
+
+  it("commande refusée : un motif long est coupé, le balisage reste du texte", () => {
+    const c = failed({
+      kind: "rejected",
+      reason: "invalid_command",
+      message: `<b>${"mot ".repeat(100)}</b>`,
+    });
+    const text = c.line?.text ?? "";
+    expect(text).toContain("<b>mot");
+    expect(text.endsWith("…")).toBe(true);
+    expect(text.length).toBeLessThan(200);
+  });
+
+  it("déjà en cours sur l'ordinateur (refus) : texte propre à ce motif", () => {
+    const c = failed({ kind: "rejected", reason: "task_already_running", message: "x" });
+    expect(c.line).toEqual({
+      tone: "alert",
+      text: "L'ordinateur exécute déjà cette tâche.",
+    });
+  });
+
   it("session perdue : explication et « Relancer »", () => {
     const c = failed({ kind: "lost", message: "perdu" });
     expect(c.line).toEqual({
@@ -825,13 +866,17 @@ describe("workflows sur le tableau (#75)", () => {
       history: [runHistoryFixture({ agentId: "camille" })],
       ...override,
     });
-  const withRuns = (tasks: Parameters<typeof view>[0], runs: Record<string, unknown>) =>
+  const withRuns = (
+    tasks: Parameters<typeof view>[0],
+    runs: Record<string, unknown>,
+    override: Partial<BoardLive> = {},
+  ) =>
     taskBoardView({
       tasks,
       offices: [studio, data],
       agents,
       officeFilter: null,
-      live: offline,
+      live: live(override),
       runs: runs as never,
     })
       .columns.flatMap((column) => column.cards)
@@ -894,6 +939,33 @@ describe("workflows sur le tableau (#75)", () => {
       tone: "live",
       text: "Au travail…",
     });
+  });
+
+  const reserved = (override = {}) => ({ run: runFor("run", { launched: false, ...override }) });
+  const starting = { tone: "info", text: "Démarrage sur l'ordinateur…" };
+
+  it("étape réservée mais pas démarrée (#467) : « Démarrage sur l'ordinateur… »", () => {
+    expect(withRuns([running()], reserved()).line).toEqual(starting);
+  });
+
+  it.each(["idle", "done", "error"] as const)(
+    "étape réservée : une activité « %s » restée de l'étape précédente ne compte pas",
+    (activity) => {
+      const activities = { camille: { agentId: "camille", taskId: "run", activity } };
+      expect(withRuns([running()], reserved(), { activities }).line).toEqual(starting);
+    },
+  );
+
+  it("étape réservée : l'activité de la session s'affiche dès qu'elle arrive", () => {
+    const activities = {
+      camille: { agentId: "camille", taskId: "run", activity: "thinking" as const },
+    };
+    expect(withRuns([running()], reserved(), { activities }).line?.text).toBe("Réfléchit…");
+  });
+
+  it("étape réservée, ordinateur déconnecté : le texte ne change pas", () => {
+    const override = { disconnectedTaskIds: ["run"] };
+    expect(withRuns([running()], reserved(), override).line?.text).toBe("Ordinateur déconnecté");
   });
 
   it("une tâche en cours dont la dernière exécution est finie (redemandée puis refaite hors workflow) : pas de suivi", () => {
@@ -1148,6 +1220,35 @@ describe("tâche confiée à un groupe (#416)", () => {
     expect(groupCard([todo()])).toMatchObject({
       actions: { assign: false },
       unassignLabel: "Retirer l'agent",
+    });
+  });
+});
+
+describe("currentTasks : les tâches de la vue courante (#449)", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+  const now = 10 * DAY;
+  const done = (id: string, age: number) =>
+    taskFixture({ id, status: "done", completedAt: now - age });
+
+  it("garde une tâche terminée depuis 23 h 59, retire celle terminée depuis 24 h 01", () => {
+    const tasks = [done("recente", DAY - MINUTE), done("ancienne", DAY + MINUTE)];
+    expect(currentTasks(tasks, now).map((task) => task.id)).toEqual(["recente"]);
+  });
+
+  it("garde les autres statuts, même anciens", () => {
+    const tasks = (["backlog", "todo", "in_progress", "review"] as const).map((status) =>
+      taskFixture({ id: status, status, updatedAt: 0 }),
+    );
+    expect(currentTasks(tasks, now)).toBe(tasks);
+  });
+
+  it("la colonne « Terminé » vidée par l'archivage compte zéro tâche", () => {
+    const columns = view(currentTasks([done("ancienne", 2 * DAY)], now)).columns;
+    expect(columns.find((column) => column.status === "done")).toMatchObject({
+      count: 0,
+      label: "Terminé, aucune tâche",
+      cards: [],
     });
   });
 });

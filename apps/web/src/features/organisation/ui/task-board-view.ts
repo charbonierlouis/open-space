@@ -9,6 +9,7 @@ import {
 } from "../domain/dispatch";
 import type { Office } from "../domain/office";
 import {
+  archivedAt,
   EMPTY_GROUP_MESSAGE,
   isBlockingFailure,
   isAwaitingAnswer,
@@ -24,6 +25,7 @@ import type { WorkflowRunView } from "../application/workflow-run-api";
 import { assigneeLabel, WAITING_FOR_MEMBER } from "./agent-groups-view";
 import { avatarBackground } from "./office-cards-view";
 import { clockLabel } from "./clock-label";
+import { refusedCommandText } from "./refused-command";
 import {
   createdByLabel,
   runStartedByLabel,
@@ -32,7 +34,7 @@ import {
   type CreatedTaskItem,
 } from "./agent-origin-view";
 import type { UnavailableToolView } from "./tool-link-view";
-import { runCardLine } from "./workflow-run-view";
+import { isSessionPending, runCardLine } from "./workflow-run-view";
 import { routineCardLabel, type RoutineLabelSource } from "./routine-list-view";
 
 /**
@@ -209,6 +211,15 @@ export const COLUMNS: readonly {
 
 export { clockLabel };
 
+/**
+ * Les tâches de la vue courante (#449) : le serveur ne liste déjà plus les archivées, mais un tableau
+ * resté ouvert doit les retirer lui-même à leur échéance. Même tableau rendu s'il n'y a rien à retirer.
+ */
+export function currentTasks(tasks: readonly TaskView[], now: number): readonly TaskView[] {
+  const kept = tasks.filter((task) => archivedAt(task, now) === null);
+  return kept.length === tasks.length ? tasks : kept;
+}
+
 const ACTIVITY_LINES: Record<AgentActivity, LineView> = {
   idle: { tone: "live", text: "Au travail…" },
   thinking: { tone: "live", text: "Réfléchit…" },
@@ -232,6 +243,15 @@ const USAGE_LIMIT_LINE: LineView = {
   text: "Limite d'utilisation atteinte : reprise automatique à la remise à zéro.",
 };
 
+/** Refus bloquant : la tâche ne repartira que par « Relancer ». */
+function refusalText(failure: Extract<TaskFailure, { kind: "rejected" }>): string {
+  if (failure.reason === "invalid_working_directory") {
+    return "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.";
+  }
+  if (failure.reason === "task_already_running") return "L'ordinateur exécute déjà cette tâche.";
+  return refusedCommandText(failure.message);
+}
+
 function failureLine(failure: TaskFailure, agentName: string): LineView {
   switch (failure.kind) {
     case "failed":
@@ -251,12 +271,7 @@ function failureLine(failure: TaskFailure, agentName: string): LineView {
               : "Un problème est survenu pendant le travail.",
       };
     case "rejected":
-      if (!isTransientRejection(failure)) {
-        return {
-          tone: "alert",
-          text: "Dossier du projet inaccessible : il doit se trouver dans le dossier de travail de l'ordinateur.",
-        };
-      }
+      if (!isTransientRejection(failure)) return { tone: "alert", text: refusalText(failure) };
       return failure.reason === "agent_busy"
         ? { tone: "info", text: `${agentName} est occupé(e) : nouvel essai automatique.` }
         : { tone: "info", text: "Trop d'agents au travail : nouvel essai automatique." };
@@ -402,16 +417,23 @@ function todoLine(
   );
 }
 
-function runningLine(task: TaskView, live: BoardLive): LineView {
+const STARTING_LINE: LineView = { tone: "info", text: "Démarrage sur l'ordinateur…" };
+
+/** Activités qu'une session démarrée peut seule avoir : les autres peuvent rester de l'étape d'avant. */
+const provesSession = (activity: AgentActivity): boolean =>
+  activity !== "idle" && activity !== "done" && activity !== "error";
+
+function runningLine(task: TaskView, live: BoardLive, sessionPending: boolean): LineView {
   if (live.disconnectedTaskIds.includes(task.id)) {
     return { tone: "alert", text: "Ordinateur déconnecté" };
   }
   if (live.permissions.some((request) => request.taskId === task.id)) return WAITING_LINE;
   if (isPaused(task)) return PAUSED_LINE;
   const activity = task.agentId === null ? undefined : live.activities[task.agentId];
-  return activity && activity.taskId === task.id
-    ? toActivityLine(activity.activity)
-    : toActivityLine("idle");
+  const own = activity?.taskId === task.id ? activity.activity : undefined;
+  // L'activité en direct peut devancer la relecture de l'exécution : elle l'emporte.
+  if (sessionPending && (own === undefined || !provesSession(own))) return STARTING_LINE;
+  return toActivityLine(own ?? "idle");
 }
 
 function lineFor(
@@ -430,7 +452,7 @@ function lineFor(
     // Workflow en pause ou en attente de départ : aucune session ne tourne, « Au travail… » serait faux.
     const awaiting = isAwaitingStep(run);
     if ((!awaiting && run?.status !== "paused") || live.disconnectedTaskIds.includes(task.id)) {
-      return runningLine(task, live);
+      return runningLine(task, live, run !== undefined && isSessionPending(run));
     }
     // Étape en attente : dire ce qui la retient ; sinon la ligne du workflow suffit (projet compris).
     const launchable =

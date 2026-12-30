@@ -4,8 +4,10 @@ import type { BrowserEvent } from "../../domain/browser/events";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertConnectorDeps,
   inertUpdateDeps,
@@ -44,9 +46,11 @@ function setup(
     chatWithCeo: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
     linkTool: { execute: () => {} },
     checkTools: { execute: () => [] },
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     watchBrowser: {
       execute: (watcher, agent, send) => {

@@ -7,8 +7,10 @@ import type { WorkspaceEvent } from "../../domain/workspace/events";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertConnectorDeps,
   inertUpdateDeps,
   inertClaudeLoginDeps,
@@ -38,9 +40,11 @@ function setup() {
     ...inertAgentActionDeps,
     ...inertTaskMessageDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FakeClock } from "../../../testing/fake-clock";
 import { agentFixture, officeFixture, taskFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { GetTask } from "./get-task";
@@ -16,7 +17,7 @@ describe("ListTasks / GetTask", () => {
         taskFixture({ id: "t3", officeId: "office-2", agentId: null }),
       ],
     });
-    const list = new ListTasks(world.uow);
+    const list = new ListTasks(world.uow, new FakeClock());
     const ids = async (filter?: Parameters<ListTasks["execute"]>[0]) => {
       const result = await list.execute(filter);
       return result.ok ? result.value.tasks.map((t) => t.id) : [];
@@ -25,6 +26,42 @@ describe("ListTasks / GetTask", () => {
     expect(await ids({ officeId: "office-2" })).toEqual(["t3"]);
     expect(await ids({ agentId: "agent-1" })).toEqual(["t1", "t2"]);
     expect(await ids({ status: "review" })).toEqual(["t2"]);
+  });
+
+  describe("archivage (#449)", () => {
+    const HOUR = 60 * 60 * 1000;
+    const seed = async () => {
+      const world = createOrganisationWorld();
+      await world.put({
+        offices: [officeFixture()],
+        agents: [agentFixture()],
+        tasks: [
+          taskFixture({ id: "ancienne", status: "done", completedAt: 0 }),
+          taskFixture({ id: "recente", status: "done", completedAt: 2 * HOUR, createdAt: 2 }),
+          taskFixture({ id: "relue", status: "review", updatedAt: 0, createdAt: 3 }),
+        ],
+      });
+      return world;
+    };
+
+    it("la vue courante ne contient plus les tâches terminées depuis plus de 24 h", async () => {
+      const world = await seed();
+      const clock = new FakeClock(24 * HOUR);
+      const list = new ListTasks(world.uow, clock);
+      const ids = async () => {
+        const result = await list.execute();
+        return result.ok ? result.value.tasks.map((t) => t.id) : [];
+      };
+      expect(await ids()).toEqual(["ancienne", "recente", "relue"]);
+      clock.advance(60_000);
+      expect(await ids()).toEqual(["recente", "relue"]);
+    });
+
+    it("la tâche archivée reste lisible telle quelle par son identifiant", async () => {
+      const world = await seed();
+      const found = await new GetTask(world.uow).execute("ancienne");
+      expect(found).toMatchObject({ ok: true, value: { status: "done", completedAt: 0 } });
+    });
   });
 
   describe("pagination (limit plafonné, offset)", () => {
@@ -36,7 +73,7 @@ describe("ListTasks / GetTask", () => {
           taskFixture({ id: `t${i + 1}`, agentId: null, createdAt: i + 1 }),
         ),
       });
-      return new ListTasks(world.uow);
+      return new ListTasks(world.uow, new FakeClock());
     };
 
     it("pagine avec limit et offset et annonce la page suivante (nextOffset)", async () => {

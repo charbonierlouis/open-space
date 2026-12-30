@@ -16,6 +16,7 @@ import { AgentStatusList } from "@/features/office-scene/ui/agent-status-list";
 import { agentBubbles } from "@/features/office-scene/domain/agent-bubble";
 import { computeFloorPlan } from "@/features/office-scene/domain/floor-plan";
 import { useSharedBridgeConnection } from "@/features/bridge-connection/ui/bridge-connection-provider";
+import { useReplyingAgentIds } from "./agent-chat-provider";
 import { isBridgeOffline, toAgentFlags } from "./to-scene-status";
 import { useDayClock } from "./my-day-provider";
 import { useCeoStage } from "./use-ceo-stage";
@@ -82,9 +83,10 @@ export function OfficeFloor({
   const { browsers, activities, permissions, ceo: ceoDecisions, usage } = useLiveWork();
   const offline = isBridgeOffline(useSharedBridgeConnection().state);
   const usagePaused = usage.state.pause !== null;
+  const replying = useReplyingAgentIds();
   const agentFlags = useMemo(
-    () => toAgentFlags(tasks, offices, usagePaused),
-    [tasks, offices, usagePaused],
+    () => toAgentFlags(tasks, offices, usagePaused, replying),
+    [tasks, offices, usagePaused, replying],
   );
   // Le CEO du bureau d'honneur (#89) : il lit pendant qu'il décide, puis fait un geste vers l'agent choisi.
   const ceoStage = useCeoStage(ceoDecisions.requests);

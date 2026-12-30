@@ -114,7 +114,7 @@ export function ceoChatAvailability(state: {
 
 /**
  * Écrire à un agent en tâche (#421) : `available`, `offline` (ordinateur non relié) ou `outdated`
- * (assistant trop ancien, avant v33).
+ * (assistant trop ancien, avant v34).
  */
 export function taskMessageAvailability(state: {
   readonly status: string;

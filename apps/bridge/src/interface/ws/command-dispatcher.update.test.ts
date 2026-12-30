@@ -4,9 +4,11 @@ import type { UpdateStatus } from "../../domain/update/update-status";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertClaudeLoginDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertDiscoveryDeps,
   inertConnectorDeps,
@@ -20,8 +22,10 @@ function setup(statuses: UpdateStatus[]) {
   const dispatcher = new CommandDispatcher({
     ...inertDiscoveryDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     ...inertAgentActionDeps,

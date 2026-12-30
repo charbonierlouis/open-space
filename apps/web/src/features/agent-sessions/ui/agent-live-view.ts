@@ -29,6 +29,8 @@ export interface PanelTask {
   readonly awaitingAnswer?: boolean;
   /** Mise en pause par l'utilisateur, d'après le serveur (#423). */
   readonly paused?: boolean;
+  /** La session de la tâche n'a pas encore démarré sur l'ordinateur : rien à interrompre. */
+  readonly notStarted?: boolean;
 }
 
 export interface AgentLiveInput {
@@ -64,6 +66,8 @@ export interface AgentLiveView {
     readonly workflowStep: string | null;
     /** Où en est la pause de la tâche (#423). */
     readonly phase: PausePhase;
+    /** Une session tourne : « Interrompre » a un sens. */
+    readonly interruptible: boolean;
   } | null;
   readonly free: {
     readonly message: string;
@@ -99,6 +103,15 @@ const ACTIVITY_LABELS: Readonly<Record<AgentActivity, string>> = {
   done: "A terminé",
   error: "A rencontré un problème",
 };
+
+/** Activités qu'une session démarrée peut seule avoir : les autres peuvent rester de l'étape d'avant. */
+const SESSION_ACTIVITIES: ReadonlySet<AgentActivity> = new Set<AgentActivity>([
+  "thinking",
+  "reading",
+  "editing",
+  "running_command",
+  "waiting_permission",
+]);
 
 const STATUS_LABELS: Readonly<Record<PanelTask["status"], string>> = {
   backlog: "à préparer",
@@ -185,6 +198,11 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
         description: running.description,
         workflowStep: running.workflowStep ?? null,
         phase,
+        // L'activité en direct peut devancer la relecture de l'exécution : elle l'emporte.
+        interruptible:
+          !running.notStarted ||
+          phase !== "working" ||
+          (activity?.taskId === running.id && SESSION_ACTIVITIES.has(activity.activity)),
         since: since(
           journalStartedAt(input.journal, running.id) ?? activity?.since ?? running.updatedAt,
           now,

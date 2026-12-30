@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { Id } from "@open-space/shared/domain";
 import {
   and,
@@ -29,6 +30,7 @@ import {
   type CompanyToolRepository,
   type ConversationMessageRepository,
   type ConversationRepository,
+  type AgentConversationRepository,
   type CustomProfileRepository,
   type DeliverableQuery,
   type DeliverableRepository,
@@ -42,6 +44,7 @@ import {
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import type { AgentGroup } from "../../domain/agent-group";
+import { AMBIANCES, DEFAULT_AMBIANCE } from "../../domain/ambiance";
 import { DEFAULT_AGENT_LIMIT } from "../../domain/agent-limit";
 import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -62,6 +65,10 @@ import {
   fromCompany,
   fromConversation,
   fromConversationMessage,
+  fromAgentConversation,
+  fromAgentMessage,
+  toAgentConversation,
+  toAgentMessage,
   fromCustomProfile,
   fromDeliverable,
   fromTool,
@@ -94,6 +101,8 @@ import {
   breakRooms,
   companies,
   companyTools,
+  agentConversationMessages,
+  agentConversations,
   conversationMessages,
   conversations,
   customProfiles,
@@ -176,6 +185,15 @@ export class DrizzleBreakRoomRepository implements BreakRoomRepository {
   }
 }
 
+/**
+ * L'ambiance par défaut peut n'être que le repli d'affichage d'une valeur inconnue (#439) : elle ne
+ * remplace alors pas la valeur enregistrée. Toute autre ambiance choisie est écrite.
+ */
+const keepingUnknownAmbiance = ({ ambiance }: Office) =>
+  ambiance === DEFAULT_AMBIANCE
+    ? sql`CASE WHEN ${inArray(offices.ambiance, [...AMBIANCES])} THEN excluded.ambiance ELSE ${offices.ambiance} END`
+    : ambiance;
+
 export class DrizzleOfficeRepository implements OfficeRepository {
   constructor(
     private readonly db: Database,
@@ -229,7 +247,7 @@ export class DrizzleOfficeRepository implements OfficeRepository {
           .values(row)
           .onConflictDoUpdate({
             target: offices.id,
-            set: withoutIdentity(row),
+            set: { ...withoutIdentity(row), ambiance: keepingUnknownAmbiance(office) },
             // Jamais d'écrasement d'une ligne d'une autre entreprise.
             setWhere: eq(offices.companyId, this.companyId),
           })
@@ -713,6 +731,13 @@ export class DrizzleTaskRepository implements TaskRepository {
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
     if (filter?.groupId !== undefined) conditions.push(eq(tasks.groupId, filter.groupId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
+    if (filter?.completedSince !== undefined) {
+      // Même repli que `toTask` : une tâche validée pendant le déploiement n'a pas de date de fin.
+      const since = new Date(filter.completedSince).toISOString();
+      conditions.push(
+        sql`(${tasks.status} <> 'done' OR coalesce(${tasks.completedAt}, ${tasks.updatedAt}) >= ${since})`,
+      );
+    }
     const ordered = this.db
       .select()
       .from(tasks)
@@ -801,6 +826,13 @@ export class DrizzleTaskRepository implements TaskRepository {
       .from(tasks)
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, officeId)));
     return row?.value ?? 0;
+  }
+
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ officeId: toOfficeId, groupId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, fromOfficeId)));
   }
 
   async countEngagedByOffice(officeId: Id): Promise<number> {
@@ -990,6 +1022,15 @@ export class DrizzleDeliverableRepository implements DeliverableRepository {
         .returning({ id: deliverables.id });
       assertWritten(written, "livrable", item.id);
     }
+  }
+
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(deliverables)
+      .set({ officeId: toOfficeId })
+      .where(
+        and(eq(deliverables.companyId, this.companyId), eq(deliverables.officeId, fromOfficeId)),
+      );
   }
 
   async list(query: DeliverableQuery): Promise<TaskDeliverable[]> {
@@ -1285,5 +1326,145 @@ export class DrizzleCompanyRepository implements CompanyRepository {
       .insert(companies)
       .values(row)
       .onConflictDoUpdate({ target: companies.id, set: changes });
+  }
+}
+
+export class DrizzleAgentConversationRepository implements AgentConversationRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(id: Id): SQL | undefined {
+    return and(eq(agentConversations.id, id), eq(agentConversations.companyId, this.companyId));
+  }
+
+  private ofAgent(agentId: Id): SQL[] {
+    return [
+      eq(agentConversations.companyId, this.companyId),
+      eq(agentConversations.agentId, agentId),
+    ];
+  }
+
+  private active(agentId: Id): SQL | undefined {
+    return and(...this.ofAgent(agentId), isNull(agentConversations.endedAt));
+  }
+
+  private ofConversation(conversationId: Id): SQL[] {
+    return [
+      eq(agentConversationMessages.companyId, this.companyId),
+      eq(agentConversationMessages.conversationId, conversationId),
+    ];
+  }
+
+  async get(id: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db.select().from(agentConversations).where(this.mine(id));
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversations)
+      .where(this.mine(id))
+      .for("update");
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getActive(agentId: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db.select().from(agentConversations).where(this.active(agentId));
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getActiveForUpdate(agentId: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversations)
+      .where(this.active(agentId))
+      .for("update");
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async lockActivation(agentId: Id): Promise<void> {
+    await lockForCompany(this.db, `agent-conversation:${agentId}`, this.companyId);
+  }
+
+  async save(conversation: AgentConversation): Promise<void> {
+    const row = { ...fromAgentConversation(conversation), companyId: this.companyId };
+    const written = await this.db
+      .insert(agentConversations)
+      .values(row)
+      .onConflictDoUpdate({
+        target: agentConversations.id,
+        set: withoutIdentity(row),
+        setWhere: eq(agentConversations.companyId, this.companyId),
+      })
+      .returning({ id: agentConversations.id });
+    assertWritten(written, "conversation", conversation.id);
+  }
+
+  async delete(id: Id): Promise<void> {
+    await this.db.delete(agentConversations).where(this.mine(id));
+  }
+
+  async list(agentId: Id, query: { before?: number; limit: number }): Promise<AgentConversation[]> {
+    const conditions = this.ofAgent(agentId);
+    if (query.before !== undefined) {
+      conditions.push(lt(agentConversations.createdAt, new Date(query.before)));
+    }
+    const rows = await this.db
+      .select()
+      .from(agentConversations)
+      .where(and(...conditions))
+      .orderBy(desc(agentConversations.createdAt))
+      .limit(query.limit);
+    return rows.map(toAgentConversation);
+  }
+
+  async saveMessage(message: AgentMessage): Promise<void> {
+    await this.db
+      .insert(agentConversationMessages)
+      .values({ ...fromAgentMessage(message), companyId: this.companyId });
+  }
+
+  async findReply(conversationId: Id, requestId: string): Promise<AgentMessage | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(
+        and(
+          ...this.ofConversation(conversationId),
+          eq(agentConversationMessages.requestId, requestId),
+        ),
+      );
+    return row ? toAgentMessage(row) : null;
+  }
+
+  async listMessagesBefore(
+    conversationId: Id,
+    query: { before?: number; limit: number },
+  ): Promise<AgentMessage[]> {
+    const conditions = this.ofConversation(conversationId);
+    if (query.before !== undefined) {
+      conditions.push(lt(agentConversationMessages.seq, query.before));
+    }
+    const rows = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(and(...conditions))
+      .orderBy(desc(agentConversationMessages.seq))
+      .limit(query.limit);
+    return rows.map(toAgentMessage);
+  }
+
+  async listMessagesAfter(conversationId: Id, afterSeq: number): Promise<AgentMessage[]> {
+    const rows = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(
+        and(...this.ofConversation(conversationId), gt(agentConversationMessages.seq, afterSeq)),
+      )
+      .orderBy(asc(agentConversationMessages.seq));
+    return rows.map(toAgentMessage);
   }
 }

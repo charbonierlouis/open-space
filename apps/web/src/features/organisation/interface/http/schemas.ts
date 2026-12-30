@@ -347,8 +347,15 @@ const MAX_DISPATCH_CAPACITY = 64;
 /** Sessions rapportées par le bridge, tâches en pause comprises (#423) : voir `task-execution`. */
 const MAX_REPORTED_SESSIONS = 256;
 
+/** Sessions vivantes rapportées par le navigateur. */
+const aliveSessions = z
+  .array(z.strictObject({ taskId: id, attemptId: id }))
+  .max(MAX_DISPATCH_CAPACITY);
+
 export const dispatchSchema = z.strictObject({
   capacity: z.number().int().min(1).max(MAX_DISPATCH_CAPACITY),
+  /** Facultatif (#465) : sans lui, aucune étape réservée n'est libérée. */
+  alive: aliveSessions.optional(),
 });
 export const reconcileSchema = z.strictObject({
   // `paused` (#423) : la session est en pause sur l'ordinateur. Ces tâches ne prennent pas de place :
@@ -358,7 +365,7 @@ export const reconcileSchema = z.strictObject({
     .max(MAX_REPORTED_SESSIONS),
 });
 /** `POST /api/tasks/:id/resume` : capacité de l'ordinateur relié, comme pour la répartition. */
-export const resumeSchema = dispatchSchema;
+export const resumeSchema = dispatchSchema.pick({ capacity: true });
 
 // --- Exécution d'un workflow (#73) ---------------------------------------------------------------
 
@@ -579,3 +586,14 @@ export const proposalAcceptSchema = z.strictObject({
   agentId: id.nullable().optional(),
 });
 export const proposalDeclineSchema = z.strictObject({});
+
+// --- Discussion avec un agent (#403) --------------------------------------------------------------
+
+/** Longueur et contenu : règles du domaine (`appendAgentMessage`). */
+export const agentChatMessageSchema = z.strictObject({ content: z.string() });
+export const agentChatReplySchema = z.strictObject({
+  conversationId: id,
+  requestId: z.string().regex(CEO_REQUEST_ID_PATTERN),
+  content: z.string(),
+});
+export const agentConversationNewSchema = z.strictObject({});

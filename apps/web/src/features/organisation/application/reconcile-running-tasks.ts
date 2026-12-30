@@ -4,15 +4,14 @@ import type { OrganisationError } from "../domain/errors";
 import { ok, type Result } from "../domain/result";
 import {
   LOST_SESSION_MESSAGE,
-  isClaimLive,
   isSessionLost,
   loseTask,
-  releaseToGroup,
   type ReportedSession,
   type Task,
 } from "../domain/task";
 import { isPaused, pauseTask, resumeTask } from "../domain/task-pause";
-import { stepAbandoned, stepFailed, hasLiveAttempt } from "../domain/workflow-run";
+import { stepFailed, hasLiveAttempt } from "../domain/workflow-run";
+import { abandonStaleStep } from "../domain/workflow-task";
 import { runAtomically } from "./atomic";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
@@ -62,15 +61,11 @@ export class ReconcileRunningTasks {
           // Réservée mais jamais démarrée : comme une tâche normale, elle garde sa réservation
           // (`DISPATCH_LEASE_MS`) puis redevient répartissable ; ce n'est pas une session perdue.
           if (run.history.at(-1)?.launchedAt == null) {
-            if (isClaimLive(task, now)) continue;
-            await tx.workflowRuns.save(stepAbandoned(run, now));
-            // Étape de groupe (#417) : l'agent n'a jamais démarré, un autre membre peut la prendre.
-            await tx.tasks.save({
-              ...releaseToGroup(task),
-              attempt: null,
-              pausedAt: null,
-              updatedAt: now,
-            });
+            const released = abandonStaleStep(task, run, now);
+            if (released) {
+              await tx.workflowRuns.save(released.run);
+              await tx.tasks.save(released.task);
+            }
             continue;
           }
           const failed = stepFailed(

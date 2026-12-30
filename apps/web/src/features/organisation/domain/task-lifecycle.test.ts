@@ -37,6 +37,7 @@ const task = (override: Partial<Task> = {}): Task => ({
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -157,6 +158,23 @@ describe("applyTaskLifecycleEvent", () => {
         task: { attempt: null, failure: { kind: "running_elsewhere" } },
       },
     });
+  });
+
+  it("applique le refus d'une commande invalide : motif conservé (#464)", () => {
+    const event = { ...rejected, reason: "invalid_command" } as const;
+    expect(applyTaskLifecycleEvent(reserved(), event, 9, ada)).toMatchObject({
+      ok: true,
+      value: {
+        outcome: "applied",
+        task: { attempt: null, failure: { kind: "rejected", reason: "invalid_command" } },
+      },
+    });
+  });
+
+  it("ignore le refus d'une commande invalide d'une tentative ancienne (#464)", () => {
+    const current = reserved({ attempt: { id: "nouvelle", claimedAt: 9 } });
+    const event = { ...rejected, reason: "invalid_command" } as const;
+    expect(applyTaskLifecycleEvent(current, event, 10, ada)).toEqual(ignored);
   });
 
   it("ignore un doublon de démarrage (déjà en cours)", () => {
