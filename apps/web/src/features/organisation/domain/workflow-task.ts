@@ -3,7 +3,14 @@ import type { Agent } from "./agent";
 import { conflict, invalid, type OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import type { Id } from "@open-space/shared/domain";
-import { MAX_TASK_RESULT_LENGTH, isClaimLive, isRunningElsewhere, type Task } from "./task";
+import {
+  MAX_TASK_RESULT_LENGTH,
+  isClaimLive,
+  isRunningElsewhere,
+  releaseToGroup,
+  type Task,
+} from "./task";
+import { hasLiveAttempt, stepAbandoned, type WorkflowRun } from "./workflow-run";
 
 // Ce que devient la tâche pendant et à la fin d'un workflow (#73). La tâche reste « En cours » tout
 // le long : seuls son agent, son bureau et sa tentative changent d'une étape à l'autre ; elle passe
@@ -138,5 +145,23 @@ export function addUsage(current: TaskUsage | null, extra: TaskUsage | null): Ta
     costUsd: current.costUsd + extra.costUsd,
     durationMs: current.durationMs + extra.durationMs,
     numTurns: current.numTurns + extra.numTurns,
+  };
+}
+
+/**
+ * Étape réservée, jamais démarrée, dont la réservation a expiré : l'étape retourne en attente de
+ * répartition (`stepAbandoned`) et la tâche perd sa tentative (une étape de groupe revient au
+ * groupe, #417). `null` si rien n'est à libérer : une session démarrée n'est jamais abandonnée ici.
+ */
+export function abandonStaleStep(
+  task: Task,
+  run: WorkflowRun,
+  now: number,
+): { readonly task: Task; readonly run: WorkflowRun } | null {
+  if (!hasLiveAttempt(run) || task.attempt === null || isClaimLive(task, now)) return null;
+  if (run.history.at(-1)?.launchedAt != null) return null;
+  return {
+    task: { ...releaseToGroup(task), attempt: null, updatedAt: now },
+    run: stepAbandoned(run, now),
   };
 }

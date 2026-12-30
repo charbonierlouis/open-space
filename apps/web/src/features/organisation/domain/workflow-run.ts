@@ -44,6 +44,8 @@ export interface StepRecord {
   readonly verdict: StepVerdict | null;
   /** Message de l'échec, pour une étape en échec. */
   readonly failure: string | null;
+  /** Échec dû à une commande refusée par l'ordinateur (`invalid_command`, #466) ; absent sinon. */
+  readonly invalidCommand?: true;
   /** Instant où le bridge a confirmé le démarrage (`task.started`) ; nul tant que la session n'a pas démarré. */
   readonly launchedAt: number | null;
 }
@@ -507,7 +509,7 @@ export function stepCompleted(
 /** Échec de la session de l'étape (interrompue, perdue, refusée) : le workflow se met en pause. */
 export function stepFailed(
   run: WorkflowRun,
-  input: { attemptId: Id; agentId: Id; message: string },
+  input: { attemptId: Id; agentId: Id; message: string; invalidCommand?: boolean },
   now: number,
 ): { readonly outcome: "ignored" } | { readonly outcome: "applied"; readonly run: WorkflowRun } {
   if (!ownsCurrentStep(run, input.attemptId, input.agentId)) return { outcome: "ignored" };
@@ -518,7 +520,12 @@ export function stepFailed(
       status: "paused",
       currentAttemptId: null,
       pauseMessage: input.message,
-      history: withLastRecord(run, { finishedAt: now, issue: "failed", failure: input.message }),
+      history: withLastRecord(run, {
+        finishedAt: now,
+        issue: "failed",
+        failure: input.message,
+        ...(input.invalidCommand && { invalidCommand: true }),
+      }),
       updatedAt: now,
     },
   };

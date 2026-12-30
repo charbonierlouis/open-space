@@ -11,7 +11,6 @@ import {
   type Id,
   type StepKind,
   type TaskFailureReason,
-  type TaskRejectionReason,
   type TaskUsage,
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
@@ -56,6 +55,7 @@ import type {
   TaskDraft,
   PendingQuestion,
   TaskExchange,
+  RejectionReason,
   TaskFailure,
   TaskStatus,
   TaskView,
@@ -438,7 +438,7 @@ function toFailure(raw: unknown): TaskFailure | undefined {
     if (!isString(raw.reason)) return undefined;
     return kind === "failed"
       ? { kind, reason: raw.reason as TaskFailureReason, message }
-      : { kind, reason: raw.reason as TaskRejectionReason, message };
+      : { kind, reason: raw.reason as RejectionReason, message };
   }
   if (kind === "lost") {
     return isString(raw.attemptId)
@@ -690,6 +690,10 @@ function toAgentGroup(raw: unknown): AgentGroup | null {
   if (!isInteger(createdAt) || !isInteger(updatedAt)) return null;
   return { id, officeId, name, memberIds: [...memberIds], createdAt, updatedAt };
 }
+
+/** Champ par champ : rien d'autre qu'une tâche et sa tentative ne part au serveur. */
+const toAliveDto = (alive: readonly AliveSession[]) =>
+  alive.map(({ taskId, attemptId }) => ({ taskId, attemptId }));
 
 /** Adapter sortant : l'API locale de l'Organisation par `fetch` (même origine par défaut). */
 export class HttpOrganisationApi implements OrganisationApi {
@@ -1134,11 +1138,12 @@ export class HttpOrganisationApi implements OrganisationApi {
 
   async claimTasks(
     capacity: number,
+    alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
     const body = await this.send(
       "POST",
       "/api/tasks/dispatch",
-      { capacity },
+      { capacity, ...(alive && { alive: toAliveDto(alive) }) },
       "la réservation a été refusée",
     );
     if (!body.ok) return body;
@@ -1157,7 +1162,7 @@ export class HttpOrganisationApi implements OrganisationApi {
     const body = await this.send(
       "POST",
       "/api/tasks/reconcile",
-      { alive: alive.map(({ taskId, attemptId }) => ({ taskId, attemptId })) },
+      { alive: toAliveDto(alive) },
       "la réconciliation a été refusée",
     );
     if (!body.ok) return body;

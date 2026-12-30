@@ -44,7 +44,9 @@ function setup(
 ) {
   const calls: unknown[][] = [];
   const replies: BridgeEvent[] = [];
+  const logged: string[] = [];
   const dispatcher = new CommandDispatcher({
+    logger: { info: (line) => logged.push(line) },
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
@@ -85,8 +87,43 @@ function setup(
   });
   const dispatch = (command: ParsedCommand) =>
     dispatcher.dispatch({ ok: true, command }, (event) => replies.push(event));
-  return { calls, replies, dispatcher, dispatch };
+  return { calls, replies, logged, dispatcher, dispatch };
 }
+
+describe("CommandDispatcher : commande invalide (#463)", () => {
+  function refuse(refusal: { error: string; taskId?: string; requestId?: string }) {
+    const { dispatcher, replies, logged } = setup();
+    dispatcher.dispatch({ ok: false, ...refusal }, (event) => replies.push(event));
+    return { logged, replies };
+  }
+
+  it("journalise une seule ligne, avec le motif et la tâche, et répond à l'émetteur", () => {
+    const { logged, replies } = refuse({ error: "task.assign : prompt requis", taskId: "t1" });
+    expect(logged).toEqual(["[ws] commande refusée (tâche t1) : task.assign : prompt requis"]);
+    expect(replies).toEqual([
+      { type: "error", message: "commande invalide : task.assign : prompt requis", taskId: "t1" },
+    ]);
+  });
+
+  it("sans tâche lisible : le motif seul", () => {
+    expect(refuse({ error: "type inconnu" }).logged).toEqual([
+      "[ws] commande refusée : type inconnu",
+    ]);
+  });
+
+  it("un taskId hostile ne forge pas une autre ligne et reste court", () => {
+    const { logged } = refuse({ error: "x", taskId: `t1\n[ws] faux\r${"a".repeat(10_000)}` });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).not.toMatch(/[\r\n]/);
+    expect(logged[0]!.length).toBeLessThan(300);
+  });
+
+  it("une commande valide n'écrit aucun refus", () => {
+    const { logged, dispatch } = setup();
+    dispatch({ kind: "assign", command: ASSIGN });
+    expect(logged).toEqual([]);
+  });
+});
 
 describe("CommandDispatcher", () => {
   it("aiguille task.assign vers AssignTask", () => {

@@ -5,6 +5,7 @@ import { CommandDispatcher } from "./command-dispatcher";
 import type { ParseResult } from "./command-parser";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertModelDeps,
@@ -28,6 +29,7 @@ function setup(discover: () => Promise<DiscoveryOutcome> = () => Promise.resolve
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

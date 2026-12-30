@@ -59,8 +59,8 @@ export function AgentLivePanel({
     if (confirming) cancel.current?.focus();
   }, [confirming]);
 
-  // La tâche s'est arrêtée entre-temps : plus rien à confirmer.
-  const stillRunning = current !== null;
+  // La session s'est arrêtée entre-temps : plus rien à confirmer.
+  const stillRunning = current?.interruptible === true;
   if (!stillRunning && confirming) setConfirming(false);
   useEffect(() => {
     if (stillRunning || !restoreFocus.current) return;
@@ -128,17 +128,19 @@ export function AgentLivePanel({
             <button type="button" className={button} onClick={onViewTasks}>
               Voir dans les tâches
             </button>
-            <button
-              ref={trigger}
-              type="button"
-              className={dangerButton}
-              onClick={() => {
-                setError(null);
-                setConfirming(true);
-              }}
-            >
-              Interrompre
-            </button>
+            {current.interruptible && (
+              <button
+                ref={trigger}
+                type="button"
+                className={dangerButton}
+                onClick={() => {
+                  setError(null);
+                  setConfirming(true);
+                }}
+              >
+                Interrompre
+              </button>
+            )}
           </div>
           {error && (
             <p role="alert" className="mt-2 text-sm text-danger">

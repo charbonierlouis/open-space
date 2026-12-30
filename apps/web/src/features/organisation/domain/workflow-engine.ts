@@ -116,7 +116,12 @@ export function applyWorkflowEvent(input: {
     }
     const failed = stepFailed(
       run,
-      { attemptId: event.attemptId, agentId: event.agentId, message: event.message },
+      {
+        attemptId: event.attemptId,
+        agentId: event.agentId,
+        message: event.message,
+        invalidCommand: event.type === "rejected" && event.reason === "invalid_command",
+      },
       now,
     );
     if (failed.outcome === "ignored") return ok(IGNORED);
