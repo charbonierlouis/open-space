@@ -78,6 +78,7 @@ export function AgentChatHost({
         timeZone={timeZone}
         onClose={onClose}
         notice={notice}
+        makingTask={draft !== null}
         onMakeTask={
           proposal
             ? () => {

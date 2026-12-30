@@ -55,6 +55,7 @@ export function AgentChatPanel({
   timeZone,
   onClose,
   onMakeTask,
+  makingTask = false,
   notice = null,
 }: {
   agent: { name: string; role: string };
@@ -68,6 +69,8 @@ export function AgentChatPanel({
   onClose: () => void;
   /** « En faire une tâche » (#405) ; absent : rien à transformer. */
   onMakeTask?: () => void;
+  /** Le formulaire de tâche est ouvert ; à sa fermeture, le focus revient au bouton. */
+  makingTask?: boolean;
   /** Confirmation de la tâche créée. */
   notice?: string | null;
 }) {
@@ -76,6 +79,8 @@ export function AgentChatPanel({
   const [deleting, setDeleting] = useState<Id | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const makeTask = useRef<HTMLButtonElement>(null);
+  const wasMakingTask = useRef(false);
   const screen = agentChatScreen(state);
   const writing = state.exchange !== null && state.exchange.phase !== "failed";
   const readOnly = state.viewing !== null || screen === "history";
@@ -84,6 +89,12 @@ export function AgentChatPanel({
     if (input.current && !input.current.disabled) input.current.focus();
     else close.current?.focus();
   }, []);
+
+  useEffect(() => {
+    // Le bouton peut avoir disparu entre-temps : « Fermer », lui, est toujours là.
+    if (wasMakingTask.current && !makingTask) (makeTask.current ?? close.current)?.focus();
+    wasMakingTask.current = makingTask;
+  }, [makingTask]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -163,7 +174,7 @@ export function AgentChatPanel({
         ) : (
           <>
             {onMakeTask && screen === "conversation" && !writing && (
-              <button type="button" onClick={onMakeTask} className={BUTTON.discrete}>
+              <button ref={makeTask} type="button" onClick={onMakeTask} className={BUTTON.discrete}>
                 En faire une tâche
               </button>
             )}
@@ -182,7 +193,7 @@ export function AgentChatPanel({
         )}
       </div>
 
-      <p role="status" className="px-4 text-sm font-bold text-success empty:hidden">
+      <p role="status" className="px-4 text-sm font-bold text-success">
         {notice}
       </p>
 
