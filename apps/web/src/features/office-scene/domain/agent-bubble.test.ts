@@ -193,8 +193,9 @@ describe("pastilleContent : une seule pastille, le plus petit rang l'emporte (Fi
       editing: 9,
       command: 9,
       working: 10,
-      to_review: 11,
-      idle: 12,
+      replying: 11,
+      to_review: 12,
+      idle: 13,
     });
   });
 });
@@ -469,5 +470,34 @@ describe("unicode : normalisation et graphèmes (#8)", () => {
   it("le détail d'une bulle est lui aussi composé (NFC) et compté par graphème", () => {
     const text = activityBubble("editing", "Édite e\u0301.ts")!.text;
     expect(text).toBe("Édite é.ts");
+  });
+});
+
+describe("pastille « Répond… » (#406)", () => {
+  const show = (flags: Parameters<typeof pastilleContent>[0]["flags"], live?: "error") =>
+    pastilleContent({
+      offline: false,
+      sharing: false,
+      flags,
+      ...(live ? { live: { activity: live } } : {}),
+    }).text;
+
+  it("un agent libre ou dont le travail est à relire affiche « Répond… »", () => {
+    expect(show({ replying: true })).toBe("Répond…");
+    expect(show({ replying: true, toReview: true })).toBe("Répond…");
+  });
+
+  it("ne masque jamais une erreur, une autorisation, une question ou un travail en cours", () => {
+    expect(show({ replying: true }, "error")).toBe("Rencontre une erreur");
+    expect(show({ replying: true, question: true })).toBe("Vous pose une question");
+    expect(show({ replying: true, working: true })).toBe("Travaille");
+    expect(
+      pastilleContent({
+        offline: false,
+        sharing: false,
+        flags: { replying: true },
+        live: { activity: "waiting_permission" },
+      }).state,
+    ).toBe("permission");
   });
 });

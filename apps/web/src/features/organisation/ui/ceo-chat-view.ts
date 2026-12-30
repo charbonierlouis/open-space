@@ -11,7 +11,11 @@ import { MAX_USER_MESSAGE_LENGTH, type ConversationMessage } from "../domain/con
 import { nextOccurrences } from "../domain/routine";
 import { isValidTimeZone } from "../domain/routine-time";
 import { summarizeSchedule } from "../domain/routine-summary";
+import { characterCounter, type ChatComposerView } from "./chat-composer-view";
+import { groupByAuthor, type ChatMessageGroup } from "./chat-grouping";
 import { runLabel } from "./routine-format";
+
+export { GROUP_GAP_MS } from "./chat-grouping";
 
 // Modèles de vue de la discussion avec le CEO (#126) : fonctions pures qui décident de ce que montrent
 // le bouton « Messages », le fil, les cartes de proposition et le champ de saisie. Les composants ne
@@ -47,43 +51,12 @@ export function messagesButtonLabel(count: number): string {
 
 // --- Regroupement et dates ---------------------------------------------------------------------------
 
-/** Deux messages du même auteur à plus de 5 minutes d'écart ne sont plus dans le même groupe. */
-export const GROUP_GAP_MS = 5 * 60_000;
-
-export interface MessageGroup {
-  readonly key: Id;
-  readonly author: ConversationMessage["author"];
-  readonly authorLabel: string;
-  readonly startedAt: number;
-  readonly messages: readonly ConversationMessage[];
-}
+export type MessageGroup = ChatMessageGroup<ConversationMessage>;
 
 const AUTHOR_LABEL = { user: "Vous", ceo: "CEO" } as const;
 
-/** Regroupe les messages consécutifs du même auteur, proches dans le temps. */
-export function groupMessages(messages: readonly ConversationMessage[]): MessageGroup[] {
-  const groups: { first: ConversationMessage; items: ConversationMessage[]; last: number }[] = [];
-  for (const message of messages) {
-    const current = groups.at(-1);
-    if (
-      current &&
-      current.first.author === message.author &&
-      message.createdAt - current.last <= GROUP_GAP_MS
-    ) {
-      current.items.push(message);
-      current.last = message.createdAt;
-    } else {
-      groups.push({ first: message, items: [message], last: message.createdAt });
-    }
-  }
-  return groups.map(({ first, items }) => ({
-    key: first.id,
-    author: first.author,
-    authorLabel: AUTHOR_LABEL[first.author],
-    startedAt: first.createdAt,
-    messages: items,
-  }));
-}
+export const groupMessages = (messages: readonly ConversationMessage[]): MessageGroup[] =>
+  groupByAuthor(messages, AUTHOR_LABEL);
 
 function formatters(timeZone: string) {
   try {
@@ -214,16 +187,7 @@ export function needsResend(state: CeoChatState): boolean {
 
 // --- Champ de saisie ----------------------------------------------------------------------------------
 
-/** Le compteur n'apparaît qu'à l'approche de la limite. */
-const COUNTER_FROM = 1_800;
-
-export interface ComposerView {
-  readonly disabled: boolean;
-  readonly canSend: boolean;
-  readonly overLimit: boolean;
-  readonly placeholder: string;
-  readonly counter: string | null;
-}
+export type ComposerView = ChatComposerView;
 
 export function composerView(input: {
   text: string;
@@ -234,13 +198,7 @@ export function composerView(input: {
   const overLimit = length > MAX_USER_MESSAGE_LENGTH;
   const disabled = input.availability === "outdated";
   const busy = input.exchange !== null && input.exchange.phase !== "failed";
-  const remaining = MAX_USER_MESSAGE_LENGTH - length;
-  const counter =
-    length < COUNTER_FROM
-      ? null
-      : overLimit
-        ? `${-remaining} ${-remaining === 1 ? "caractère" : "caractères"} en trop`
-        : `${remaining} ${remaining === 1 ? "caractère restant" : "caractères restants"}`;
+  const counter = characterCounter(length, MAX_USER_MESSAGE_LENGTH);
   return {
     disabled,
     canSend: !disabled && !busy && !overLimit && length > 0,

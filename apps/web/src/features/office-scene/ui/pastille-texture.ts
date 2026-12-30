@@ -50,6 +50,7 @@ const LOOKS: Record<PastilleState, Look> = {
   editing: outlined("edite", SUCCESS),
   command: outlined("commande", SUCCESS),
   working: outlined("travaille", SUCCESS),
+  replying: outlined("repond", MUTED),
   to_review: outlined("revue", "#ff7ab6"),
   idle: outlined("disponible", MUTED),
 };

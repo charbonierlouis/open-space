@@ -239,6 +239,13 @@
       "when": 1798117863042,
       "tag": "0033_task_completed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798636556484,
+      "tag": "0034_agent_conversations",
+      "breakpoints": true
     }
   ]
 }

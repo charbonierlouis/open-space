@@ -25,6 +25,8 @@ import {
 } from "../../../../testing/organisation-repository-contract";
 import { EnsureLegacyCompany } from "../../application/ensure-legacy-company";
 import { ResolveCompany } from "../../application/resolve-company";
+import { agentFixture, officeFixture } from "../../../../testing/organisation-fixtures";
+import { RecordAgentChatMessage } from "../../application/agent-conversation";
 import { AcceptMessageProposal } from "../../application/accept-message-proposal";
 import { RecordCeoReply } from "../../application/record-ceo-reply";
 import { RecordUserMessage } from "../../application/record-user-message";
@@ -506,6 +508,38 @@ describe.skipIf(!url)("Drizzle/Postgres réel (opt-in : TEST_DATABASE_URL)", () 
           "SELECT (SELECT count(*)::int FROM conversations) AS conversations, (SELECT count(DISTINCT seq)::int FROM conversation_messages) AS seqs",
         );
         expect(rows[0]).toEqual({ conversations: 1, seqs: 2 });
+      }
+    });
+  });
+
+  describe("conversations avec un agent (#403)", () => {
+    const HIRE = { agentId: "00000000-0000-4000-8000-0000000000a9" };
+    const ROUNDS = 5;
+
+    it("une seule conversation ouverte malgré deux créations simultanées, effacée au renvoi", async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        await resetTables(pool);
+        const uow = new DrizzleOrganisationUnitOfWork(drizzle(pool), TEST_COMPANY_ID);
+        const office = officeFixture({ id: "00000000-0000-4000-8000-0000000000f9" });
+        await uow.run(async (tx) => {
+          await tx.offices.save(office);
+          await tx.agents.save(agentFixture({ id: HIRE.agentId, officeId: office.id }));
+        });
+        const record = new RecordAgentChatMessage(uow, new CryptoIdGenerator(), new SystemClock());
+        const results = await Promise.all([
+          record.execute({ ...HIRE, content: "A" }),
+          record.execute({ ...HIRE, content: "B" }),
+        ]);
+        expect(results.every((result) => result.ok)).toBe(true);
+        const count = async () =>
+          (
+            await pool.query(
+              "SELECT (SELECT count(*)::int FROM agent_conversations) AS conversations, (SELECT count(*)::int FROM agent_conversation_messages) AS messages",
+            )
+          ).rows[0];
+        expect(await count()).toEqual({ conversations: 1, messages: 2 });
+        await uow.run((tx) => tx.agents.delete(HIRE.agentId));
+        expect(await count()).toEqual({ conversations: 0, messages: 0 });
       }
     });
   });
