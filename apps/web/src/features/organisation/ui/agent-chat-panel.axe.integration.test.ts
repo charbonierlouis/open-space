@@ -58,6 +58,7 @@ const HARNESS = `
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentChatPanel } from "@/features/organisation/ui/agent-chat-panel";
+import { TaskFormDialog } from "@/features/organisation/ui/task-form-dialog";
 const scenario = window.__SCENARIO__;
 window.__CALLS__ = [];
 const record = (name) => (...args) => { window.__CALLS__.push({ name, args }); return Promise.resolve(true); };
@@ -68,6 +69,7 @@ const actions = {
 };
 function App() {
   const [open, setOpen] = useState(true);
+  const [form, setForm] = useState(false);
   return (
     <main className="bg-surface">
       <h1 className="sr-only">Open Space</h1>
@@ -82,6 +84,20 @@ function App() {
           now={${NOW}}
           timeZone="UTC"
           onClose={() => setOpen(false)}
+          onMakeTask={() => setForm(true)}
+        />
+      )}
+      {form && (
+        <TaskFormDialog
+          mode="create"
+          offices={[{ id: "studio", name: "Studio Web" }]}
+          initial={{ title: "Corriger la FAQ", description: "Demande : la FAQ", officeId: "studio" }}
+          choicesFor={() => []}
+          preset={{ agentId: "camille", agentName: "Camille", truncated: false }}
+          pending={false}
+          error={null}
+          onSubmit={record("submit")}
+          onClose={() => setForm(false)}
         />
       )}
     </main>
@@ -103,7 +119,9 @@ async function stylesheet(): Promise<string> {
     },
   });
   const chatFiles = (await readdir(UI)).filter(
-    (name) => /^(agent-)?chat-.*\.tsx?$/.test(name) && !name.includes(".test."),
+    (name) =>
+      /^((agent-)?chat-|task-form-dialog|choice-group|assignee-choices).*\.tsx?$/.test(name) &&
+      !name.includes(".test."),
   );
   const sources = await Promise.all(
     [
@@ -111,6 +129,7 @@ async function stylesheet(): Promise<string> {
       path.join(SRC, "shared/ui/icons.tsx"),
       path.join(SRC, "shared/ui/focus-ring.ts"),
       path.join(SRC, "shared/ui/button.ts"),
+      path.join(SRC, "shared/ui/sub-dialog.tsx"),
     ].map((file) => readFile(file, "utf8")),
   );
   const words = new Set((sources.join("\n") + HARNESS).split(/[\s"'`]+/).filter(Boolean));
@@ -262,6 +281,39 @@ describe.skipIf(!available)("discussion avec un agent : axe-core — Chromium r�
           }
         }, 60_000);
       }
+
+      it("En faire une tâche : formulaire pré-rempli ; annuler ne crée rien", async () => {
+        const page = await open(width, height, {
+          state: { ...BASE, messages: TALK.slice(0, 2) },
+        });
+        const calls = () =>
+          page.evaluate(() => (window as unknown as { __CALLS__: { name: string }[] }).__CALLS__);
+        try {
+          // La feuille mobile glisse à l'ouverture : sans animation, rien ne reste figé par l'audit.
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          const make = page.getByRole("button", { name: "En faire une tâche" });
+          await make.click();
+          const dialog = page.getByRole("dialog", { name: "Nouvelle tâche" });
+          await dialog.getByText("Assignée à Camille").waitFor();
+          const title = dialog.getByRole("textbox", { name: "Titre" });
+          expect(await title.inputValue()).toBe("Corriger la FAQ");
+          if (screenshotDir) {
+            await page.screenshot({ path: path.join(screenshotDir, `chat405-${width}.png`) });
+          }
+          expect(await violations(page)).toEqual([]);
+          await dialog.getByRole("button", { name: "Annuler" }).click();
+          await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
+          expect(await calls()).toEqual([]);
+          expect(await page.getByRole("log").count()).toBe(1);
+          await make.click();
+          await dialog.getByRole("button", { name: "Créer la tâche" }).click();
+          expect(await calls()).toMatchObject([
+            { name: "submit", args: [{ title: "Corriger la FAQ", agentId: "camille" }] },
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
 
       it("clavier : focus dans le champ, envoi par Entrée, Échap ferme ; fil annoncé", async () => {
         const page = await open(width, height, {
