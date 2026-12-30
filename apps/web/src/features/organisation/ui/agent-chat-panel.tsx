@@ -171,6 +171,15 @@ export function AgentChatPanel({
         )}
       </div>
 
+      {/* Sans champ de saisie, l'erreur d'une action (ouvrir, supprimer) s'affiche ici. */}
+      {readOnly && state.error && (
+        <p
+          role="alert"
+          className="mx-4 rounded-lg bg-danger/10 px-3 py-2 text-sm font-bold text-danger"
+        >
+          {state.error}
+        </p>
+      )}
       {screen === "loading" && (
         <p role="status" className="flex-1 p-6 text-center text-sm font-bold">
           Chargement de la discussion…
