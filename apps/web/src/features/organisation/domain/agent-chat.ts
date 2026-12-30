@@ -6,6 +6,7 @@ import {
   type AgentChatTurn,
   type Id,
 } from "@open-space/shared/domain";
+import { MAX_TASK_DESCRIPTION_LENGTH, MAX_TASK_TITLE_LENGTH } from "./task";
 
 // Discussion avec un agent vue du navigateur (#404) : ce qui part au bridge, quand elle est ouverte et
 // ce qu'on dit quand elle échoue.
@@ -144,4 +145,42 @@ export function workingOnNotice(
   return task
     ? `${name} travaille sur « ${task.title} ». Discuter n'interrompt pas sa tâche.`
     : null;
+}
+
+export interface AgentChatTaskDraft {
+  readonly title: string;
+  readonly description: string;
+  /** Un des deux textes a été coupé à la limite du formulaire. */
+  readonly truncated: boolean;
+}
+
+/** Coupe à `max` unités, « … » comprise, sans séparer les deux moitiés d'un caractère. */
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+/** La tâche proposée depuis une discussion (#405), sans appel à Claude. `null` : rien à reprendre. */
+export function taskDraftFromChat(
+  messages: readonly Pick<AgentChatMessage, "author" | "content">[],
+  name: string,
+  limits = { title: MAX_TASK_TITLE_LENGTH, description: MAX_TASK_DESCRIPTION_LENGTH },
+): AgentChatTaskDraft | null {
+  const index = messages.findLastIndex((message) => message.author === "user");
+  const request = messages[index]?.content.trim();
+  if (!request) return null;
+  const reply = messages
+    .slice(index + 1)
+    .findLast((message) => message.author === "agent")
+    ?.content.trim();
+  const title = request.replace(/\s+/g, " ");
+  const description = [
+    `Demande :\n${request}`,
+    ...(reply ? [`Réponse de ${name} :\n${reply}`] : []),
+  ].join("\n\n");
+  return {
+    title: cut(title, limits.title),
+    description: cut(description, limits.description),
+    truncated: title.length > limits.title || description.length > limits.description,
+  };
 }

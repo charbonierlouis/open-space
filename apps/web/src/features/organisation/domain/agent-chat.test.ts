@@ -3,6 +3,7 @@ import {
   agentChatAccess,
   composeAgentChatRequest,
   describeAgentChatFailure,
+  taskDraftFromChat,
   workingOnNotice,
   type AgentChatContext,
 } from "./agent-chat";
@@ -78,5 +79,43 @@ describe("workingOnNotice", () => {
 
   it("ne dit rien quand aucune tâche n'est en cours", () => {
     expect(workingOnNotice("Camille", [{ title: "La FAQ", status: "done" }])).toBeNull();
+  });
+});
+
+describe("taskDraftFromChat", () => {
+  const user = (content: string) => ({ author: "user" as const, content });
+  const agent = (content: string) => ({ author: "agent" as const, content });
+
+  it("prend le dernier message de l'utilisateur et la réponse qui le suit", () => {
+    const messages = [user("Ancien"), agent("Vieux"), user("Corrige la FAQ"), agent("Voilà.")];
+    expect(taskDraftFromChat(messages, "Camille")).toEqual({
+      title: "Corrige la FAQ",
+      description: "Demande :\nCorrige la FAQ\n\nRéponse de Camille :\nVoilà.",
+      truncated: false,
+    });
+  });
+
+  it("sans réponse, ne reprend pas celle d'une autre question", () => {
+    expect(taskDraftFromChat([user("A"), agent("B"), user("C")], "Camille")?.description).toBe(
+      "Demande :\nC",
+    );
+  });
+
+  it("garde les caractères spéciaux et tient le titre sur une ligne", () => {
+    const draft = taskDraftFromChat([user("  Ajoute <b>é</b> & « ça »\nvite  ")], "Camille");
+    expect(draft?.title).toBe("Ajoute <b>é</b> & « ça » vite");
+    expect(draft?.description).toContain("<b>é</b> & « ça »\nvite");
+  });
+
+  it("coupe aux limites du formulaire et le signale, sans casser un caractère", () => {
+    const draft = taskDraftFromChat([user("abcd😀fghijklmnop")], "Camille", {
+      title: 6,
+      description: 16,
+    });
+    expect(draft).toEqual({ title: "abcd…", description: "Demande :\nabcd…", truncated: true });
+  });
+
+  it("sans message de l'utilisateur, rien à transformer", () => {
+    expect(taskDraftFromChat([], "Camille")).toBeNull();
   });
 });

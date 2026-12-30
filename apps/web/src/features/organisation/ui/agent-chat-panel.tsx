@@ -54,6 +54,9 @@ export function AgentChatPanel({
   now,
   timeZone,
   onClose,
+  onMakeTask,
+  makingTask = false,
+  notice = null,
 }: {
   agent: { name: string; role: string };
   officeName: string;
@@ -64,12 +67,20 @@ export function AgentChatPanel({
   now: number;
   timeZone: string;
   onClose: () => void;
+  /** « En faire une tâche » (#405) ; absent : rien à transformer. */
+  onMakeTask?: () => void;
+  /** Le formulaire de tâche est ouvert ; à sa fermeture, le focus revient au bouton. */
+  makingTask?: boolean;
+  /** Confirmation de la tâche créée. */
+  notice?: string | null;
 }) {
   const [text, setText] = useState("");
   /** Conversation dont la suppression attend confirmation. */
   const [deleting, setDeleting] = useState<Id | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const makeTask = useRef<HTMLButtonElement>(null);
+  const wasMakingTask = useRef(false);
   const screen = agentChatScreen(state);
   const writing = state.exchange !== null && state.exchange.phase !== "failed";
   const readOnly = state.viewing !== null || screen === "history";
@@ -78,6 +89,12 @@ export function AgentChatPanel({
     if (input.current && !input.current.disabled) input.current.focus();
     else close.current?.focus();
   }, []);
+
+  useEffect(() => {
+    // Le bouton peut avoir disparu entre-temps : « Fermer », lui, est toujours là.
+    if (wasMakingTask.current && !makingTask) (makeTask.current ?? close.current)?.focus();
+    wasMakingTask.current = makingTask;
+  }, [makingTask]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -156,6 +173,11 @@ export function AgentChatPanel({
           </button>
         ) : (
           <>
+            {onMakeTask && screen === "conversation" && !writing && (
+              <button ref={makeTask} type="button" onClick={onMakeTask} className={BUTTON.discrete}>
+                En faire une tâche
+              </button>
+            )}
             <button type="button" onClick={actions.showHistory} className={BUTTON.discrete}>
               Historique
             </button>
@@ -171,6 +193,10 @@ export function AgentChatPanel({
         )}
       </div>
 
+      <p role="status" className="px-4 text-sm font-bold text-success">
+        {notice}
+      </p>
+
       {/* Sans champ de saisie, l'erreur d'une action (ouvrir, supprimer) s'affiche ici. */}
       {readOnly && state.error && (
         <p
@@ -180,6 +206,7 @@ export function AgentChatPanel({
           {state.error}
         </p>
       )}
+
       {screen === "loading" && (
         <p role="status" className="flex-1 p-6 text-center text-sm font-bold">
           Chargement de la discussion…
