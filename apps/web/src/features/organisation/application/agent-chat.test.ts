@@ -243,4 +243,123 @@ describe("AgentChats", () => {
     expect(chat.getState()).toMatchObject({ load: "ready" });
     expect(chat.getState().messages.map((m) => m.content)).toEqual(["Avant"]);
   });
+
+  describe("chargement en retard", () => {
+    /** Retient la réponse du prochain chargement : elle est lue tout de suite, livrée plus tard. */
+    const holdNextHistory = (api: FakeApi) => {
+      const read = api.history.bind(api);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      api.history = async (...args) => {
+        api.history = read;
+        const page = await read(...args);
+        await gate;
+        return page;
+      };
+      return () => release();
+    };
+    const contents = (chat: AgentChatSession) => chat.getState().messages.map((m) => m.content);
+    const oldMessage = (content: string): AgentChatMessage => ({
+      id: "p",
+      conversationId: "old",
+      seq: 1,
+      author: "user",
+      content,
+      createdAt: 0,
+    });
+
+    it("garde le premier message envoyé avant la fin du chargement", async () => {
+      const { chat, api, link } = setup();
+      const release = holdNextHistory(api);
+      const opening = chat.open();
+      await chat.send("Bonjour");
+      release();
+      await opening;
+      await settle();
+      expect(chat.getState()).toMatchObject({ load: "ready", conversationId: "c-1" });
+      expect(contents(chat)).toEqual(["Bonjour"]);
+      link.emit({ type: "done", requestId: lastRequest(link), text: "Salut", truncated: false });
+      await settle();
+      expect(api.replies).toBe(1);
+      expect(chat.getState().exchange).toBeNull();
+    });
+
+    it("réunit les messages déjà enregistrés et celui envoyé entre-temps", async () => {
+      const { chat, api } = setup();
+      await api.send("a-1", "Avant");
+      const release = holdNextHistory(api);
+      const opening = chat.open();
+      await chat.send("Après");
+      release();
+      await opening;
+      expect(contents(chat)).toEqual(["Avant", "Après"]);
+    });
+
+    it("n'affiche pas deux fois un message que le chargement contient déjà", async () => {
+      const { chat, api } = setup();
+      const send = api.send.bind(api);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      api.send = async (...args) => {
+        const sent = await send(...args);
+        await gate;
+        return sent;
+      };
+      const sending = chat.send("Bonjour");
+      await chat.open();
+      release();
+      await sending;
+      expect(contents(chat)).toEqual(["Bonjour"]);
+    });
+
+    it("ne remplace pas l'ancienne conversation ouverte entre-temps", async () => {
+      const { chat, api } = setup();
+      api.past = [oldMessage("Hier")];
+      await api.send("a-1", "Ici");
+      const release = holdNextHistory(api);
+      const opening = chat.open();
+      await chat.view("old");
+      release();
+      await opening;
+      expect(chat.getState().viewing).toBe("old");
+      expect(contents(chat)).toEqual(["Hier"]);
+    });
+
+    it("n'ouvre pas l'ancienne conversation après un retour à celle en cours", async () => {
+      const { chat, api } = setup();
+      api.past = [oldMessage("Hier")];
+      await api.send("a-1", "Ici");
+      await chat.open();
+      const release = holdNextHistory(api);
+      const viewing = chat.view("old");
+      await chat.open();
+      release();
+      await viewing;
+      expect(chat.getState().viewing).toBeNull();
+      expect(contents(chat)).toEqual(["Ici"]);
+    });
+
+    it("ne ramène pas l'ancien fil après « Nouvelle conversation »", async () => {
+      const { chat, api } = setup();
+      await api.send("a-1", "Avant");
+      const release = holdNextHistory(api);
+      const opening = chat.open();
+      await chat.startNew();
+      release();
+      await opening;
+      expect(chat.getState()).toMatchObject({ load: "ready", conversationId: null });
+      expect(contents(chat)).toEqual([]);
+    });
+
+    it("n'affiche pas l'ancienne conversation comme celle en cours si le retour échoue", async () => {
+      const { chat, api } = setup();
+      api.past = [oldMessage("Hier")];
+      await chat.open();
+      await chat.view("old");
+      api.history = async () => err({ kind: "unavailable" as const }) as never;
+      await chat.open();
+      expect(chat.getState()).toMatchObject({ load: "error", viewing: null });
+      expect(contents(chat)).toEqual([]);
+    });
+  });
 });
