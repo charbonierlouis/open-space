@@ -5,6 +5,7 @@ import {
   acceptRecruitmentProposal,
   type ConversationMessage,
 } from "../domain/conversation";
+import { traceAcceptedProposal } from "../domain/ceo-decision";
 import {
   conflict,
   invalid,
@@ -134,10 +135,14 @@ export class AcceptMessageProposal {
         agentId: overrides.agentId === undefined ? draft.agentId : overrides.agentId,
       });
       if (!created.ok) return created;
-      const accepted = acceptMessageProposal(message, created.value.id, this.clock.now());
+      const { agentId } = created.value;
+      const assignee = agentId ? await tx.agents.get(agentId) : null;
+      const task = traceAcceptedProposal(created.value, assignee, draft);
+      const accepted = acceptMessageProposal(message, task.id, this.clock.now());
       if (!accepted.ok) return accepted;
+      await tx.tasks.save(task);
       await tx.conversationMessages.save(accepted.value);
-      return ok({ message: accepted.value, task: created.value });
+      return ok({ message: accepted.value, task });
     });
   }
 }

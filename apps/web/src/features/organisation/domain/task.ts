@@ -83,7 +83,7 @@ export type CeoDecisionSource = "ceo" | "user";
 /**
  * Trace de la décision du CEO (#88) qui a confié la tâche à `agentId` : la justification affichée
  * dans le détail, la consigne reformulée éventuelle (`null` : la description d'origine est
- * conservée) et l'instant de la décision. Posée par `delegateCeoTask`, jamais modifiée ensuite.
+ * conservée) et l'instant de la décision. Posée par `delegateCeoTask` ou `traceAcceptedProposal`.
  */
 export interface TaskCeoDecision {
   readonly agentId: Id;

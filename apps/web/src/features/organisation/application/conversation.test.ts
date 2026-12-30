@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { agentFixture, officeFixture } from "../../../testing/organisation-fixtures";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
+import { countDistributedToday } from "../domain/ceo-activity";
+import { USER_CHOICE_REASON } from "../domain/ceo-decision";
 import { CONTEXT_WINDOW_MESSAGES } from "../domain/conversation-context";
 import type { TaskProposalDraft } from "../domain/task-proposal";
 import { AcceptMessageProposal } from "./accept-message-proposal";
@@ -391,6 +393,41 @@ describe("AcceptMessageProposal : « Créer la tâche »", () => {
     expect(conversationMessages.find((m) => m.id === message.id)?.proposal).toMatchObject({
       decision: { status: "accepted", taskId: tasks[0]!.id },
     });
+  });
+
+  it("compte la tâche acceptée parmi celles confiées via le CEO aujourd'hui (#254)", async () => {
+    const w = await setup();
+    const message = await proposeTask(w);
+    await w.accept.execute({ messageId: message.id });
+    const { tasks } = w.world.uow.snapshot();
+    const [task] = tasks;
+    expect(task?.ceoDecision).toEqual({
+      agentId: "agent-1",
+      reason: "Ada connaît le site.",
+      reformulatedPrompt: null,
+      source: "ceo",
+      decidedAt: task!.createdAt,
+    });
+    expect(countDistributedToday(tasks, task!.createdAt)).toBe(1);
+  });
+
+  it("agent changé avant de créer : la décision est attribuée à l'utilisateur", async () => {
+    const w = await setup();
+    await w.world.put({ agents: [agentFixture({ id: "bea", name: "Béa" })] });
+    const message = await proposeTask(w);
+    await w.accept.execute({ messageId: message.id, overrides: { agentId: "bea" } });
+    expect(w.world.uow.snapshot().tasks[0]?.ceoDecision).toMatchObject({
+      agentId: "bea",
+      reason: USER_CHOICE_REASON,
+      source: "user",
+    });
+  });
+
+  it("agent retiré avant de créer : la tâche n'est confiée à personne, sans décision", async () => {
+    const w = await setup();
+    const message = await proposeTask(w);
+    await w.accept.execute({ messageId: message.id, overrides: { agentId: null } });
+    expect(w.world.uow.snapshot().tasks[0]).toMatchObject({ agentId: null, ceoDecision: null });
   });
 
   it("accepter deux fois ne crée qu'une tâche et renvoie la même", async () => {
