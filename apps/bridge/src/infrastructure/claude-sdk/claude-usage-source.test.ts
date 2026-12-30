@@ -77,6 +77,8 @@ describe("ClaudeUsageApiSource (#15)", () => {
   it("arrêt demandé pendant la lecture : la CLI est fermée et la lecture rejette", async () => {
     const stop = new AbortController();
     let queryCloses = 0;
+    let markReading!: () => void;
+    const reading = new Promise<void>((resolve) => (markReading = resolve));
     const startupFn: StartupFn = async () =>
       ({
         close: () => {},
@@ -84,11 +86,15 @@ describe("ClaudeUsageApiSource (#15)", () => {
           close: () => {
             queryCloses += 1;
           },
-          initializationResult: () => new Promise(() => {}),
+          initializationResult: () => {
+            markReading();
+            return new Promise(() => {});
+          },
         }),
       }) as unknown as WarmQuery;
     const read = new ClaudeUsageApiSource(startupFn, noRemove).read(stop.signal);
-    await new Promise((r) => setTimeout(r, 10));
+    // Attendre le vrai début de la lecture (précédée d'un mkdtemp sur disque), pas un délai fixe.
+    await reading;
     stop.abort();
     await expect(read).rejects.toThrow();
     expect(queryCloses).toBe(1);
