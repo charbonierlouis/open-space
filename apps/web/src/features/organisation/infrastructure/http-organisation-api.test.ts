@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HttpOrganisationApi, type FetchLike } from "./http-organisation-api";
+import { taskFixture } from "../../../testing/organisation-fixtures";
+import { toTaskView } from "../../../testing/to-task-view";
+import { HttpOrganisationApi, toTask, type FetchLike } from "./http-organisation-api";
 
 const officeDto = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -770,6 +772,19 @@ describe("HttpOrganisationApi — réservation des tâches à répartir (#56)", 
     expect(result).toEqual({ ok: true, value: [assignmentDto] });
   });
 
+  it("joint les sessions vivantes, réduites à leur tâche et leur tentative (#468)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { assignments: [] }));
+    const session = { taskId: "t1", attemptId: "x1", agentId: "a1" };
+    await new HttpOrganisationApi(fetchFn).claimTasks(3, [session]);
+    expect(bodyOf(calls[0])).toEqual({ capacity: 3, alive: [{ taskId: "t1", attemptId: "x1" }] });
+  });
+
+  it("envoie une liste vide quand aucune session ne tourne (#468)", async () => {
+    const { fetchFn, calls } = fakeFetch(() => json(200, { assignments: [] }));
+    await new HttpOrganisationApi(fetchFn).claimTasks(3, []);
+    expect(bodyOf(calls[0])).toEqual({ capacity: 3, alive: [] });
+  });
+
   it("conserve la sorte d'étape d'une affectation", async () => {
     const { fetchFn } = fakeFetch(() =>
       json(200, { assignments: [{ ...assignmentDto, stepKind: "check" }] }),
@@ -1050,6 +1065,7 @@ const taskEntity = {
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -2114,5 +2130,18 @@ describe("HttpOrganisationApi : groupes d'agents (#414)", () => {
       url: "/api/tasks/t%2F1",
       init: { method: "PATCH", body: JSON.stringify({ groupId: "g-1" }) },
     });
+  });
+});
+
+describe("date de fin d'une tâche (#449)", () => {
+  const view = toTaskView(taskFixture({ status: "done", completedAt: 42 }));
+
+  it("lit la date de fin envoyée par le serveur", () => {
+    expect(toTask(view)?.completedAt).toBe(42);
+  });
+
+  it("vaut null avec un serveur plus ancien, et refuse une valeur invalide", () => {
+    expect(toTask({ ...view, completedAt: undefined })?.completedAt).toBeNull();
+    expect(toTask({ ...view, completedAt: "hier" })).toBeNull();
   });
 });

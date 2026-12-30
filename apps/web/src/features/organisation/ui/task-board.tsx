@@ -31,6 +31,7 @@ import { agentChoices, assignPrompt, moveChoice } from "./task-assign-view";
 import type { BoardActions, BoardCeo, BoardRoutines, BoardWorkflows } from "./task-board-actions";
 import {
   isNewFocusRequest,
+  neighborCard,
   planCardFocus,
   planTaskFocus,
   readyToFocus,
@@ -49,6 +50,7 @@ import {
 import {
   boardAvailability,
   boardLayout,
+  currentTasks,
   dropDecision,
   reconcileOfficeFilter,
   taskBoardView,
@@ -93,6 +95,9 @@ const NO_ACTIONS: CardActions = {
   viewWorkflow: false,
 };
 
+/** Fréquence de relecture de l'heure : une tâche archivée disparaît bien moins d'une minute après (#449). */
+const ARCHIVE_CHECK_MS = 30_000;
+
 const toAnchor = (element: HTMLElement): Anchor => {
   const rect = element.getBoundingClientRect();
   return { left: rect.left, top: rect.top, bottom: rect.bottom };
@@ -108,7 +113,7 @@ export function TaskBoard({
   status: organisationStatus,
   tasksStatus,
   tasksTruncated,
-  tasks,
+  tasks: loadedTasks,
   offices,
   agentsByOffice,
   groups,
@@ -157,6 +162,13 @@ export function TaskBoard({
   const viewportWidth = useViewportWidth();
   const layout = boardLayout(viewportWidth);
   const agents = useMemo<Agent[]>(() => Object.values(agentsByOffice).flat(), [agentsByOffice]);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ARCHIVE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const tasks = useMemo(() => currentTasks(loadedTasks, now), [loadedTasks, now]);
 
   const [rawFilter, setFilter] = useState<Id | null>(null);
   const officeFilter = reconcileOfficeFilter(rawFilter, offices);
@@ -259,6 +271,39 @@ export function TaskBoard({
       }
     }
     wasOpen.current = open;
+  });
+
+  // Une carte qui a le focus peut disparaître sans action de l'utilisateur (archivage, #449) : on
+  // retient la dernière carte visée, et le focus passe à sa voisine, sinon à « Nouvelle tâche ».
+  const focusedCard = useRef<Id | null>(null);
+  useEffect(() => {
+    const track = ({ target }: Event) => {
+      const card = target instanceof Element ? target.closest("[data-card]") : null;
+      focusedCard.current = card?.getAttribute("data-card") ?? null;
+    };
+    document.addEventListener("focusin", track);
+    document.addEventListener("pointerdown", track, true);
+    return () => {
+      document.removeEventListener("focusin", track);
+      document.removeEventListener("pointerdown", track, true);
+    };
+  }, []);
+  const shownCards = useRef<readonly CardView[]>([]);
+  useEffect(() => {
+    const before = shownCards.current;
+    shownCards.current = cards;
+    const lost = before.find((card) => card.id === focusedCard.current);
+    if (!lost || cards.some((card) => card.id === lost.id)) return;
+    focusedCard.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== root.current?.closest("dialog")) return;
+    const next = neighborCard(
+      before.filter((card) => card.status === lost.status).map((card) => card.id),
+      lost.id,
+      cards.map((card) => card.id),
+    );
+    const selector = next === null ? '[data-focus-key="new"]' : `[data-card="${CSS.escape(next)}"]`;
+    root.current?.querySelector<HTMLElement>(selector)?.focus();
   });
 
   // Décisions du CEO : une tâche confiée est annoncée puis oubliée ; une réponse (proposition,

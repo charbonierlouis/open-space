@@ -134,6 +134,7 @@ describe("DTO JSON", () => {
       ceoDecision: null,
       routine: null,
       createdByAgent: null,
+      completedAt: null,
       createdAt: 1,
       updatedAt: 1,
     });
@@ -210,6 +211,49 @@ describe("DTO JSON", () => {
     expect(dto.startedByAgent).toEqual(startedByAgent);
     expect(dto.startedByAgent).not.toBe(startedByAgent);
     expect(workflowRunDto(workflowRunFixture()).startedByAgent).toBeNull();
+  });
+
+  it("expose si l'étape courante a démarré sur l'ordinateur (#464)", () => {
+    const record = (launchedAt: number | null) => ({
+      stepId: "write",
+      agentId: "agent-1",
+      attemptId: "attempt-1",
+      startedAt: 1,
+      finishedAt: null,
+      issue: "running" as const,
+      result: null,
+      resultTruncated: false,
+      verdict: null,
+      failure: null,
+      launchedAt,
+    });
+    const launched = (...history: ReturnType<typeof record>[]) =>
+      workflowRunDto(workflowRunFixture({ history })).launched;
+
+    expect(launched()).toBe(false);
+    expect(launched(record(null))).toBe(false);
+    expect(launched(record(7))).toBe(true);
+    expect(launched(record(7), record(null))).toBe(false);
+  });
+
+  it("expose qu'une étape a été refusée par l'ordinateur, seulement dans ce cas (#466)", () => {
+    const record = {
+      stepId: "write",
+      agentId: "agent-1",
+      attemptId: "attempt-1",
+      startedAt: 1,
+      finishedAt: 2,
+      issue: "failed" as const,
+      result: null,
+      resultTruncated: false,
+      verdict: null,
+      failure: "refusé",
+      launchedAt: null,
+    };
+    const run = workflowRunFixture({ history: [record, { ...record, invalidCommand: true }] });
+    const [other, refused] = workflowRunDto(run).history;
+    expect(other).not.toHaveProperty("invalidCommand");
+    expect(refused).toMatchObject({ invalidCommand: true });
   });
 
   it("expose le lien d'une tâche avec sa routine (#122)", () => {

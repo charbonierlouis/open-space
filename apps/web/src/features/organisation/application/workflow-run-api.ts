@@ -17,6 +17,8 @@ export interface RunHistoryEntry {
   readonly resultTruncated: boolean;
   readonly verdict: StepVerdict | null;
   readonly failure: string | null;
+  /** L'ordinateur a refusé la commande de cette étape (`invalid_command`) ; absent sinon. */
+  readonly invalidCommand?: true;
 }
 
 /**
@@ -44,6 +46,8 @@ export interface WorkflowRunView extends Pick<
   readonly stopMessage: string | null;
   /** L'étape courante attend d'être envoyée à l'ordinateur (aucune session ne tourne). */
   readonly awaitingDispatch: boolean;
+  /** La session de l'étape a démarré sur l'ordinateur ; faux : réservée, pas encore démarrée. */
+  readonly launched: boolean;
   /**
    * L'exécution explique encore la tâche (active, ou celle qui a mis la tâche « À valider » sans que la
    * tâche ait été retravaillée depuis). Faux : une ancienne exécution, à ne pas montrer avec le résultat.

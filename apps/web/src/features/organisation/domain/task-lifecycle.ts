@@ -1,15 +1,17 @@
-import type {
-  Id,
-  StepVerdict,
-  TaskFailureReason,
-  TaskRejectionReason,
-  TaskUsage,
-} from "@open-space/shared/domain";
+import type { Id, StepVerdict, TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
 import { taskActivity, type ActivityDraft } from "./activity";
 import type { OrganisationError } from "./errors";
 import { ok, type Result } from "./result";
 import type { Agent } from "./agent";
-import { adoptRunningTask, completeTask, failTask, rejectTask, startTask, type Task } from "./task";
+import {
+  adoptRunningTask,
+  completeTask,
+  failTask,
+  rejectTask,
+  startTask,
+  type RejectionReason,
+  type Task,
+} from "./task";
 import { askQuestion } from "./task-question";
 
 /** Fin ou début de session relayé depuis le bridge (traduit du DTO par l'interface). */
@@ -50,7 +52,7 @@ export type TaskLifecycleEvent =
       readonly taskId: Id;
       readonly agentId: Id;
       readonly attemptId: Id;
-      readonly reason: TaskRejectionReason;
+      readonly reason: RejectionReason;
       readonly message: string;
     }
   /** L'agent pose une question (#327) : la tentative est finie, la tâche attend une réponse. */

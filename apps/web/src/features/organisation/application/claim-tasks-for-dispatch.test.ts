@@ -9,6 +9,7 @@ import {
 import { recordLocks } from "../../../testing/lock-recorder";
 import { createOrganisationWorld } from "../../../testing/organisation-world";
 import { DISPATCH_LEASE_MS } from "../domain/task";
+import { stepLaunched } from "../domain/workflow-run";
 import { ClaimTasksForDispatch } from "./claim-tasks-for-dispatch";
 import { StartWorkflowRun } from "./start-workflow-run";
 
@@ -295,5 +296,87 @@ describe("ClaimTasksForDispatch : outils effectifs (#116)", () => {
     });
     const [assignment] = await assignments(world);
     expect(JSON.stringify(assignment?.tools)).not.toMatch(/token|secret|password|header|env/i);
+  });
+});
+
+describe("ClaimTasksForDispatch : étape réservée jamais démarrée (#465)", () => {
+  /** Une étape réservée par une première répartition ; la tâche `task-1` est « En cours ». */
+  const reserved = async () => {
+    const world = createOrganisationWorld();
+    await world.put({
+      offices: [officeFixture({ id: "office-1", workingDirectory: "boutique" })],
+      agents: [agentFixture({ id: "agent-1", officeId: "office-1" })],
+      tasks: [taskFixture({ id: "task-1", agentId: null, status: "backlog" })],
+    });
+    const workflow = workflowFixture({ id: "wf-1" });
+    await world.uow.run((tx) =>
+      tx.workflows.save({
+        ...workflow,
+        steps: workflow.steps.map((step) => ({ ...step, agentId: "agent-1" })),
+      }),
+    );
+    const started = await new StartWorkflowRun(...world.deps).execute("task-1", {
+      workflowId: "wf-1",
+    });
+    if (!started.ok) throw new Error(started.error.message);
+    const claim = async (alive?: readonly { taskId: string; attemptId: string }[]) => {
+      const result = await new ClaimTasksForDispatch(...world.deps).execute(5, alive);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    };
+    const [first] = await claim();
+    const run = () => world.uow.snapshot().workflowRuns[0]!;
+    return { world, claim, run, attemptId: first!.attemptId };
+  };
+
+  it("expirée et absente de `alive` : libérée puis réservée sous une nouvelle tentative", async () => {
+    const s = await reserved();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    const [next] = await s.claim([]);
+    expect(next).toMatchObject({ taskId: "task-1" });
+    expect(next!.attemptId).not.toBe(s.attemptId);
+    expect(s.run().currentAttemptId).toBe(next!.attemptId);
+    expect(s.run().history.map((record) => record.attemptId)).toEqual([next!.attemptId]);
+  });
+
+  const untouched = async (s: Awaited<ReturnType<typeof reserved>>, claimed: unknown) => {
+    expect(claimed).toEqual([]);
+    expect(s.run()).toMatchObject({ status: "running", currentAttemptId: s.attemptId });
+  };
+
+  it("réservation encore valide : intacte", async () => {
+    const s = await reserved();
+    s.world.clock.advance(DISPATCH_LEASE_MS - 1);
+    await untouched(s, await s.claim([]));
+  });
+
+  it("étape démarrée : intacte", async () => {
+    const s = await reserved();
+    const run = s.run();
+    await s.world.uow.run((tx) =>
+      tx.workflowRuns.save(stepLaunched(run, { attemptId: s.attemptId, agentId: "agent-1" }, 1)!),
+    );
+    s.world.clock.advance(DISPATCH_LEASE_MS * 10);
+    await untouched(s, await s.claim([]));
+  });
+
+  it("tentative présente dans `alive` : intacte", async () => {
+    const s = await reserved();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    await untouched(s, await s.claim([{ taskId: "task-1", attemptId: s.attemptId }]));
+  });
+
+  it("`alive` absent (ancien onglet) : intacte", async () => {
+    const s = await reserved();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    await untouched(s, await s.claim());
+  });
+
+  it("deux répartitions concurrentes ne la réservent qu'une fois", async () => {
+    const s = await reserved();
+    s.world.clock.advance(DISPATCH_LEASE_MS);
+    const [a, b] = await Promise.all([s.claim([]), s.claim([])]);
+    expect([...a, ...b]).toHaveLength(1);
+    expect(s.run().history).toHaveLength(1);
   });
 });

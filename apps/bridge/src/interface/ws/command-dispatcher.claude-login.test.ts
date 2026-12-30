@@ -6,6 +6,7 @@ import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertAgentChatDeps,
@@ -23,6 +24,7 @@ function setup(answer: () => Promise<ClaudeLoginResult>) {
     ...inertUpdateDeps,
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
     ...inertAgentChatDeps,

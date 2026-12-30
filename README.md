@@ -292,6 +292,10 @@ les deux.
 d'une entreprise (#409). Sans cette colonne, le nouveau code ne lit plus aucune entreprise et l'API répond
 500 ; l'ancien code, qui l'ignore, continue de fonctionner avec elle. Même réserve que ci-dessus pour la 0027.
 
+**Migration 0033 : migrer d'abord, déployer ensuite.** Elle ajoute la date de fin d'une tâche (#449) et la
+remplit, pour les tâches déjà terminées, avec leur dernière modification. L'ancien code, qui l'ignore,
+continue de fonctionner avec elle.
+
 **Migrations 0031 et 0032 : migrer d'abord, déployer ensuite.** Elles ajoutent les groupes d'agents (#397) :
 deux tables vides et une colonne facultative sur les tâches. Sans elles, le nouveau code ne lit plus les
 tâches ; l'ancien code les ignore et continue de fonctionner. Retour arrière après usage des groupes : lancer

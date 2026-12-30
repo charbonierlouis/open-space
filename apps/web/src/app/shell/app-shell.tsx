@@ -15,6 +15,8 @@ import { ConnectionAnnouncer } from "@/features/bridge-connection/ui/connection-
 import { ClaudeConnectedToast } from "@/features/bridge-connection/ui/claude-login-panel";
 import { AdvancedConnectionSettings } from "@/features/bridge-connection/ui/advanced-connection-settings";
 import { DesktopDownloadPanel } from "@/features/bridge-connection/ui/desktop-download-panel";
+import type { DeviceKind } from "@/features/bridge-connection/domain/desktop-download";
+import { useDeviceKind } from "@/features/bridge-connection/ui/use-device-kind";
 import { AgentLimitHost } from "../agent-limit-host";
 import { AmbianceSettingSection } from "@/features/settings/ui/ambiance-setting-section";
 import { SiteVersionBanner } from "@/features/site-version/ui/site-version-banner";
@@ -79,6 +81,8 @@ import {
   type PanelAction,
   panelReducer,
   PANEL_VIEWS,
+  connectionSubtitle,
+  announcesConnection,
   permissionsPlacement,
   SETTINGS_HELP,
   type OpenPanel,
@@ -106,6 +110,7 @@ function PanelContent({
   onOfficeDirtyChange,
   closeAttempt,
   onHired,
+  device,
   onClose,
   onOpenShop,
   onOpenTasks,
@@ -146,6 +151,8 @@ function PanelContent({
   focusRequest: FocusRequest | null;
   /** « Mon équipe » : monté ici, son état vit dans la coque. */
   team: ReactNode;
+  /** Mobile ou ordinateur : la fenêtre de liaison en dépend (#252). */
+  device: DeviceKind;
 }) {
   switch (panel) {
     case "team":
@@ -176,7 +183,7 @@ function PanelContent({
         />
       );
     case "connection":
-      return <DesktopDownloadPanel onLater={onClose} />;
+      return <DesktopDownloadPanel device={device} onLater={onClose} />;
     case "tasks":
       return (
         <TasksWindow
@@ -229,6 +236,7 @@ export function AppShell() {
   const questions = usePendingQuestions();
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [commands] = useState(createCameraCommands);
+  const device = useDeviceKind();
   const [openPanel, dispatch] = useReducer(panelReducer, null as OpenPanel);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   // Emplacement choisi par « Nouvelle pièce ici » : présélectionné dans la fenêtre Bureaux.
@@ -592,15 +600,15 @@ export function AppShell() {
         <ModalWindow
           key={openPanel}
           title={heading.title}
-          subtitle={heading.subtitle}
+          subtitle={openPanel === "connection" ? connectionSubtitle(device) : heading.subtitle}
           onClose={() => {
             // « Mon équipe » peut retenir la fermeture (modifications non enregistrées).
             if (!request({ type: "close" })) return false;
             setCreateAt(null);
           }}
           closeBlockedReason={blockedReason}
-          // Une seule région vocale, pour toutes les fenêtres (le statut visible du guide est du texte simple).
-          liveRegion={<ConnectionAnnouncer />}
+          // Une seule région vocale, pour toutes les fenêtres (la liaison annonce elle-même son résultat).
+          liveRegion={announcesConnection(openPanel) && <ConnectionAnnouncer />}
           // Les demandes d'autorisation s'affichent dans la fenêtre : la page, derrière, est inerte.
           banner={
             permissionsPlacement(openPanel) === "window" && (
@@ -615,6 +623,7 @@ export function AppShell() {
             createAt={createAt}
             projectCatalogue={projectCatalogue}
             linked={linked}
+            device={device}
             onBuild={buildRoom}
             onBuilt={roomBuilt}
             onBuildingChange={setBuilding}

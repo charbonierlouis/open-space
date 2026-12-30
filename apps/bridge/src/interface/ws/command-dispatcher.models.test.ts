@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
   inertAgentChatDeps,
@@ -21,6 +22,7 @@ function setup(answer: Promise<ModelAvailability>) {
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

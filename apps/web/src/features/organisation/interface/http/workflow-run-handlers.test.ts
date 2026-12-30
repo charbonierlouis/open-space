@@ -136,6 +136,7 @@ describe("POST /api/tasks/:id/workflow", () => {
         "createdAt",
         "currentStepId",
         "history",
+        "launched",
         "id",
         "loops",
         "maxLoops",

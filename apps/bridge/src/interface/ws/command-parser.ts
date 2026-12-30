@@ -1030,6 +1030,8 @@ export function parseAppCommand(raw: string): ParseResult {
         return {
           ok: false,
           error: "task.assign : taskId, agent, workingDirectory et prompt requis",
+          // Sans la tâche, le site ne pourrait pas relier le refus à sa carte (#463).
+          ...(isNonEmptyString(data.taskId) ? { taskId: data.taskId } : {}),
         };
       }
       return {

@@ -4,6 +4,7 @@ import type { ClaudeSignInCheck } from "../../application/check-claude-sign-in";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertBrowserDeps,
+  inertLoggerDeps,
   inertDeliverableDeps,
   inertAgentChatDeps,
   inertModelDeps,
@@ -22,6 +23,7 @@ function setup(answer: () => Promise<ClaudeSignInCheck>) {
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
     ...inertAgentChatDeps,

@@ -1439,7 +1439,8 @@ export const declineTaskProposal = (
 
 /**
  * `POST /api/tasks/dispatch` : réserve au plus `capacity` tâches à envoyer au bridge (une par agent)
- * et renvoie leurs affectations au format de `task.assign`. Route statique, avant `[taskId]`.
+ * et renvoie leurs affectations au format de `task.assign`. `alive` (facultatif) : sessions vivantes,
+ * pour libérer les étapes réservées jamais démarrées. Route statique, avant `[taskId]`.
  */
 export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
   handle(
@@ -1449,7 +1450,7 @@ export const dispatchTasks = (request: Request, deps: OrganisationHttpDeps) =>
       const body = await validateBody(request, dispatchSchema);
       if (!body.ok) return body.response;
       return respond(
-        await cases.claimTasksForDispatch.execute(body.value.capacity),
+        await cases.claimTasksForDispatch.execute(body.value.capacity, body.value.alive),
         (assignments) => jsonResponse(200, { assignments: assignments.map(assignmentDto) }),
       );
     },

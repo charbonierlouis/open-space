@@ -610,6 +610,10 @@ class Session {
             (filter?.officeId === undefined || t.officeId === filter.officeId) &&
             (filter?.agentId === undefined || t.agentId === filter.agentId) &&
             (filter?.groupId === undefined || t.groupId === filter.groupId) &&
+            (filter?.completedSince === undefined ||
+              t.status !== "done" ||
+              t.completedAt === null ||
+              t.completedAt >= filter.completedSince) &&
             (filter?.status === undefined || t.status === filter.status),
         );
         const offset = filter?.offset ?? 0;
@@ -640,6 +644,13 @@ class Session {
         ).length,
       countByOffice: async (officeId) =>
         [...this.view().tasks.values()].filter((t) => t.officeId === officeId).length,
+      moveToOffice: async (fromOfficeId, toOfficeId) =>
+        this.write((s) => {
+          for (const task of s.tasks.values()) {
+            if (task.officeId !== fromOfficeId) continue;
+            s.tasks.set(task.id, { ...task, officeId: toOfficeId, groupId: null });
+          }
+        }),
       countEngagedByOffice: async (officeId) =>
         [...this.view().tasks.values()].filter(
           (t) =>
@@ -722,6 +733,12 @@ class Session {
 
   private deliverableRepository(): DeliverableRepository {
     return {
+      moveToOffice: async (fromOfficeId, toOfficeId) =>
+        this.write((s) => {
+          s.deliverables = s.deliverables.map((d) =>
+            d.officeId === fromOfficeId ? { ...d, officeId: toOfficeId } : d,
+          );
+        }),
       saveAll: async (deliverables) =>
         this.write((s) => {
           for (const deliverable of deliverables) {

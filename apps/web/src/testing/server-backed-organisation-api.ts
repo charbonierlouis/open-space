@@ -61,7 +61,9 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
   override async listTasks(): Promise<Result<TaskList, OrganisationApiFailure>> {
     if (this.readFailure) return err(this.readFailure);
     if (this.taskFailure) return err(this.taskFailure);
-    const page = await new ListTasks(this.world.uow).execute({ limit: MAX_TASK_PAGE_SIZE });
+    const page = await new ListTasks(this.world.uow, this.world.clock).execute({
+      limit: MAX_TASK_PAGE_SIZE,
+    });
     return page.ok
       ? ok({ tasks: page.value.tasks.map(toTaskView), truncated: false })
       : err(rejection(page.error));
@@ -149,10 +151,12 @@ export class ServerBackedOrganisationApi extends FakeOrganisationApi {
 
   override async claimTasks(
     capacity: number,
+    alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>> {
     this.claimRequests.push(capacity);
+    this.claimAlive.push(alive);
     if (this.claimFailure) return err(this.claimFailure);
-    const claimed = await new ClaimTasksForDispatch(...this.world.deps).execute(capacity);
+    const claimed = await new ClaimTasksForDispatch(...this.world.deps).execute(capacity, alive);
     return claimed.ok ? ok(claimed.value) : err(rejection(claimed.error));
   }
 

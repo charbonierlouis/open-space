@@ -29,6 +29,7 @@ function setup() {
     ...inertAgentActionDeps,
     ...inertConnectorDeps,
     ...inertAgentChatDeps,
+    logger: { info: () => {} },
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },
     respondToPermission: { execute: () => true },

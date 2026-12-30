@@ -5,6 +5,7 @@ import { CommandDispatcher, type CommandDispatcherDeps } from "./command-dispatc
 import {
   inertAgentActionDeps,
   inertBrowserDeps,
+  inertLoggerDeps,
   inertClaudeLoginDeps,
   inertClaudeSignInDeps,
   inertConnectorDeps,
@@ -21,6 +22,7 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertLoggerDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

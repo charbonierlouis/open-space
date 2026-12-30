@@ -64,6 +64,7 @@ const base = (override: Partial<Task> = {}): Task => ({
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,
@@ -107,6 +108,7 @@ describe("createTask", () => {
       ceoDecision: null,
       routine: null,
       createdByAgent: null,
+      completedAt: null,
       createdAt: 7,
       updatedAt: 7,
     });
@@ -1077,5 +1079,14 @@ describe("validateTaskDraft : saisie d'une tâche (même règle que la création
     expect(
       validateTaskDraft({ title: "T", description: "x".repeat(MAX_TASK_DESCRIPTION_LENGTH) }).ok,
     ).toBe(true);
+  });
+});
+
+describe("refus d'une commande invalide (#464)", () => {
+  const failure = { kind: "rejected", reason: "invalid_command", message: "m" } as const;
+
+  it("est bloquant : la tâche garde son motif et attend une relance", () => {
+    expect(isTransientRejection(failure)).toBe(false);
+    expect(isBlockingFailure(failure)).toBe(true);
   });
 });
