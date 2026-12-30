@@ -2,13 +2,36 @@ import {
   MAX_TASK_MESSAGE_LENGTH,
   type TaskMessageRejectionReason,
 } from "@open-space/shared/domain";
+import type { AttemptBoard } from "../domain/task-attempts";
 import { checkTaskMessage, type TaskMessageDelivery } from "../domain/task-message";
+
+/** La tâche en cours de l'agent ; sans tentative annoncée, on ne peut pas encore lui écrire. */
+export interface MessageTask {
+  readonly taskId: string;
+  readonly title: string;
+  readonly attemptId?: string;
+}
+
+/** La liaison coupée efface les tentatives, pas la tâche : les deux se lisent séparément. */
+export function messageTask(
+  current: { readonly taskId: string; readonly title: string } | null,
+  attempts: AttemptBoard,
+): MessageTask | null {
+  if (!current) return null;
+  const { taskId, title } = current;
+  const attemptId = attempts[taskId];
+  return { taskId, title, ...(attemptId === undefined ? {} : { attemptId }) };
+}
 
 export interface TaskMessageViewInput {
   readonly name: string;
   readonly availability: "available" | "offline" | "outdated";
   /** La tâche visée tourne encore. */
   readonly running: boolean;
+  /** L'ordinateur a annoncé la tentative que le message visera. */
+  readonly attemptKnown: boolean;
+  /** Titre de la tâche pour laquelle le texte a été saisi, si ce n'est plus celle en cours. */
+  readonly draftFor: string | null;
   /** La tâche est en pause (#423) : le message attend la reprise. */
   readonly paused?: boolean;
   readonly draft: string;
@@ -66,7 +89,11 @@ function failure({ name, attempt, entry }: TaskMessageViewInput): string | null 
   }
 }
 
-function blocked({ name, availability, running }: TaskMessageViewInput): string | null {
+function blocked(input: TaskMessageViewInput): string | null {
+  const { name, availability, running, attemptKnown, draftFor } = input;
+  if (running && draftFor !== null) {
+    return `Ce message était pour « ${draftFor} ». Copiez-le ou effacez le champ avant d'écrire à ${name}.`;
+  }
   if (!running) {
     return `La tâche est terminée : on ne peut plus écrire à ${name}. Créez une nouvelle tâche.`;
   }
@@ -75,6 +102,9 @@ function blocked({ name, availability, running }: TaskMessageViewInput): string 
   }
   if (availability === "outdated") {
     return `L'assistant de votre ordinateur est trop ancien pour écrire à ${name} pendant sa tâche. Mettez à jour l'assistant.`;
+  }
+  if (!attemptKnown) {
+    return `La liaison avec la tâche s'établit : patientez un instant avant d'écrire à ${name}.`;
   }
   return null;
 }
@@ -104,7 +134,7 @@ export function taskMessageView(input: TaskMessageViewInput): TaskMessageView {
         : null,
     notice,
     error,
-    canCopy: draft !== "" && (!running || error !== null),
+    canCopy: draft !== "" && (!running || input.draftFor !== null || error !== null),
     announcement,
   };
 }

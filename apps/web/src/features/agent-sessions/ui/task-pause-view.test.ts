@@ -96,11 +96,14 @@ describe("onglet « En direct » d'une tâche en pause (#423)", () => {
       name: "Camille",
       availability: "available",
       running: true,
+      attemptKnown: true,
+      draftFor: null,
       paused: true,
-      draft: "",
+      draft: "Utilise le bleu",
       attempt: null,
       entry: undefined,
     });
     expect(message.help).toMatch(/^Votre message sera lu à la reprise\./);
+    expect(message.canSend).toBe(true);
   });
 });

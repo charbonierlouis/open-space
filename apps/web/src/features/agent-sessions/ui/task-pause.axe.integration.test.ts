@@ -54,7 +54,7 @@ function App() {
         composer={<>
           <TaskPauseNotice view={pause} />
           <TaskMessageComposer
-            name="Camille" availability="available" target={ref} entries={[]} onSend={() => true}
+            name="Camille" availability="available" task={{ taskId: ref.taskId, title: task.title, attemptId: ref.attemptId }} entries={[]} onSend={() => true}
             paused={view.current.phase === "paused"}
             actions={<TaskPauseButton view={pause} onPause={request("pause")} onResume={request("resume")} />}
           />

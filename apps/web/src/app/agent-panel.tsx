@@ -8,6 +8,7 @@ import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/ag
 import { TaskPauseButton, TaskPauseNotice } from "@/features/agent-sessions/ui/task-pause-control";
 import { taskPauseView } from "@/features/agent-sessions/ui/task-pause-view";
 import { TaskMessageComposer } from "@/features/agent-sessions/ui/task-message-composer";
+import { messageTask } from "@/features/agent-sessions/ui/task-message-view";
 import { BrowserLiveView } from "@/features/agent-sessions/ui/browser-live-view";
 import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
@@ -129,11 +130,11 @@ export function AgentPanel({
     ...(journal ? { journal } : {}),
   });
 
-  const attemptId = view.current ? attempts[view.current.taskId] : undefined;
-  const messageTarget =
-    view.current && attemptId ? { taskId: view.current.taskId, attemptId } : null;
+  const currentTask = messageTask(view.current, attempts);
+  const attemptId = currentTask?.attemptId;
+  const pauseTarget = currentTask && attemptId ? { taskId: currentTask.taskId, attemptId } : null;
 
-  // Pause (#423) : seulement pour une tâche dont la tentative est connue, comme le champ.
+  // Pause (#423) : seulement pour une tâche dont la tentative est connue.
   const pause = view.current
     ? taskPauseView({
         ...pauses[view.current.taskId],
@@ -238,17 +239,17 @@ export function AgentPanel({
                         key={agent.id}
                         name={agent.name}
                         availability={taskMessageAvailability}
-                        target={messageTarget}
+                        task={currentTask}
                         paused={view.current?.phase === "paused"}
                         entries={journal?.entries ?? []}
                         onSend={(message) => sendTaskMessage({ agentId: agent.id, ...message })}
                         actions={
                           pause &&
-                          messageTarget && (
+                          pauseTarget && (
                             <TaskPauseButton
                               view={pause}
-                              onPause={() => pauseTask(messageTarget)}
-                              onResume={() => resumeTask(messageTarget.taskId)}
+                              onPause={() => pauseTask(pauseTarget)}
+                              onResume={() => resumeTask(pauseTarget.taskId)}
                             />
                           )
                         }
