@@ -208,7 +208,8 @@ export function toExecutionNotice(m: ChannelMessage): ExecutionNotice | null {
     case "task.control_rejected": {
       const taskId = id(m.taskId);
       const attemptId = id(m.attemptId);
-      return m.command === "resume" && taskId && attemptId
+      // « not_paused » : la tâche travaille, il n'y a pas de pause à rétablir.
+      return m.command === "resume" && m.reason !== "not_paused" && taskId && attemptId
         ? { type: "resume_refused", taskId, attemptId }
         : null;
     }

@@ -15,7 +15,7 @@ import type { FocusRequest } from "@/features/organisation/ui/task-board-focus";
 import { tasksOnDisconnectedComputer } from "./disconnected-computer";
 import { useLiveWork } from "./live-work-provider";
 import { unavailableToolsByTask } from "@/features/organisation/ui/tool-link-view";
-import { requestingDispatch } from "./task-actions";
+import { abandoningPause, requestingDispatch } from "./task-actions";
 
 /**
  * Fenêtre « Tâches » : seul endroit qui relie les tâches (`organisation`) au travail en direct
@@ -46,6 +46,7 @@ export function TasksWindow({
     toolLinks,
     usage,
     computerCapacity,
+    interrupt,
   } = useLiveWork();
   const { state: company, setCeoAutoAssign } = useCompany();
   const { state } = useSharedBridgeConnection();
@@ -93,15 +94,20 @@ export function TasksWindow({
   const actions = useMemo(
     () =>
       requestingDispatch(
-        {
-          createTask,
-          updateTask,
-          assignTask,
-          assignTaskToGroup,
-          unassignTask,
-          changeTaskStatus,
-          deleteTask,
-        },
+        abandoningPause(
+          {
+            createTask,
+            updateTask,
+            assignTask,
+            assignTaskToGroup,
+            unassignTask,
+            changeTaskStatus,
+            deleteTask,
+          },
+          (taskId) =>
+            tasks.find((task) => task.id === taskId && task.pausedAt !== null)?.agentId ?? null,
+          { linked, interrupt },
+        ),
         requestDispatch,
       ),
     [
@@ -113,6 +119,9 @@ export function TasksWindow({
       changeTaskStatus,
       deleteTask,
       requestDispatch,
+      tasks,
+      linked,
+      interrupt,
     ],
   );
 

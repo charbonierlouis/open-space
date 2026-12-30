@@ -31,8 +31,14 @@ function rejectionText(name: string, { command, reason }: NonNullable<TaskPause[
       return "Toutes les places sont prises sur l'ordinateur : réessayez quand un agent aura fini.";
     case "project_changed":
       return `La reprise a échoué : le dossier du projet a changé. Abandonnez la tâche, puis relancez-la depuis le début. ${RESTART}`;
-    default:
-      return `La reprise a échoué : la session de ${name} a expiré. Dans les tâches, choisissez « Remettre à faire » pour repartir du début. ${RESTART}`;
+    case "not_paused":
+      return `${name} travaille déjà sur cette tâche, ou finit de se mettre en pause : réessayez si la pause s'affiche.`;
+    case "attempt_mismatch":
+      return "La tâche a été relancée entre-temps : réessayez.";
+    case "agent_mismatch":
+      return `La reprise a échoué : cette pause ne correspond plus à ${name}. Abandonnez la tâche, puis relancez-la depuis le début. ${RESTART}`;
+    case "task_finished":
+      return `La reprise a échoué : la session de ${name} a expiré. Dans les tâches, choisissez « Remettre à faire » ; pour une étape de workflow, arrêtez le workflow. ${RESTART}`;
   }
 }
 

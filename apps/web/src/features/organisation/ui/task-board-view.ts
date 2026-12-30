@@ -500,6 +500,29 @@ function ceoActionFor(
   }
 }
 
+/** La confirmation de « Remettre à faire » : sortie de secours, ou abandon d'une pause (#423). */
+export function resetDialog(
+  task: { readonly title: string; readonly groupId: Id | null; readonly pausedAt: number | null },
+  agent: string,
+): { readonly title: string; readonly body: string; readonly keepLabel: string } {
+  const title = `Remettre « ${task.title} » à faire ?`;
+  const next =
+    task.groupId === null
+      ? "lui sera confiée de nouveau"
+      : "le premier agent libre du groupe la prendra";
+  return task.pausedAt === null
+    ? {
+        title,
+        body: `À utiliser seulement si ${agent} semble bloqué. La tâche repart dans « À faire » et ${next}. Si le travail continuait malgré tout sur l'ordinateur, elle attendra sa fin sans être lancée en double.`,
+        keepLabel: "Laisser en cours",
+      }
+    : {
+        title,
+        body: `La session en pause de ${agent} est abandonnée : la tâche repart du début dans « À faire » et ${next}. Le travail déjà fait dans les fichiers est conservé.`,
+        keepLabel: "Garder en pause",
+      };
+}
+
 function actionsFor(
   task: TaskView,
   withCeo: boolean,

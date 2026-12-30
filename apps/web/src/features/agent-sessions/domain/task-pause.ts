@@ -34,7 +34,7 @@ export function applyToPauses(board: PauseBoard, event: SessionEvent): PauseBoar
       return { ...board, [event.taskId]: { phase: "paused" } };
     case "task_control_rejected": {
       const { command, reason } = event;
-      const phase = command === "pause" ? "working" : "paused";
+      const phase = command === "pause" || reason === "not_paused" ? "working" : "paused";
       return { ...board, [event.taskId]: { phase, rejection: { command, reason } } };
     }
     case "task_resume_failed":
