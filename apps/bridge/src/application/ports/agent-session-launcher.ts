@@ -134,6 +134,8 @@ export interface SessionCallbacks {
    * d'organisation ; le moteur ne charge alors leur serveur MCP, et jamais sans.
    */
   organisation?: OrganisationCallbacks;
+  /** L'échange avec le modèle a commencé : la conversation peut désormais être reprise (#422). */
+  conversationStarted?(conversationId: Id): void;
   /**
    * Outil `ask_user` (#326) : entrée NON fiable de l'agent. Acceptée, elle TERMINE la session ; un
    * refus porte un message à renvoyer à l'agent. Absent si l'app ne sait pas traiter une question : le
@@ -173,6 +175,8 @@ export interface LaunchRequest {
   skills?: readonly LaunchSkill[];
   /** Consigne ajoutée au prompt système pour les skills citées par `/nom` dans le prompt (#209). */
   skillNotice?: string;
+  /** Conversation à reprendre (#422) ; absente : conversation neuve. */
+  resume?: Id;
 }
 
 /** Session lancée : le flux de ses messages, et une entrée pour lui parler pendant qu'elle travaille. */
@@ -183,6 +187,11 @@ export interface LaunchedSession extends AsyncIterable<SessionMessage> {
    * messages traités. `false` : la session a rendu son résultat final ou est fermée, rien n'est transmis.
    */
   send(messageId: Id, text: string): boolean;
+  /**
+   * Interrompt le moteur au mieux (#422) : l'action en cours est coupée et la conversation reste
+   * enregistrée, donc reprenable. Le flux rend alors un échec ou se termine. Ne lève jamais.
+   */
+  interrupt(): void;
 }
 
 /**

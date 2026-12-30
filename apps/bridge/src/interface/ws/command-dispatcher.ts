@@ -24,6 +24,8 @@ import {
 } from "@open-space/shared/contracts";
 import type { AgentActionDesk } from "../../application/agent-action-desk";
 import type { AssignTask } from "../../application/assign-task";
+import type { PauseTask } from "../../application/pause-task";
+import type { ResumeTask } from "../../application/resume-task";
 import type { SendTaskMessage } from "../../application/send-task-message";
 import type { ChatWithCeo } from "../../application/chat-with-ceo";
 import type { DecideCeo } from "../../application/decide-ceo";
@@ -32,6 +34,7 @@ import { supportsAgentActions } from "../../domain/organisation/protocol-support
 import { supportsCeoChat } from "../../domain/ceo/chat/protocol-support";
 import { supportsToolDiscovery } from "../../domain/tools/discovery/protocol-support";
 import { supportsAgentQuestions } from "../../domain/sessions/agent-question";
+import { supportsTaskPause } from "../../domain/sessions/task-pause";
 import { supportsTaskMessages } from "../../domain/sessions/task-message";
 import { supportsClaudeLogin } from "../../domain/sessions/claude-login-support";
 import type { StartClaudeLogin } from "../../application/start-claude-login";
@@ -61,6 +64,9 @@ export interface CommandDispatcherDeps {
   interruptAgent: Pick<InterruptAgent, "execute">;
   /** Message à un agent en tâche (#420). */
   sendTaskMessage: Pick<SendTaskMessage, "execute">;
+  /** Pause et reprise d'une tâche (#422). */
+  pauseTask: Pick<PauseTask, "execute">;
+  resumeTask: Pick<ResumeTask, "execute">;
   respondToPermission: Pick<RespondToPermission, "execute">;
   /** Réponses des onglets aux actions d'organisation des agents (#212). */
   agentActions: Pick<AgentActionDesk, "answer">;
@@ -209,6 +215,29 @@ export class CommandDispatcher {
         }
         // Transmis : annoncé à toutes les connexions. Refusé ou déjà reçu : répondu à l'émetteur seul.
         const answer = this.deps.sendTaskMessage.execute(command.command);
+        if (answer) reply(toBridgeEvent(answer));
+        return;
+      }
+      case "pauseTask":
+      case "resumeTask": {
+        const version = context.protocolVersion ?? PROTOCOL_VERSION;
+        if (!supportsTaskPause(version)) {
+          // Un pair de cette version ne les connaît pas : même réponse qu'à une commande inconnue.
+          reply({
+            type: "error",
+            message: "type de commande inconnu",
+            taskId: command.command.taskId,
+          });
+          return;
+        }
+        // Succès : annoncé à toutes les connexions. Refus, ou déjà en pause : à l'émetteur seul.
+        const answer =
+          command.kind === "pauseTask"
+            ? this.deps.pauseTask.execute(command.command)
+            : this.deps.resumeTask.execute({
+                ...command.command,
+                canAskUser: supportsAgentQuestions(version),
+              });
         if (answer) reply(toBridgeEvent(answer));
         return;
       }

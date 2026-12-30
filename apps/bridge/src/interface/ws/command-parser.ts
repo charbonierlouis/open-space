@@ -64,6 +64,8 @@ import {
   type ToolApprovalPolicy,
 } from "@open-space/shared/domain";
 import type { AssignTaskCommand } from "../../application/assign-task";
+import type { PauseTaskCommand } from "../../application/pause-task";
+import type { ResumeTaskCommand } from "../../application/resume-task";
 import type { SendTaskMessageCommand } from "../../application/send-task-message";
 import type { DeliverableRequest } from "../../application/resolve-deliverable-target";
 import type { BrowserPolicy } from "../../domain/browser/browser-policy";
@@ -108,6 +110,9 @@ export type ParsedCommand =
   | { kind: "interrupt"; agentId: Id }
   /** Message à un agent en tâche (#420) ; la version négociée est jugée par le dispatcher. */
   | { kind: "taskMessage"; command: SendTaskMessageCommand }
+  /** Pause et reprise d'une tâche (#422) ; la version négociée est jugée par le dispatcher. */
+  | { kind: "pauseTask"; command: PauseTaskCommand }
+  | { kind: "resumeTask"; command: ResumeTaskCommand }
   /** Issue d'une action d'organisation (#212, v23) ; la version négociée est jugée par le dispatcher. */
   | { kind: "agentActionResult"; requestId: Id; outcome: AgentActionOutcome }
   | { kind: "respond"; requestId: Id; allow: boolean; message?: string; alwaysAllow?: true }
@@ -917,6 +922,112 @@ function isProtocolVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1;
 }
 
+/**
+ * `task.assign` et `task.resume` (#422) : mêmes champs, mêmes refus. La reprise n'a ni consigne ni sorte
+ * d'étape : elle garde celles de la tâche en pause.
+ */
+function parseAssignment(
+  data: Record<string, unknown>,
+  type: "task.assign" | "task.resume",
+): ParseResult {
+  const resuming = type === "task.resume";
+  // Validation de forme uniquement : le confinement de workingDirectory à la racine
+  // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
+  const spec = isNonEmptyString(data.workingDirectory)
+    ? parseSessionSpec(data.agent, data.workingDirectory)
+    : null;
+  // Outils à demander (#69, valeurs non fiables) : liste mal formée = refus, aucune session.
+  if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+    const requestable = parseRequestableTools(data.agent.requestableTools);
+    if (requestable && !requestable.ok) {
+      return { ok: false, error: `${type} : ${requestable.message}`, taskId: data.taskId };
+    }
+  }
+  // Niveaux par skill (#209, valeurs non fiables) : forme invalide = refus, aucune session.
+  if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
+    const skills = parseSkillLevels(data.agent.skillLevels);
+    if (skills && !skills.ok) {
+      return { ok: false, error: `${type} : ${skills.message}`, taskId: data.taskId };
+    }
+  }
+  // Contexte d'organisation (#212, valeurs non fiables) : hors bornes = refus, aucune session.
+  const organisation = parseOrganisationContext(data.organisation);
+  if (isNonEmptyString(data.taskId) && organisation && !organisation.ok) {
+    return { ok: false, error: `${type} : ${organisation.message}`, taskId: data.taskId };
+  }
+  // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
+  if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
+    return {
+      ok: false,
+      error: `${type} : attemptId requis (1 à 64 caractères : lettres, chiffres, _ et -)`,
+      taskId: data.taskId,
+    };
+  }
+  // `stepKind` absent = étape de travail ; présent mais inconnu : refus, aucune session.
+  if (
+    isNonEmptyString(data.taskId) &&
+    !resuming &&
+    data.stepKind !== undefined &&
+    !isStepKind(data.stepKind)
+  ) {
+    return {
+      ok: false,
+      error: `${type} : stepKind invalide (attendu : ${STEP_KINDS.join(" ou ")})`,
+      taskId: data.taskId,
+    };
+  }
+  // `tools` absent = aucun outil externe ; liste mal formée : refus, aucune session.
+  const tools = data.tools === undefined ? undefined : parseToolRefs(data.tools);
+  if (isNonEmptyString(data.taskId) && tools && !tools.ok) {
+    return { ok: false, error: `${type} : ${tools.message}`, taskId: data.taskId };
+  }
+  // Politique du navigateur : absente = sans restriction de domaine ; mal formée : refus.
+  const browser = parseBrowserPolicy(data.browser);
+  if (isNonEmptyString(data.taskId) && !browser.ok) {
+    return { ok: false, error: `${type} : ${browser.message}`, taskId: data.taskId };
+  }
+  if (
+    !isNonEmptyString(data.taskId) ||
+    !isAttemptId(data.attemptId) ||
+    !spec ||
+    !(resuming || isNonEmptyString(data.prompt))
+  ) {
+    return {
+      ok: false,
+      error: `${type} : taskId, agent${resuming ? " et workingDirectory" : ", workingDirectory et prompt"} requis`,
+    };
+  }
+  const command = {
+    taskId: data.taskId,
+    attemptId: data.attemptId,
+    spec,
+    ...(tools?.ok ? { tools: tools.tools } : {}),
+    ...(browser.ok && browser.policy ? { browser: browser.policy } : {}),
+    ...(organisation?.ok ? { organisation: organisation.context } : {}),
+  };
+  if (resuming) return { ok: true, command: { kind: "resumeTask", command } };
+  return {
+    ok: true,
+    command: {
+      kind: "assign",
+      command: {
+        ...command,
+        prompt: String(data.prompt),
+        stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
+      },
+    },
+  };
+}
+
+function parseTaskPause(data: Record<string, unknown>): ParseResult {
+  const { taskId, attemptId } = data;
+  if (!isNonEmptyString(taskId)) return { ok: false, error: "task.pause : taskId requis" };
+  if (!isAttemptId(attemptId)) {
+    return { ok: false, error: "task.pause : attemptId invalide", taskId };
+  }
+  return { ok: true, command: { kind: "pauseTask", command: { taskId, attemptId } } };
+}
+
 /** `task.message` (#420) : texte rogné, jamais coupé ; un refus garde de quoi retrouver le message. */
 function parseTaskMessage(data: Record<string, unknown>): ParseResult {
   const { taskId, attemptId, messageId, text } = data;
@@ -994,89 +1105,11 @@ export function parseAppCommand(raw: string): ParseResult {
       return parseCeoMessage(data, raw);
     case "ceo.chat_cancel":
       return parseCeoChatCancel(data);
-    case "task.assign": {
-      // Validation de forme uniquement : le confinement de workingDirectory à la racine
-      // autorisée est fait au moment de l'exécution (voir le contrat dans protocol.ts).
-      const spec = isNonEmptyString(data.workingDirectory)
-        ? parseSessionSpec(data.agent, data.workingDirectory)
-        : null;
-      // Outils à demander (#69, valeurs non fiables) : liste mal formée = refus, aucune session.
-      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
-        const requestable = parseRequestableTools(data.agent.requestableTools);
-        if (requestable && !requestable.ok) {
-          return { ok: false, error: `task.assign : ${requestable.message}`, taskId: data.taskId };
-        }
-      }
-      // Niveaux par skill (#209, valeurs non fiables) : forme invalide = refus, aucune session.
-      if (isNonEmptyString(data.taskId) && isRecord(data.agent)) {
-        const skills = parseSkillLevels(data.agent.skillLevels);
-        if (skills && !skills.ok) {
-          return { ok: false, error: `task.assign : ${skills.message}`, taskId: data.taskId };
-        }
-      }
-      // Contexte d'organisation (#212, valeurs non fiables) : hors bornes = refus, aucune session.
-      const organisation = parseOrganisationContext(data.organisation);
-      if (isNonEmptyString(data.taskId) && organisation && !organisation.ok) {
-        return { ok: false, error: `task.assign : ${organisation.message}`, taskId: data.taskId };
-      }
-      // `attemptId` est une valeur non fiable renvoyée à l'app : forme stricte exigée.
-      if (isNonEmptyString(data.taskId) && !isAttemptId(data.attemptId)) {
-        return {
-          ok: false,
-          error: "task.assign : attemptId requis (1 à 64 caractères : lettres, chiffres, _ et -)",
-          taskId: data.taskId,
-        };
-      }
-      // `stepKind` absent = étape de travail ; présent mais inconnu : refus, aucune session.
-      if (
-        isNonEmptyString(data.taskId) &&
-        data.stepKind !== undefined &&
-        !isStepKind(data.stepKind)
-      ) {
-        return {
-          ok: false,
-          error: `task.assign : stepKind invalide (attendu : ${STEP_KINDS.join(" ou ")})`,
-          taskId: data.taskId,
-        };
-      }
-      // `tools` absent = aucun outil externe ; liste mal formée : refus, aucune session.
-      const tools = data.tools === undefined ? undefined : parseToolRefs(data.tools);
-      if (isNonEmptyString(data.taskId) && tools && !tools.ok) {
-        return { ok: false, error: `task.assign : ${tools.message}`, taskId: data.taskId };
-      }
-      // Politique du navigateur : absente = sans restriction de domaine ; mal formée : refus.
-      const browser = parseBrowserPolicy(data.browser);
-      if (isNonEmptyString(data.taskId) && !browser.ok) {
-        return { ok: false, error: `task.assign : ${browser.message}`, taskId: data.taskId };
-      }
-      if (
-        !isNonEmptyString(data.taskId) ||
-        !isAttemptId(data.attemptId) ||
-        !spec ||
-        !isNonEmptyString(data.prompt)
-      ) {
-        return {
-          ok: false,
-          error: "task.assign : taskId, agent, workingDirectory et prompt requis",
-        };
-      }
-      return {
-        ok: true,
-        command: {
-          kind: "assign",
-          command: {
-            taskId: data.taskId,
-            attemptId: data.attemptId,
-            prompt: data.prompt,
-            spec,
-            stepKind: isStepKind(data.stepKind) ? data.stepKind : DEFAULT_STEP_KIND,
-            ...(tools?.ok ? { tools: tools.tools } : {}),
-            ...(browser.ok && browser.policy ? { browser: browser.policy } : {}),
-            ...(organisation?.ok ? { organisation: organisation.context } : {}),
-          },
-        },
-      };
-    }
+    case "task.assign":
+    case "task.resume":
+      return parseAssignment(data, data.type);
+    case "task.pause":
+      return parseTaskPause(data);
     case "agent.action_result":
       return parseAgentActionResult(data);
     case "agent.interrupt":

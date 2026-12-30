@@ -52,6 +52,7 @@ describe("toBridgeEvent — livrables (#124)", () => {
       kind: "SessionsSnapshot",
       capacity: 3,
       running: [],
+      paused: [],
       finished: [{ ...completed, deliverables }],
     });
     expect(mapped).toMatchObject({

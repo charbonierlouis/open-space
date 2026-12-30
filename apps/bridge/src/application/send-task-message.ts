@@ -41,7 +41,7 @@ export class SendTaskMessage {
       messageId,
       reason,
     });
-    const session = this.pool.findByTask(taskId);
+    const session = this.pool.findByTask(taskId) ?? this.pool.findPaused(taskId);
     if (!session) return reject("task_finished");
     if (session.attemptId !== attemptId) return reject("attempt_mismatch");
     const ids = { taskId, agentId: session.agentId, attemptId, messageId };
@@ -56,7 +56,8 @@ export class SendTaskMessage {
       case "accepted":
         break;
     }
-    if (!this.runs.send(session, messageId, toAgentText(text))) {
+    // En pause ou en train de s'arrêter (#422) : le message sera transmis à la reprise.
+    if (!session.pausing && !this.runs.send(session, messageId, toAgentText(text))) {
       // La session vient de rendre son résultat final : elle ne lira plus rien.
       session.messages.withdraw(messageId);
       return reject("task_finished");

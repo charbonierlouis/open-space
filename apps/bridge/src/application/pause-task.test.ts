@@ -305,7 +305,7 @@ describe("ResumeTask (#422)", () => {
     h.launcher.launches[1]!.push({ kind: "completed", result: "ok", usage: USAGE });
     await settle();
     const [done] = h.publisher.ofKind("TaskCompleted");
-    expect(done!.verdict).toMatchObject({ verdict: "ok" });
+    expect(done!.verdict).toMatchObject({ outcome: "ok" });
     expect(done!.deliverables).toHaveLength(1);
   });
 

@@ -93,6 +93,7 @@ import type {
   StepVerdict,
   Task,
   TaskFailureReason,
+  TaskControlRejectionReason,
   TaskMessageRejectionReason,
   TaskRejectionReason,
   TaskStatus,
@@ -656,6 +657,16 @@ export interface RunningTask {
 }
 
 /**
+ * Tâche en pause (#422, `bridge.snapshot.paused`) : aucune session ne tourne et aucune place n'est
+ * prise, mais l'agent reste pris par elle. Gardée en mémoire : un redémarrage du bridge la perd.
+ */
+export interface PausedTask {
+  taskId: Id;
+  agentId: Id;
+  attemptId: Id;
+}
+
+/**
  * Projet de l'ordinateur : sous-dossier direct de la racine des espaces de travail
  * (`OPEN_SPACE_WORKSPACE_ROOT`), désigné par son nom seul (jamais un chemin).
  */
@@ -985,6 +996,8 @@ export type BridgeEvent =
       capacity: number;
       running: RunningTask[];
       finished: (TaskCompletedEvent | TaskFailedEvent | TaskQuestionEvent)[];
+      /** Tâches en pause (#422) ; absent : aucune, ou connexion < `TASK_PAUSE_PROTOCOL_VERSION`. */
+      paused?: PausedTask[];
     }
   /**
    * Changement d'activité d'un agent (animation 3D). `taskId` est présent tant qu'une tâche est
@@ -1105,6 +1118,27 @@ export type BridgeEvent =
       message: string;
     }
   | TaskMessageStatusEvent
+  /**
+   * La tâche est en pause (#422, v34) : la session est arrêtée et sa place libre. Ni fin ni échec.
+   * Émis quand l'agent est réellement arrêté, donc un instant après `task.pause`.
+   */
+  | { type: "task.paused"; taskId: Id; agentId: Id; attemptId: Id }
+  /** La tâche en pause a repris, sous la même tentative. `unavailableTools` : voir `task.started`. */
+  | {
+      type: "task.resumed";
+      taskId: Id;
+      agentId: Id;
+      attemptId: Id;
+      unavailableTools?: ToolLinkReport[];
+    }
+  /** `task.pause` ou `task.resume` refusée, à l'émetteur seul ; l'état de la tâche est inchangé. */
+  | {
+      type: "task.control_rejected";
+      command: "pause" | "resume";
+      taskId: Id;
+      attemptId: Id;
+      reason: TaskControlRejectionReason;
+    }
   | TaskCompletedEvent
   | TaskFailedEvent
   | TaskQuestionEvent
@@ -1624,6 +1658,31 @@ export type AppCommand =
    */
   | { type: "task.message"; taskId: Id; attemptId: Id; messageId: Id; text: string }
   /**
+   * Met une tâche en cours en pause (#422, version négociée ≥ `TASK_PAUSE_PROTOCOL_VERSION`, sinon
+   * `error`). L'action en cours est coupée, les demandes d'autorisation en attente sont annulées
+   * (`permission.resolved` `cancelled`) et le navigateur est fermé. Suite : `task.paused`, ou la fin de
+   * la tâche si elle s'est terminée entre-temps, ou `task.control_rejected`. Déjà en pause :
+   * `task.paused` à l'émetteur seul. Abandonner une tâche en pause : `agent.interrupt`.
+   */
+  | { type: "task.pause"; taskId: Id; attemptId: Id }
+  /**
+   * Reprend une tâche en pause là où elle en était, sous la même tentative (#422). Mêmes champs et
+   * mêmes validations que `task.assign` : la configuration est celle de l'agent MAINTENANT ; un droit
+   * retiré pendant la pause est refusé, et aucun « Toujours autoriser » d'avant ne survit. Le dossier
+   * de travail doit être celui de la session (`project_changed` sinon). Suite : `task.resumed`, ou
+   * `task.control_rejected` (la tâche reste en pause).
+   */
+  | {
+      type: "task.resume";
+      taskId: Id;
+      attemptId: Id;
+      agent: AgentSessionConfig;
+      workingDirectory: string;
+      tools?: SessionToolRef[];
+      browser?: BrowserPolicy;
+      organisation?: AgentOrganisationContext;
+    }
+  /**
    * Issue d'une action d'organisation (#212, v23), envoyée par chaque onglet qui a reçu
    * `agent.action`, après l'appel au serveur (qui fait foi et revalide tout). Le bridge retient la
    * PREMIÈRE issue définitive (`isFinalAgentActionOutcome` : tâche créée ou refus autre
@@ -2010,6 +2069,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "task.assign": true,
   "agent.interrupt": true,
   "task.message": true,
+  "task.pause": true,
+  "task.resume": true,
   "agent.action_result": true,
   "permission.response": true,
   "app.pair": true,
@@ -2062,6 +2123,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "task.failed": true,
   "task.question": true,
   "task.message_status": true,
+  "task.paused": true,
+  "task.resumed": true,
+  "task.control_rejected": true,
   "projects.listed": true,
   "ceo.thinking": true,
   "ceo.decided": true,

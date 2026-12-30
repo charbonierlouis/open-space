@@ -161,14 +161,29 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
         });
       },
       this.onAuthenticationFailed,
+      callbacks.conversationStarted,
     );
     return Object.assign(messages, {
       send: (messageId: string, text: string) => input.send(messageId, text),
+      interrupt: () => {
+        // Au mieux : le moteur peut déjà être arrêté, l'appelant force l'arrêt après un délai.
+        void q.interrupt().catch(() => {});
+      },
     });
   }
 
   private buildOptions(
-    { spec, cwd, stepKind, tools, unavailableTools, browser, skills, skillNotice }: LaunchRequest,
+    {
+      spec,
+      cwd,
+      stepKind,
+      tools,
+      unavailableTools,
+      browser,
+      skills,
+      skillNotice,
+      resume,
+    }: LaunchRequest,
     callbacks: SessionCallbacks,
     abortController: AbortController,
     skillsPlugin?: WorkspaceSkillsPlugin,
@@ -227,6 +242,8 @@ export class ClaudeAgentSessionLauncher implements AgentSessionLauncher {
     return {
       cwd,
       abortController,
+      // Reprise après une pause (#422) : même conversation, toutes les autres options recalculées.
+      ...(resume === undefined ? {} : { resume }),
       ...(this.claudeExecutable === undefined
         ? {}
         : { pathToClaudeCodeExecutable: this.claudeExecutable }),
@@ -399,16 +416,23 @@ async function* stream(
   cleanup: () => void,
   onInit: (isClosed: () => boolean) => void,
   onAuthenticationFailed?: () => void,
+  onConversation?: (id: string) => void,
 ): AsyncGenerator<SessionMessage> {
   let closed = false;
   const rateLimits: RateLimitState = {};
   // Le SDK a signalé un refus d'authentification : l'échec qui suit en vient (#216).
   let authenticationFailed = false;
   let held: SessionCompleted | undefined;
+  let conversationKnown = false;
   try {
     for await (const message of q) {
       // Les serveurs MCP sont lancés par le moteur : leur état est lisible une fois la session initialisée.
       if (message.type === "system" && message.subtype === "init") onInit(() => closed);
+      // Une première réponse prouve que la conversation est enregistrée, donc reprenable (#422).
+      if (message.type === "assistant" && !conversationKnown && message.session_id) {
+        conversationKnown = true;
+        onConversation?.(message.session_id);
+      }
       if (message.type === "assistant" && message.error === "authentication_failed") {
         authenticationFailed = true;
         onAuthenticationFailed?.();
