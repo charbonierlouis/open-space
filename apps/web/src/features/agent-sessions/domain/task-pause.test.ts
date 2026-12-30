@@ -63,3 +63,13 @@ describe("pause d'une tâche en direct (#423)", () => {
     expect(board).toMatchObject({ a1: { entries: [{ kind: "paused" }, { kind: "resumed" }] } });
   });
 });
+
+describe("reprise refusée parce que la tâche tourne déjà (#423)", () => {
+  it("ne la montre pas en pause", () => {
+    const board = applyToPauses(
+      { t1: { phase: "resuming" } },
+      { type: "task_control_rejected", command: "resume", taskId: "t1", reason: "not_paused" },
+    );
+    expect(board.t1?.phase).toBe("working");
+  });
+});

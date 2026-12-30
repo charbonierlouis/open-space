@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { err, ok } from "@/features/organisation/domain/result";
 import { taskFixture } from "@/testing/organisation-fixtures";
 import {
+  abandoningPause,
   answeringThenDispatch,
   requestingDispatch,
   type BoardActions,
@@ -104,5 +105,47 @@ describe("requestingDispatch : tâche confiée à un groupe (#416)", () => {
     expect(dispatch).toHaveBeenCalledTimes(2);
     await actions.createTask({ officeId: "a", title: "x", description: "" });
     expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("abandoningPause : « Remettre à faire » une tâche en pause (#423)", () => {
+  const reset = { action: "reset" } as const;
+  const setup = (agentId: string | null, linked = true) => {
+    const actions = base();
+    const interrupt = vi.fn(() => true);
+    const wrapped = abandoningPause(actions, () => agentId, { linked, interrupt });
+    return { actions, interrupt, wrapped };
+  };
+
+  it("abandonne la session en pause sur l'ordinateur, avant la répartition", async () => {
+    const { actions, interrupt, wrapped } = setup("rose");
+    const order: string[] = [];
+    interrupt.mockImplementation(() => order.push("interrupt") > 0);
+    await requestingDispatch(wrapped, () => order.push("dispatch")).changeTaskStatus("t", reset);
+    expect(actions.changeTaskStatus).toHaveBeenCalledWith("t", reset);
+    expect(interrupt).toHaveBeenCalledWith("rose");
+    expect(order).toEqual(["interrupt", "dispatch"]);
+  });
+
+  it("ordinateur non relié : rien n'est changé et la raison est dite", async () => {
+    const { actions, interrupt, wrapped } = setup("rose", false);
+    const result = await wrapped.changeTaskStatus("t", reset);
+    expect(result).toMatchObject({ ok: false, error: { kind: "rejected" } });
+    expect(actions.changeTaskStatus).not.toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it("refus du serveur : la session en pause est gardée", async () => {
+    const { actions, interrupt, wrapped } = setup("rose");
+    vi.mocked(actions.changeTaskStatus).mockResolvedValue(err({ kind: "unavailable" }));
+    await wrapped.changeTaskStatus("t", reset);
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it("tâche sans pause : rien n'est envoyé à l'ordinateur, même non relié", async () => {
+    const { actions, interrupt, wrapped } = setup(null, false);
+    await wrapped.changeTaskStatus("t", reset);
+    expect(actions.changeTaskStatus).toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
   });
 });

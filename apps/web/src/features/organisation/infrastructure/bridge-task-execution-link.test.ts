@@ -738,6 +738,8 @@ describe("pause et reprise (#423)", () => {
       attemptId: "at1",
     });
     expect(toExecutionNotice({ ...refusal, command: "pause" })).toBeNull();
+    // La tâche tourne déjà : rétablir la pause libérerait sa place à tort.
+    expect(toExecutionNotice({ ...refusal, command: "resume", reason: "not_paused" })).toBeNull();
     const snapshot = { type: "bridge.snapshot", capacity: 1, running: [], finished: [] };
     expect(toExecutionNotice({ ...snapshot, paused: [ref, { taskId: 3 }] })).toMatchObject({
       paused: [ref],

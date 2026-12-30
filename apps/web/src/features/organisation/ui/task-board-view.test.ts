@@ -15,6 +15,7 @@ import {
   BOARD_TABS_BELOW,
   boardAvailability,
   boardLayout,
+  resetDialog,
   clockLabel,
   currentTasks,
   dropDecision,
@@ -1250,5 +1251,22 @@ describe("currentTasks : les tâches de la vue courante (#449)", () => {
       label: "Terminé, aucune tâche",
       cards: [],
     });
+  });
+});
+
+describe("resetDialog (#423)", () => {
+  const task = { title: "Rapport", groupId: null, pausedAt: null };
+
+  it("tâche en pause : annonce l'abandon de la session", () => {
+    const dialog = resetDialog({ ...task, pausedAt: 1 }, "Camille");
+    expect(dialog.keepLabel).toBe("Garder en pause");
+    expect(dialog.body).toContain("La session en pause de Camille est abandonnée");
+    expect(dialog.body).not.toContain("semble bloqué");
+  });
+
+  it("tâche en cours : la sortie de secours", () => {
+    const dialog = resetDialog(task, "Camille");
+    expect(dialog.keepLabel).toBe("Laisser en cours");
+    expect(dialog.body).toContain("semble bloqué");
   });
 });

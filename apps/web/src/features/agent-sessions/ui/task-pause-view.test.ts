@@ -33,7 +33,10 @@ describe("bouton « Mettre en pause » / « Reprendre » (#423)", () => {
   it.each([
     ["resume", "capacity_reached", /places sont prises/],
     ["resume", "project_changed", /Abandonnez/],
-    ["resume", "task_finished", /Remettre à faire/],
+    ["resume", "task_finished", /Remettre à faire.*étape de workflow, arrêtez le workflow/],
+    ["resume", "not_paused", /travaille déjà/],
+    ["resume", "agent_mismatch", /ne correspond plus/],
+    ["resume", "attempt_mismatch", /relancée entre-temps/],
     ["pause", "task_finished", /a terminé sa tâche/],
   ] as const)("explique un refus : %s %s", (command, reason, text) => {
     expect(view({ phase: "paused", rejection: { command, reason } }).error).toMatch(text);
