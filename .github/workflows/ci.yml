@@ -37,3 +37,4 @@ jobs:
           OPEN_SPACE_BROWSER_NO_SANDBOX: "1"
       - run: pnpm check:typecheck
       - run: pnpm check:env
+      - run: pnpm check:desktop-protocol

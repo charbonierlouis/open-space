@@ -15,7 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:typecheck": "bash scripts/check-turbo-cache.sh",
-    "check:env": "bash scripts/check-turbo-env.sh"
+    "check:env": "bash scripts/check-turbo-env.sh",
+    "check:desktop-protocol": "bash scripts/check-desktop-protocol.test.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
