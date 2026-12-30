@@ -152,8 +152,11 @@ export function agentLiveView(input: AgentLiveInput): AgentLiveView {
   // Pause : un agent qui a une tâche à faire l'attend, sans voyant « en direct » (il ne travaille pas).
   const waitingForReset =
     input.paused === true && !live && mine.some((t) => t.status === "todo" || t === running);
+  // Reprise depuis un autre onglet : l'agent agit, même si les tâches ne sont pas encore relues.
+  const working = live && activity.taskId === running?.id && activity.activity !== "idle";
   const phase: PausePhase =
-    (running && input.pauses?.[running.id]?.phase) ?? (running?.paused ? "paused" : "working");
+    (running && input.pauses?.[running.id]?.phase) ??
+    (running?.paused && !working ? "paused" : "working");
   const status =
     linked && phase !== "working"
       ? {

@@ -126,7 +126,7 @@ describe.skipIf(!available)("Pause et reprise : axe-core et clavier — Chromium
   afterAll(async () => {
     await browser?.close();
     await new Promise<void>((resolve) => (http ? http.close(() => resolve()) : resolve()));
-  });
+  }, 60_000);
 
   const open = async (width: number): Promise<Page> => {
     const page = await browser.newPage({ viewport: { width, height: 800 } });

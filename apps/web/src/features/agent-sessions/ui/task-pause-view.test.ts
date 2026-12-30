@@ -80,6 +80,15 @@ describe("onglet « En direct » d'une tâche en pause (#423)", () => {
     expect(offline.current?.phase).toBe("paused");
   });
 
+  it("reprise depuis un autre onglet : l'activité de l'agent l'emporte sur l'état du serveur", () => {
+    const view = live({
+      tasks: [{ ...task, paused: true }],
+      activity: { agentId: "a1", taskId: "t1", activity: "editing", since: 0 },
+    });
+    expect(view.status.live).toBe(true);
+    expect(view.current?.phase).toBe("working");
+  });
+
   it("journal et aide du champ", () => {
     expect(journalLine({ id: 1, at: 0, kind: "paused" }).title).toBe("Pause demandée par vous");
     expect(journalLine({ id: 1, at: 0, kind: "resumed" }).title).toBe("Reprend la tâche");

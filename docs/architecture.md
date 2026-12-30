@@ -5258,6 +5258,12 @@ task.resume ─▶ ResumeTask ─▶ SessionPool.resume ─▶ RunSession (optio
 - **Limite connue** : l'action coupée peut être relancée. `RESUME_PROMPT` demande d'en vérifier l'effet
   avant ; ce n'est pas une garantie.
 - **En mémoire seulement** : à l'arrêt du bridge, la tâche en pause finit `interrupted`.
+- **Serveur (#423)** : `Task.pausedAt` (`CHECK` : en cours et avec sa tentative). La tâche rend sa place
+  (`occupiedSeats`) mais garde son agent. `task.paused` est relayé ; la reprise ne l'est pas, elle passe par
+  `POST /api/tasks/:id/resume` (`ResumePausedTask`), qui prend la place sous le verrou de répartition et rend
+  la configuration actuelle de l'agent. Refusée par l'ordinateur : le navigateur relaie de nouveau `paused`.
+- **Réconciliation** : les tâches en pause sont rapportées avec `paused: true`. L'ordinateur fait foi : le
+  serveur s'aligne, et déclare perdue une tâche en pause qu'il ne connaît plus.
 - **Site plus ancien** : la tâche en pause figure dans `running` au repos, pour ne pas être crue perdue.
 
 ### Question d'un agent à l'utilisateur (#258, v32)
