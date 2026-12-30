@@ -553,6 +553,78 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         handlers.searchConnectorRegistry(request("/api/connector-registry?q=notion", "GET"), d),
     ],
     [
+      "GET /api/agents/:id/conversation",
+      (d) =>
+        handlers.getAgentConversation(request(`/api/agents/${UNKNOWN}/conversation`, "GET"), d, {
+          agentId: UNKNOWN,
+        }),
+    ],
+    [
+      "GET /api/agents/:id/conversation/context",
+      (d) =>
+        handlers.getAgentChatContext(
+          request(`/api/agents/${UNKNOWN}/conversation/context`, "GET"),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
+      "POST /api/agents/:id/conversation/messages",
+      (d) =>
+        handlers.sendAgentChatMessage(
+          request(`/api/agents/${UNKNOWN}/conversation/messages`, "POST", { content: "x" }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
+      "POST /api/agents/:id/conversation/replies",
+      (d) =>
+        handlers.recordAgentChatReply(
+          request(`/api/agents/${UNKNOWN}/conversation/replies`, "POST", {
+            conversationId: UNKNOWN,
+            requestId: "r1",
+            content: "x",
+          }),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
+      "POST /api/agents/:id/conversation/new",
+      (d) =>
+        handlers.startAgentConversation(
+          request(`/api/agents/${UNKNOWN}/conversation/new`, "POST", {}),
+          d,
+          { agentId: UNKNOWN },
+        ),
+    ],
+    [
+      "GET /api/agents/:id/conversations",
+      (d) =>
+        handlers.listAgentConversations(request(`/api/agents/${UNKNOWN}/conversations`, "GET"), d, {
+          agentId: UNKNOWN,
+        }),
+    ],
+    [
+      "GET /api/agents/:id/conversations/:id",
+      (d) =>
+        handlers.getPastAgentConversation(
+          request(`/api/agents/${UNKNOWN}/conversations/${UNKNOWN}`, "GET"),
+          d,
+          { agentId: UNKNOWN, conversationId: UNKNOWN },
+        ),
+    ],
+    [
+      "DELETE /api/agents/:id/conversations/:id",
+      (d) =>
+        handlers.deleteAgentConversation(
+          request(`/api/agents/${UNKNOWN}/conversations/${UNKNOWN}`, "DELETE"),
+          d,
+          { agentId: UNKNOWN, conversationId: UNKNOWN },
+        ),
+    ],
+    [
       "GET /api/conversation",
       (d) => handlers.getConversation(request("/api/conversation", "GET"), d),
     ],

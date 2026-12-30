@@ -13,6 +13,7 @@ export type ConflictCode =
   | "task_in_progress"
   | "task_claimed"
   | "agent_not_in_office"
+  | "office_without_project"
   | "slot_taken"
   | "slot_not_adjacent"
   | "floor_full"

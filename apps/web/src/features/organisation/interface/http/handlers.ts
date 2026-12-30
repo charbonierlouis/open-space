@@ -17,6 +17,8 @@ import {
   companyDto,
   companyTemplateDto,
   conversationDto,
+  agentConversationDto,
+  agentMessageDto,
   conversationMessageDto,
   deliverableDto,
   officeDto,
@@ -62,6 +64,9 @@ import {
   agentsQuerySchema,
   ceoAssignmentSchema,
   ceoReplySchema,
+  agentChatMessageSchema,
+  agentChatReplySchema,
+  agentConversationNewSchema,
   conversationMessageSchema,
   conversationNewSchema,
   conversationQuerySchema,
@@ -1533,3 +1538,179 @@ export const relayBridgeEvent = (request: Request, deps: OrganisationHttpDeps) =
     },
     "polling",
   );
+
+// --- Discussion avec un agent (#403) --------------------------------------------------------------
+
+type AgentParams = { agentId: string };
+type PastConversationParams = AgentParams & { conversationId: string };
+
+/** Messages de la conversation ouverte d'un agent ou, avec son identifiant, d'une ancienne. */
+const agentConversationPage =
+  (request: Request, params: AgentParams & { conversationId?: string }) =>
+  async (cases: OrganisationUseCases) => {
+    const agent = pathId(params.agentId);
+    if (!agent.ok) return agent.response;
+    const conversation = params.conversationId === undefined ? null : pathId(params.conversationId);
+    if (conversation && !conversation.ok) return conversation.response;
+    const query = validateQuery(request, conversationQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(
+      await cases.getAgentConversation.execute({
+        ...query.value,
+        agentId: agent.value,
+        ...(conversation ? { conversationId: conversation.value } : {}),
+      }),
+      (page) =>
+        jsonResponse(200, {
+          conversation: page.conversation && agentConversationDto(page.conversation),
+          messages: page.messages.map(agentMessageDto),
+          nextBefore: page.nextBefore,
+        }),
+    );
+  };
+
+/** `GET /api/agents/:agentId/conversation` `?before&limit`. */
+export const getAgentConversation = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) => handle(request, deps, agentConversationPage(request, { agentId: params.agentId }));
+
+/** `GET /api/agents/:agentId/conversations/:conversationId` `?before&limit`. */
+export const getPastAgentConversation = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: PastConversationParams,
+) => handle(request, deps, agentConversationPage(request, params));
+
+/** `GET /api/agents/:agentId/conversations` `?before&limit` : de la plus récente à la plus ancienne. */
+export const listAgentConversations = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) =>
+  handle(request, deps, async (cases) => {
+    const agent = pathId(params.agentId);
+    if (!agent.ok) return agent.response;
+    const query = validateQuery(request, conversationQuerySchema);
+    if (!query.ok) return query.response;
+    return respond(
+      await cases.listAgentConversations.execute({ ...query.value, agentId: agent.value }),
+      (page) =>
+        jsonResponse(200, {
+          conversations: page.conversations.map(agentConversationDto),
+          nextBefore: page.nextBefore,
+        }),
+    );
+  });
+
+/** `GET /api/agents/:agentId/conversation/context` : ce qui part vers l'agent (`agent.chat`). */
+export const getAgentChatContext = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) =>
+  handle(request, deps, async (cases) => {
+    const agent = pathId(params.agentId);
+    if (!agent.ok) return agent.response;
+    return respond(await cases.getAgentChatContext.execute({ agentId: agent.value }), (context) =>
+      jsonResponse(200, context),
+    );
+  });
+
+/** `POST /api/agents/:agentId/conversation/messages` `{ content }` : 201 ; 422 : vide ou trop long. */
+export const sendAgentChatMessage = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const agent = pathId(params.agentId);
+      if (!agent.ok) return agent.response;
+      const body = await validateBody(request, agentChatMessageSchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.recordAgentChatMessage.execute({ ...body.value, agentId: agent.value }),
+        ({ conversation, message }) =>
+          created(`/api/agents/${agent.value}/conversation`, {
+            conversation: agentConversationDto(conversation),
+            message: agentMessageDto(message),
+          }),
+      );
+    },
+    "creation",
+  );
+
+/** `POST /api/agents/:agentId/conversation/replies` : réponse de l'agent, idempotente par `requestId`. */
+export const recordAgentChatReply = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const agent = pathId(params.agentId);
+      if (!agent.ok) return agent.response;
+      const body = await validateBody(request, agentChatReplySchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.recordAgentChatReply.execute({ ...body.value, agentId: agent.value }),
+        ({ conversation, message }) =>
+          created(`/api/agents/${agent.value}/conversation`, {
+            conversation: agentConversationDto(conversation),
+            message: agentMessageDto(message),
+          }),
+      );
+    },
+    "creation",
+  );
+
+/** `POST /api/agents/:agentId/conversation/new` `{}` : « Nouvelle conversation ». */
+export const startAgentConversation = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: AgentParams,
+) =>
+  handle(
+    request,
+    deps,
+    async (cases) => {
+      const agent = pathId(params.agentId);
+      if (!agent.ok) return agent.response;
+      const body = await validateBody(request, agentConversationNewSchema);
+      if (!body.ok) return body.response;
+      return respond(
+        await cases.startNewAgentConversation.execute({ agentId: agent.value }),
+        (conversation) =>
+          created(`/api/agents/${agent.value}/conversation`, {
+            conversation: agentConversationDto(conversation),
+          }),
+      );
+    },
+    "creation",
+  );
+
+/** `DELETE /api/agents/:agentId/conversations/:conversationId` : suppression définitive. */
+export const deleteAgentConversation = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: PastConversationParams,
+) =>
+  handle(request, deps, async (cases) => {
+    const agent = pathId(params.agentId);
+    if (!agent.ok) return agent.response;
+    const conversation = pathId(params.conversationId);
+    if (!conversation.ok) return conversation.response;
+    return respond(
+      await cases.deleteAgentConversation.execute({
+        agentId: agent.value,
+        conversationId: conversation.value,
+      }),
+      noContent,
+    );
+  });

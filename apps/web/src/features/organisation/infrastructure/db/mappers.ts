@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { ActivityEntry, ActivityKind } from "../../domain/activity";
 import {
   DELIVERABLE_KINDS,
@@ -34,6 +35,8 @@ import type {
   agents,
   companies,
   companyTools,
+  agentConversationMessages,
+  agentConversations,
   conversationMessages,
   conversations,
   customProfiles,
@@ -612,3 +615,41 @@ export const fromConversationMessage = (
   requestId: message.requestId ?? null,
   createdAt: date(message.createdAt),
 });
+
+export const toAgentConversation = (row: Row<typeof agentConversations>): AgentConversation => ({
+  id: row.id,
+  agentId: row.agentId,
+  endedAt: row.endedAt === null ? null : ms(row.endedAt),
+  lastSeq: row.lastSeq,
+  summary: row.summary,
+  summarizedThrough: row.summarizedThrough,
+  createdAt: ms(row.createdAt),
+  updatedAt: ms(row.updatedAt),
+});
+
+export const fromAgentConversation = (
+  conversation: AgentConversation,
+): Row<typeof agentConversations> => ({
+  ...conversation,
+  endedAt: conversation.endedAt === null ? null : date(conversation.endedAt),
+  createdAt: date(conversation.createdAt),
+  updatedAt: date(conversation.updatedAt),
+});
+
+export const toAgentMessage = (row: Row<typeof agentConversationMessages>): AgentMessage => ({
+  id: row.id,
+  conversationId: row.conversationId,
+  seq: row.seq,
+  author: toKind(row.author, AGENT_MESSAGE_AUTHORS, "auteur de message"),
+  content: row.content,
+  ...(row.requestId !== null && { requestId: row.requestId }),
+  createdAt: ms(row.createdAt),
+});
+
+export const fromAgentMessage = (message: AgentMessage): Row<typeof agentConversationMessages> => ({
+  ...message,
+  requestId: message.requestId ?? null,
+  createdAt: date(message.createdAt),
+});
+
+const AGENT_MESSAGE_AUTHORS = ["user", "agent"] as const;

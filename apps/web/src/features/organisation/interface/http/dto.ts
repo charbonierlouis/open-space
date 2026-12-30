@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { AppCommand, SessionToolRef } from "@open-space/shared/contracts";
 import type { ActivityEntry } from "../../domain/activity";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -450,5 +451,22 @@ export const conversationMessageDto = (message: ConversationMessage) => ({
   author: message.author,
   content: message.content,
   proposal: message.proposal,
+  createdAt: message.createdAt,
+});
+
+export const agentConversationDto = (conversation: AgentConversation) => ({
+  id: conversation.id,
+  agentId: conversation.agentId,
+  createdAt: conversation.createdAt,
+  updatedAt: conversation.updatedAt,
+  endedAt: conversation.endedAt,
+});
+
+export const agentMessageDto = (message: AgentMessage) => ({
+  id: message.id,
+  conversationId: message.conversationId,
+  seq: message.seq,
+  author: message.author,
+  content: message.content,
   createdAt: message.createdAt,
 });

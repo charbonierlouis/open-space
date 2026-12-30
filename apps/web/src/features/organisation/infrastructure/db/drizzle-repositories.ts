@@ -1,3 +1,4 @@
+import type { AgentConversation, AgentMessage } from "../../domain/agent-conversation";
 import type { Id } from "@open-space/shared/domain";
 import {
   and,
@@ -29,6 +30,7 @@ import {
   type CompanyToolRepository,
   type ConversationMessageRepository,
   type ConversationRepository,
+  type AgentConversationRepository,
   type CustomProfileRepository,
   type DeliverableQuery,
   type DeliverableRepository,
@@ -62,6 +64,10 @@ import {
   fromCompany,
   fromConversation,
   fromConversationMessage,
+  fromAgentConversation,
+  fromAgentMessage,
+  toAgentConversation,
+  toAgentMessage,
   fromCustomProfile,
   fromDeliverable,
   fromTool,
@@ -94,6 +100,8 @@ import {
   breakRooms,
   companies,
   companyTools,
+  agentConversationMessages,
+  agentConversations,
   conversationMessages,
   conversations,
   customProfiles,
@@ -1285,5 +1293,145 @@ export class DrizzleCompanyRepository implements CompanyRepository {
       .insert(companies)
       .values(row)
       .onConflictDoUpdate({ target: companies.id, set: changes });
+  }
+}
+
+export class DrizzleAgentConversationRepository implements AgentConversationRepository {
+  constructor(
+    private readonly db: Database,
+    private readonly companyId: Id,
+  ) {}
+
+  private mine(id: Id): SQL | undefined {
+    return and(eq(agentConversations.id, id), eq(agentConversations.companyId, this.companyId));
+  }
+
+  private ofAgent(agentId: Id): SQL[] {
+    return [
+      eq(agentConversations.companyId, this.companyId),
+      eq(agentConversations.agentId, agentId),
+    ];
+  }
+
+  private active(agentId: Id): SQL | undefined {
+    return and(...this.ofAgent(agentId), isNull(agentConversations.endedAt));
+  }
+
+  private ofConversation(conversationId: Id): SQL[] {
+    return [
+      eq(agentConversationMessages.companyId, this.companyId),
+      eq(agentConversationMessages.conversationId, conversationId),
+    ];
+  }
+
+  async get(id: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db.select().from(agentConversations).where(this.mine(id));
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getForUpdate(id: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversations)
+      .where(this.mine(id))
+      .for("update");
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getActive(agentId: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db.select().from(agentConversations).where(this.active(agentId));
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async getActiveForUpdate(agentId: Id): Promise<AgentConversation | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversations)
+      .where(this.active(agentId))
+      .for("update");
+    return row ? toAgentConversation(row) : null;
+  }
+
+  async lockActivation(agentId: Id): Promise<void> {
+    await lockForCompany(this.db, `agent-conversation:${agentId}`, this.companyId);
+  }
+
+  async save(conversation: AgentConversation): Promise<void> {
+    const row = { ...fromAgentConversation(conversation), companyId: this.companyId };
+    const written = await this.db
+      .insert(agentConversations)
+      .values(row)
+      .onConflictDoUpdate({
+        target: agentConversations.id,
+        set: withoutIdentity(row),
+        setWhere: eq(agentConversations.companyId, this.companyId),
+      })
+      .returning({ id: agentConversations.id });
+    assertWritten(written, "conversation", conversation.id);
+  }
+
+  async delete(id: Id): Promise<void> {
+    await this.db.delete(agentConversations).where(this.mine(id));
+  }
+
+  async list(agentId: Id, query: { before?: number; limit: number }): Promise<AgentConversation[]> {
+    const conditions = this.ofAgent(agentId);
+    if (query.before !== undefined) {
+      conditions.push(lt(agentConversations.createdAt, new Date(query.before)));
+    }
+    const rows = await this.db
+      .select()
+      .from(agentConversations)
+      .where(and(...conditions))
+      .orderBy(desc(agentConversations.createdAt))
+      .limit(query.limit);
+    return rows.map(toAgentConversation);
+  }
+
+  async saveMessage(message: AgentMessage): Promise<void> {
+    await this.db
+      .insert(agentConversationMessages)
+      .values({ ...fromAgentMessage(message), companyId: this.companyId });
+  }
+
+  async findReply(conversationId: Id, requestId: string): Promise<AgentMessage | null> {
+    const [row] = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(
+        and(
+          ...this.ofConversation(conversationId),
+          eq(agentConversationMessages.requestId, requestId),
+        ),
+      );
+    return row ? toAgentMessage(row) : null;
+  }
+
+  async listMessagesBefore(
+    conversationId: Id,
+    query: { before?: number; limit: number },
+  ): Promise<AgentMessage[]> {
+    const conditions = this.ofConversation(conversationId);
+    if (query.before !== undefined) {
+      conditions.push(lt(agentConversationMessages.seq, query.before));
+    }
+    const rows = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(and(...conditions))
+      .orderBy(desc(agentConversationMessages.seq))
+      .limit(query.limit);
+    return rows.map(toAgentMessage);
+  }
+
+  async listMessagesAfter(conversationId: Id, afterSeq: number): Promise<AgentMessage[]> {
+    const rows = await this.db
+      .select()
+      .from(agentConversationMessages)
+      .where(
+        and(...this.ofConversation(conversationId), gt(agentConversationMessages.seq, afterSeq)),
+      )
+      .orderBy(asc(agentConversationMessages.seq));
+    return rows.map(toAgentMessage);
   }
 }

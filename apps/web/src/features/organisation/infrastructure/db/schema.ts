@@ -798,6 +798,67 @@ export const conversationMessages = pgTable(
 );
 
 /**
+ * Conversations avec les agents (#403), séparées de celle du CEO : au plus une ouverte par agent
+ * (index unique partiel), effacées avec l'agent (cascade).
+ */
+export const agentConversations = pgTable(
+  "agent_conversations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    lastSeq: integer("last_seq").notNull().default(0),
+    summary: text("summary").notNull().default(""),
+    summarizedThrough: integer("summarized_through").notNull().default(0),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_conversations_company_agent_fk",
+      columns: [table.companyId, table.agentId],
+      foreignColumns: [agents.companyId, agents.id],
+    }).onDelete("cascade"),
+    unique("agent_conversations_company_id_id_unique").on(table.companyId, table.id),
+    uniqueIndex("agent_conversations_one_active")
+      .on(table.companyId, table.agentId)
+      .where(sql`${table.endedAt} IS NULL`),
+    index("agent_conversations_agent_idx").on(table.companyId, table.agentId, table.createdAt),
+    check(
+      "agent_conversations_seq_check",
+      sql`${table.lastSeq} >= 0 AND ${table.summarizedThrough} BETWEEN 0 AND ${table.lastSeq}`,
+    ),
+  ],
+);
+
+export const agentConversationMessages = pgTable(
+  "agent_conversation_messages",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    conversationId: uuid("conversation_id").notNull(),
+    seq: integer("seq").notNull(),
+    author: text("author").notNull(),
+    content: text("content").notNull(),
+    requestId: text("request_id"),
+    createdAt: instant("created_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_conversation_messages_company_conversation_fk",
+      columns: [table.companyId, table.conversationId],
+      foreignColumns: [agentConversations.companyId, agentConversations.id],
+    }).onDelete("cascade"),
+    unique("agent_conversation_messages_seq_unique").on(table.conversationId, table.seq),
+    unique("agent_conversation_messages_request_unique").on(table.conversationId, table.requestId),
+    index("agent_conversation_messages_company_id_idx").on(table.companyId),
+    check("agent_conversation_messages_seq_check", sql`${table.seq} >= 1`),
+    check("agent_conversation_messages_author_check", sql`${table.author} IN ('user', 'agent')`),
+  ],
+);
+
+/**
  * Compteurs de la limitation du nombre de requêtes (#123) : une ligne par clé (classe + utilisateur)
  * et par fenêtre fixe. Les fonctions serverless ne partagent pas leur mémoire : le compteur vit ici.
  * Hors du cloisonnement par entreprise (pas de donnée métier) ; les fenêtres expirées sont

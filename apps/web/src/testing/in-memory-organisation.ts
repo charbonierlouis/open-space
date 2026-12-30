@@ -1,3 +1,7 @@
+import type {
+  AgentConversation,
+  AgentMessage,
+} from "../features/organisation/domain/agent-conversation";
 import type { Id } from "@open-space/shared/domain";
 import type { ActivityEntry } from "@/features/organisation/domain/activity";
 import type {
@@ -26,6 +30,7 @@ import {
   type CompanyToolRepository,
   type ConversationMessageRepository,
   type ConversationRepository,
+  type AgentConversationRepository,
   type CustomProfileRepository,
   type DeliverableRepository,
   type WorkflowRepository,
@@ -54,6 +59,8 @@ interface State {
   deliverables: TaskDeliverable[];
   conversations: Map<Id, Conversation>;
   conversationMessages: Map<Id, ConversationMessage>;
+  agentConversations: Map<Id, AgentConversation>;
+  agentMessages: Map<Id, AgentMessage>;
 }
 
 /** Écriture en attente, rejouée sur l'état validé à la fin de la transaction. */
@@ -81,6 +88,14 @@ function leaveGroups(state: State, agentId: Id): void {
   }
 }
 
+/** La conversation et ses messages. */
+function dropAgentConversation(state: State, id: Id): void {
+  state.agentConversations.delete(id);
+  for (const message of state.agentMessages.values()) {
+    if (message.conversationId === id) state.agentMessages.delete(message.id);
+  }
+}
+
 const emptyState = (): State => ({
   offices: new Map(),
   breakRoom: null,
@@ -97,6 +112,8 @@ const emptyState = (): State => ({
   deliverables: [],
   conversations: new Map(),
   conversationMessages: new Map(),
+  agentConversations: new Map(),
+  agentMessages: new Map(),
 });
 
 /** Entreprise utilisée quand un test n'en précise aucune (une seule entreprise). */
@@ -258,6 +275,7 @@ class Session {
       deliverables: this.deliverableRepository(),
       conversations: this.conversationRepository(),
       conversationMessages: this.conversationMessageRepository(),
+      agentConversations: this.agentConversationRepository(),
       agentLimit: { get: async () => this.agentLimit() },
     };
   }
@@ -382,6 +400,10 @@ class Session {
           );
           if (assigned) throw new Error("Clé étrangère : l'agent est encore assigné (RESTRICT).");
           s.agents.delete(id);
+          // Comme `ON DELETE CASCADE` depuis l'agent.
+          for (const conversation of s.agentConversations.values()) {
+            if (conversation.agentId === id) dropAgentConversation(s, conversation.id);
+          }
           leaveGroups(s, id);
           for (const task of s.tasks.values()) {
             if (task.agentId === id) s.tasks.set(task.id, { ...task, agentId: null });
@@ -750,6 +772,50 @@ class Session {
           .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
           .slice(offset, offset + limit);
       },
+    };
+  }
+
+  private agentConversationRepository(): AgentConversationRepository {
+    const all = () => [...this.view().agentConversations.values()];
+    const active = (agentId: Id) =>
+      all().find((c) => c.agentId === agentId && c.endedAt === null) ?? null;
+    const messages = (conversationId: Id) =>
+      [...this.view().agentMessages.values()]
+        .filter((m) => m.conversationId === conversationId)
+        .sort((a, b) => a.seq - b.seq);
+    return {
+      get: async (id) => this.view().agentConversations.get(id) ?? null,
+      getForUpdate: async (id) => {
+        await this.lock("agent-conversation", id);
+        return this.view().agentConversations.get(id) ?? null;
+      },
+      getActive: async (agentId) => active(agentId),
+      getActiveForUpdate: async (agentId) => {
+        const current = active(agentId);
+        if (!current) return null;
+        await this.lock("agent-conversation", current.id);
+        return this.view().agentConversations.get(current.id) ?? null;
+      },
+      lockActivation: (agentId) => this.lock("agent-conversation-activation", agentId),
+      save: async (conversation) =>
+        this.write((s) => void s.agentConversations.set(conversation.id, conversation)),
+      delete: async (id) => this.write((s) => dropAgentConversation(s, id)),
+      list: async (agentId, { before, limit }) =>
+        all()
+          .filter((c) => c.agentId === agentId && c.createdAt < (before ?? Infinity))
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, limit),
+      saveMessage: async (message) =>
+        this.write((s) => void s.agentMessages.set(message.id, message)),
+      findReply: async (conversationId, requestId) =>
+        messages(conversationId).find((m) => m.requestId === requestId) ?? null,
+      listMessagesBefore: async (conversationId, { before, limit }) =>
+        messages(conversationId)
+          .filter((m) => m.seq < (before ?? Infinity))
+          .reverse()
+          .slice(0, limit),
+      listMessagesAfter: async (conversationId, afterSeq) =>
+        messages(conversationId).filter((m) => m.seq > afterSeq),
     };
   }
 

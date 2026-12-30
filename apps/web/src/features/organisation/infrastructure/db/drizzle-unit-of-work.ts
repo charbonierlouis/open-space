@@ -16,6 +16,7 @@ import {
   DrizzleCompanyRepository,
   DrizzleCompanyToolRepository,
   DrizzleConversationMessageRepository,
+  DrizzleAgentConversationRepository,
   DrizzleConversationRepository,
   DrizzleCustomProfileRepository,
   DrizzleDeliverableRepository,
@@ -54,6 +55,7 @@ export class DrizzleOrganisationUnitOfWork implements OrganisationUnitOfWork {
         deliverables: new DrizzleDeliverableRepository(tx, this.companyId),
         conversations: new DrizzleConversationRepository(tx, this.companyId),
         conversationMessages: new DrizzleConversationMessageRepository(tx, this.companyId),
+        agentConversations: new DrizzleAgentConversationRepository(tx, this.companyId),
         agentLimit: new DrizzleAgentLimitReader(tx, this.companyId),
       }),
     );

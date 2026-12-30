@@ -232,6 +232,13 @@
       "when": 1798079066813,
       "tag": "0032_task_group",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798120063474,
+      "tag": "0033_agent_conversations",
+      "breakpoints": true
     }
   ]
 }
