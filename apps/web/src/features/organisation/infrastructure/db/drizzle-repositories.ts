@@ -42,6 +42,7 @@ import {
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import type { AgentGroup } from "../../domain/agent-group";
+import { AMBIANCES, DEFAULT_AMBIANCE } from "../../domain/ambiance";
 import { DEFAULT_AGENT_LIMIT } from "../../domain/agent-limit";
 import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -176,6 +177,15 @@ export class DrizzleBreakRoomRepository implements BreakRoomRepository {
   }
 }
 
+/**
+ * L'ambiance par défaut peut n'être que le repli d'affichage d'une valeur inconnue (#439) : elle ne
+ * remplace alors pas la valeur enregistrée. Toute autre ambiance choisie est écrite.
+ */
+const keepingUnknownAmbiance = ({ ambiance }: Office) =>
+  ambiance === DEFAULT_AMBIANCE
+    ? sql`CASE WHEN ${inArray(offices.ambiance, [...AMBIANCES])} THEN excluded.ambiance ELSE ${offices.ambiance} END`
+    : ambiance;
+
 export class DrizzleOfficeRepository implements OfficeRepository {
   constructor(
     private readonly db: Database,
@@ -229,7 +239,7 @@ export class DrizzleOfficeRepository implements OfficeRepository {
           .values(row)
           .onConflictDoUpdate({
             target: offices.id,
-            set: withoutIdentity(row),
+            set: { ...withoutIdentity(row), ambiance: keepingUnknownAmbiance(office) },
             // Jamais d'écrasement d'une ligne d'une autre entreprise.
             setWhere: eq(offices.companyId, this.companyId),
           })
@@ -713,6 +723,13 @@ export class DrizzleTaskRepository implements TaskRepository {
     if (filter?.agentId !== undefined) conditions.push(eq(tasks.agentId, filter.agentId));
     if (filter?.groupId !== undefined) conditions.push(eq(tasks.groupId, filter.groupId));
     if (filter?.status !== undefined) conditions.push(eq(tasks.status, filter.status));
+    if (filter?.completedSince !== undefined) {
+      // Même repli que `toTask` : une tâche validée pendant le déploiement n'a pas de date de fin.
+      const since = new Date(filter.completedSince).toISOString();
+      conditions.push(
+        sql`(${tasks.status} <> 'done' OR coalesce(${tasks.completedAt}, ${tasks.updatedAt}) >= ${since})`,
+      );
+    }
     const ordered = this.db
       .select()
       .from(tasks)
@@ -801,6 +818,13 @@ export class DrizzleTaskRepository implements TaskRepository {
       .from(tasks)
       .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, officeId)));
     return row?.value ?? 0;
+  }
+
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ officeId: toOfficeId, groupId: null })
+      .where(and(eq(tasks.companyId, this.companyId), eq(tasks.officeId, fromOfficeId)));
   }
 
   async countEngagedByOffice(officeId: Id): Promise<number> {
@@ -990,6 +1014,15 @@ export class DrizzleDeliverableRepository implements DeliverableRepository {
         .returning({ id: deliverables.id });
       assertWritten(written, "livrable", item.id);
     }
+  }
+
+  async moveToOffice(fromOfficeId: Id, toOfficeId: Id): Promise<void> {
+    await this.db
+      .update(deliverables)
+      .set({ officeId: toOfficeId })
+      .where(
+        and(eq(deliverables.companyId, this.companyId), eq(deliverables.officeId, fromOfficeId)),
+      );
   }
 
   async list(query: DeliverableQuery): Promise<TaskDeliverable[]> {

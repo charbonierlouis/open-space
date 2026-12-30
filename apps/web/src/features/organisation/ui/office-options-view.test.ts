@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_OFFICE_SEATS, MIN_OFFICE_SEATS } from "@open-space/shared/domain";
-import { AMBIANCES } from "../domain/ambiance";
+import { AMBIANCES, DEFAULT_AMBIANCE } from "../domain/ambiance";
 import { AMBIANCE_OPTIONS, OFFICE_SIZES, ambianceLabel } from "./office-options-view";
 
 describe("tailles de pièce", () => {
@@ -49,5 +49,13 @@ describe("ambiances proposées", () => {
       expect(option.floor).toMatch(/^#[0-9a-f]{6}$/);
       expect(option.wall).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+});
+
+describe("repère sous le nom d'une ambiance", () => {
+  it("signale la seule ambiance par défaut", () => {
+    expect(
+      AMBIANCE_OPTIONS.filter((option) => option.hint).map(({ id, hint }) => [id, hint]),
+    ).toEqual([[DEFAULT_AMBIANCE, "Défaut"]]);
   });
 });

@@ -676,8 +676,8 @@ src/
                                 parse-bridge-event.ts, browser-pairing-store.ts,
                                 bridge-endpoint.ts, browser-scheduler.ts, system-clock.ts,
                                 math-random.ts, browser-environment.ts (détection Safari)
-      ui/                       connection-guide.tsx, connection-guide-view.ts (statut, étapes,
-                                copie : règles d'affichage pures), advanced-connection-settings.tsx,
+      ui/                       desktop-download-panel.tsx, pairing-code-form.tsx, pairing-code-view.ts
+                                (règles d'affichage pures), advanced-connection-settings.tsx,
                                 advanced-connection-view.ts, use-bridge-connection.ts (hook React, n'appelle
                                 que les cas d'usage), compose-bridge-connection.ts (racine de
                                 composition : instancie adapters, session et cas d'usage)
@@ -1114,6 +1114,15 @@ qui restent, les nouveaux passent à la suite. Tables `agent_groups` et `agent_g
 « du même bureau » est vérifié par le domaine. Toute écriture prend d'abord `lockDispatch()`, et
 `MoveAgent` aussi (**ordre des verrous** : répartition, bureau, agent) : un agent ne peut pas partir pendant
 qu'on l'ajoute. Le déplacer ou le renvoyer le retire de ses groupes, fermer un bureau supprime les siens.
+
+**Archivage des tâches terminées (#449)** : `approveTask` pose `Task.completedAt` (migration 0033). Une tâche
+`done` depuis plus de 24 h (`ARCHIVE_DELAY_MS`) est archivée : la règle (`archivedAt`) se déduit de cette
+date, sans tâche planifiée ni écriture. `ListTasks` (`GET /api/tasks`, donc le tableau et le contexte du
+CEO) ne la renvoie plus ; `GetTask`, l'historique des routines, les livrables et l'activité la lisent
+toujours. La réouverture (#341) devra effacer `completedAt`.
+Elle ne retient pas non plus son bureau : `CloseOffice` rattache au bureau du CEO les tâches archivées et
+leurs livrables (groupe vidé, rien supprimé).
+Un tableau resté ouvert retire lui-même les cartes à leur échéance (`currentTasks`, heure relue toutes les 30 s, horloge du navigateur) ; si la carte avait le focus, il passe à sa voisine (`neighborCard`).
 
 **Tâche confiée à un groupe (#415)** : `Task.groupId` (migration 0032). « À faire » veut dire un agent **ou**
 un groupe ; `agentId` est alors le membre qui a pris la tâche. `taskCandidates` (`domain/dispatch.ts`) est la
@@ -1683,7 +1692,7 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   `build-room-form` réutilisés dans les fenêtres), `office-scene/ui/camera-controls.tsx`. Les composants génériques
   (icônes SVG, fenêtre modale, piège à focus) vivent dans `src/shared/ui/`.
 - **Une seule connexion au bridge** : `BridgeConnectionProvider` appelle `useBridgeConnection` une
-  fois ; la pastille et la fenêtre de connexion (`ConnectionGuide` depuis #46 ; avant, `BridgeStatusPanel`) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
+  fois ; la pastille et la fenêtre de connexion (`PairingCodeForm` depuis #252) lisent le même état via `useSharedBridgeConnection`. La connexion ne dépend donc pas de
   l'ouverture de la fenêtre.
 - **État des fenêtres = état d'UI pur** (`app/shell/open-panel.ts`, testé) : `OpenPanel = "shop" |
 "offices" | "connection" | "settings" | null` et `panelReducer` (`open` remplace la fenêtre
@@ -1764,37 +1773,19 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   fenêtres étant blanches. Police Plus Jakarta Sans par `next/font/google` (auto-hébergée au build :
   la CSP n'a pas de `font-src` : couvert par `default-src 'self'`). Fond de scène `#2E2A45` (la scène et son conteneur).
 - **Contenu des fenêtres** : Boutique = `AgentShop` (#45) ; Bureaux =
-  `OfficesWindow` (#44) ; connexion = `ConnectionGuide` (#46) ; Réglages = phrase
+  `OfficesWindow` (#44) ; connexion = `DesktopDownloadPanel` (#201, #252) ; Réglages = phrase
   « bientôt » + `AdvancedConnectionSettings` (#46). Tâches est désactivé (« Bientôt ») jusqu'à #10.
 
-### Guide « Relier mon ordinateur » (#46)
+### Fenêtre « Reliez votre ordinateur » (#201, #252)
 
-Écran « 6 · Relier mon ordinateur » : seul l'habillage change, le domaine, les cas d'usage de
-`bridge-connection` et le protocole sont intacts (`BridgeStatusPanel` et `bridge-status-view.ts` supprimés).
-
-- **Guide** (`ui/connection-guide.tsx`, fenêtre `wide`) : colonne rassurante (« vos fichiers ne quittent
-  jamais votre machine »), trois étapes (commande à copier, code à coller, « C'est prêt »), statut
-  visible (texte simple, sans `aria-live`) et boutons « Plus tard » / « Relier ». L'arrêt est proposé dans tout état avec une connexion
-  (`guideFooterAction` = `disconnect` en `connecting`, `disconnected` et `connected` ; libellé
-  « Arrêter d'essayer » pendant les tentatives, « Déconnecter » une fois relié ; `rejected` n'a pas de boucle :
-  « Relier ») : sans cela la boucle de reconnexion était impossible à arrêter. Une fois relié, le bouton final
-  est décidé par la coque (`app/shell/start-action.ts`, pur) : équipe vide (état `ready`, aucun agent) →
-  « Embaucher mon équipe », qui ouvre la Boutique ; sinon (ou équipe inconnue) « Commencer », qui ferme.
-  Après 3 tentatives (toute raison de `disconnected`, `suggestsAdvancedSettings`), le statut renvoie vers les réglages
-  avancés et un bouton « Ouvrir les réglages avancés » (`onOpenSettings`, fourni par la coque) ouvre la fenêtre Réglages. La pastille d'en-tête et l'ouverture au premier lancement (#41) l'ouvrent.
-  `ConnectionAnnouncer` reste l'unique région vocale (`liveRegion`) de la fenêtre de connexion comme des
-  autres : le statut visible du pied n'est pas une région `aria-live` (sinon double annonce, et boucle
-  pendant le backoff). Annonces en langage simple (« Code refusé », « Versions différentes »).
-  Le champ du code est un `type="password"` (bouton Afficher / Masquer, `aria-pressed`) et reste masqué une fois relié.
-- **Règles pures** (`ui/connection-guide-view.ts`, testées) : `connectionStatus` (message et ton pour
-  chaque statut et chaque raison de refus), `guideSteps` (faite / courante / à venir depuis l'état),
-  `copyToClipboard` (écriture injectée, repli « sélectionné »), `canRelier`, constante unique
-  `ASSISTANT_COMMAND` (`pnpm --filter open-space-bridge dev` : le paquet n'est pas publié ; à remplacer
-  par `npx open-space-bridge` à la publication). Un test interdit « token », « bridge », « port »,
-  « appairage » dans les libellés du guide (la commande à copier est du code, hors contrôle).
-- **Limites du domaine, assumées** : le statut ne distingue pas « ordinateur trouvé, en attente du code »
-  (`connecting` couvre l'ouverture et la poignée de main ; `connecting` à la tentative 0 marque l'étape 1 faite) et le délai de la prochaine tentative n'est pas
-  dans `BridgeState` : ces messages ne sont pas inventés (« Nouvelle tentative automatique… » sans durée).
+- **Appareil** (`deviceKind`, domaine) : sur mobile, seuls un message et « Plus tard » (la liaison passe
+  par `ws://127.0.0.1`, donc depuis l'ordinateur) ; sur ordinateur ou système non détecté, les
+  téléchargements puis la saisie du code.
+- **Saisie** (`ui/pairing-code-form.tsx`) : code court uniquement (`pairingCodeFrom`), envoyé au cas
+  d'usage `ConnectToBridge`. Les messages (`ui/pairing-code-view.ts`, testés) n'emploient aucun mot
+  technique et sont annoncés par une région `role="status"`.
+- L'ancien guide en trois étapes (#46, `ConnectionGuide`) est supprimé ; l'arrêt de la connexion passe
+  par « Oublier le code enregistré » (réglages avancés).
 - **Réglages avancés** (`ui/advanced-connection-settings.tsx`, dans la fenêtre Réglages) : seul endroit où
   « port » et « code enregistré » apparaissent, avec le diagnostic (version de l'assistant, versions du
   protocole en cas de refus de version, dernier signe de vie). Cas d'usage `ChangeBridgePort`
@@ -1806,8 +1797,8 @@ du bureau ciblé sont `fixed`, et jamais l'un sur l'autre (1280×800 et 390×844
   sans connexion, au port enregistré ; même port : aucun effet. Le hook se limite à appeler le cas d'usage.
 - **Délai dépassé** : le domaine ne rend « rejected » (fatal) que pour `invalid_token` et
   `protocol_mismatch` ; `handshake_timeout` et `invalid_message` donnent `disconnected` + `rejection`
-  avec reconnexion automatique : `connectionStatus` lit donc la raison en `disconnected` (et non
-  « Ordinateur introuvable »).
+  avec reconnexion automatique : `pairingCodeView` lit donc la raison en `disconnected` (et non
+  « ne tourne pas sur cet ordinateur »).
 
 ### Emplacement et ambiance des bureaux (#42)
 
@@ -1955,6 +1946,28 @@ des emplacements des bureaux de l'état) et le callback `onCreateAt(slot)`.
   (soit 30 par image) ; ~8 images/s en rendu logiciel (CPU), non représentatif d'un GPU. Le nombre de draw calls
   de géométrie ne dépend plus du nombre de pièces ; seules les étiquettes croissent.
 
+### Ajouter un thème de bureau (#241)
+
+Dans l'interface, un thème s'appelle une « ambiance ». La liste est déclarée trois fois (les contextes ne
+s'importent pas) ; `src/app/ambiance-lists.test.ts` fait échouer la CI au premier oubli. Partir des tests
+(ordre et libellés dans `office-options-view.test.ts`), puis :
+
+1. **Identifiant** : `AMBIANCES` (`organisation/domain/ambiance.ts`) et `ROOM_AMBIANCES`
+   (`office-scene/domain/ambiance-furniture.ts`).
+2. **Migration** : la contrainte `offices_ambiance_check` est générée depuis `AMBIANCES` ; lancer
+   `db:generate`, ne réécrire aucune ligne de `offices`, et tester que les valeurs existantes restent valides.
+3. **Habillage** (`AMBIANCE_STYLES`) : sol, mur, plinthes, fenêtres ou néons, **tapis** (`deskRug`),
+   **décor mural** (`wallDecor`) et **couleurs des postes** (`desk`).
+4. **Mobilier** (`FURNITURE_CATALOG`) : hors des postes et des portes (vérifié par les tests) ; un nouveau
+   type de meuble (`FurnitureKind`) demande aussi son dessin dans `office-scene/ui`.
+5. **Sélecteur** (`AMBIANCE_OPTIONS`, `organisation/ui/office-options-view.ts`) : libellé, couleurs de sol et
+   de mur identiques à la scène (`src/app/ambiance-colors.test.ts`), repère facultatif (`hint`, métier évoqué).
+   La vignette est dessinée à partir de ces couleurs : rien à ajouter au composant.
+6. **Documentation** : le langage ubiquitaire et les invariants de `Office.ambiance` ci-dessus.
+
+Déploiement : la lecture tolérante d'une ambiance inconnue (#439) doit être en production **avant** tout
+nouveau thème, sinon un retour arrière fait planter les pages qui lisent le bureau.
+
 ### Mes bureaux et Construire une pièce (#44)
 
 Remplace le panneau des bureaux de #14 (`OrganisationPanel`, `CreateOfficeForm`, supprimés) par les
@@ -2043,8 +2056,8 @@ changement de protocole ni d'API : le PATCH (nom, ambiance) et le DELETE existai
 - **Présélection** : `preselectedSlot` (pur) : si la cellule de « Nouvelle pièce ici » est prise à l'ouverture,
   `nearestFreeSlot` choisit la libre la plus proche avec un message ; `selectedSlot` porte la composition
   `nearest ?? chosen` puis `resolveSlot`.
-- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 × 2 dans une carte, 4 colonnes quand
-  la place y est) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
+- **Présentation** : grille d'ambiances par _container query_ (`@container`, 2 colonnes à l'étroit, puis 3 et 5 selon
+  la place ; une carte par thème avec vignette SVG mur, sol et mobilier, #440) ; barre du bouton « Construire » `sticky bottom-0` dans la colonne de gauche (sous 1024 px, après le
   plan : toujours visible dans la zone qui défile) ; menu « … » ouvert vers le bas, ou vers le haut si `menuPlacement`
   (pur) mesure que le bas manque de place dans la zone qui défile (`data-modal-scroll`).
 - **Vocabulaire** : le message de `task_in_progress` du domaine dit « projet » (code d'erreur inchangé).

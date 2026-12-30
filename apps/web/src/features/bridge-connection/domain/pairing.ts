@@ -78,6 +78,12 @@ export function parsePairingInput(raw: string): PairingInput | null {
   return { kind: "token", token };
 }
 
+/** Code court saisi, sous sa forme canonique ; `null` s'il est vide ou mal formé (#252). */
+export function pairingCodeFrom(raw: string): string | null {
+  const parsed = parsePairingInput(raw);
+  return parsed?.kind === "code" ? parsed.code : null;
+}
+
 /**
  * Appairage affiché après une demande de connexion. Un token saisi remplace l'ancien ; un
  * appairage par code (`token` nul) garde l'ancien token, toujours enregistré tant qu'aucun `paired`
