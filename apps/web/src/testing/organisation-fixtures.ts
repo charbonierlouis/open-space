@@ -93,6 +93,7 @@ export const taskFixture = (override: Partial<Task> = {}): Task => ({
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 1,
   updatedAt: 1,
   ...override,

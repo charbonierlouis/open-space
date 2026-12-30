@@ -542,6 +542,9 @@ export function toTask(raw: unknown): TaskView | null {
   // Absent (serveur plus ancien) : tâche qui n'a pas été créée par un agent.
   const createdByAgent = raw.createdByAgent == null ? null : toCreatedByAgent(raw.createdByAgent);
   if (createdByAgent === undefined) return null;
+  // Absent (serveur plus ancien) : pas de date de fin.
+  const completedAt = raw.completedAt ?? null;
+  if (completedAt !== null && !isNumber(completedAt)) return null;
   // Absents (serveur plus ancien) : aucune question.
   const pendingQuestion =
     raw.pendingQuestion == null ? null : toPendingQuestion(raw.pendingQuestion);
@@ -573,6 +576,7 @@ export function toTask(raw: unknown): TaskView | null {
     ceoDecision,
     routine,
     createdByAgent,
+    completedAt,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };

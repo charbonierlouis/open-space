@@ -16,6 +16,7 @@ import {
   boardAvailability,
   boardLayout,
   clockLabel,
+  currentTasks,
   dropDecision,
   reconcileOfficeFilter,
   taskBoardView,
@@ -1148,6 +1149,35 @@ describe("tâche confiée à un groupe (#416)", () => {
     expect(groupCard([todo()])).toMatchObject({
       actions: { assign: false },
       unassignLabel: "Retirer l'agent",
+    });
+  });
+});
+
+describe("currentTasks : les tâches de la vue courante (#449)", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+  const now = 10 * DAY;
+  const done = (id: string, age: number) =>
+    taskFixture({ id, status: "done", completedAt: now - age });
+
+  it("garde une tâche terminée depuis 23 h 59, retire celle terminée depuis 24 h 01", () => {
+    const tasks = [done("recente", DAY - MINUTE), done("ancienne", DAY + MINUTE)];
+    expect(currentTasks(tasks, now).map((task) => task.id)).toEqual(["recente"]);
+  });
+
+  it("garde les autres statuts, même anciens", () => {
+    const tasks = (["backlog", "todo", "in_progress", "review"] as const).map((status) =>
+      taskFixture({ id: status, status, updatedAt: 0 }),
+    );
+    expect(currentTasks(tasks, now)).toBe(tasks);
+  });
+
+  it("la colonne « Terminé » vidée par l'archivage compte zéro tâche", () => {
+    const columns = view(currentTasks([done("ancienne", 2 * DAY)], now)).columns;
+    expect(columns.find((column) => column.status === "done")).toMatchObject({
+      count: 0,
+      label: "Terminé, aucune tâche",
+      cards: [],
     });
   });
 });

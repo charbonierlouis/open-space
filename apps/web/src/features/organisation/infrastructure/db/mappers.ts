@@ -258,6 +258,15 @@ function toCreatedByAgent(row: Row<typeof tasks>): Task["createdByAgent"] {
   };
 }
 
+/**
+ * Une tâche terminée sans date de fin (validée par l'ancien code pendant le déploiement de la
+ * migration 0033) prend sa dernière modification, comme les tâches déjà terminées à ce moment-là.
+ */
+const toCompletedAt = (row: Row<typeof tasks>): number | null => {
+  const end = row.completedAt ?? (row.status === "done" ? row.updatedAt : null);
+  return end === null ? null : ms(end);
+};
+
 export const toTask = (row: Row<typeof tasks>): Task => ({
   id: row.id,
   title: row.title,
@@ -281,6 +290,7 @@ export const toTask = (row: Row<typeof tasks>): Task => ({
     : null,
   routine: toRoutineLink(row),
   createdByAgent: toCreatedByAgent(row),
+  completedAt: toCompletedAt(row),
   createdAt: ms(row.createdAt),
   updatedAt: ms(row.updatedAt),
 });
@@ -302,6 +312,7 @@ export const fromTask = ({
   routineManual: routine?.manual ?? false,
   attemptId: attempt?.id ?? null,
   attemptClaimedAt: attempt === null ? null : date(attempt.claimedAt),
+  completedAt: task.completedAt === null ? null : date(task.completedAt),
   createdAt: date(task.createdAt),
   updatedAt: date(task.updatedAt),
 });

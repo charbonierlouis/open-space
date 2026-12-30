@@ -76,3 +76,17 @@ export function focusRequest(taskId: Id): FocusRequest {
 export function isNewFocusRequest(promised: FocusRequest | null, request: FocusRequest): boolean {
   return promised !== request;
 }
+
+/**
+ * La carte qui avait le focus a disparu (#449, archivage) : sa voisine dans la colonne, la suivante ou
+ * à défaut la précédente, parmi celles qui restent. `null` : la colonne est vidée.
+ */
+export function neighborCard(
+  column: readonly Id[],
+  removedId: Id,
+  remaining: readonly Id[],
+): Id | null {
+  const index = column.indexOf(removedId);
+  const around = [...column.slice(index + 1), ...column.slice(0, index).reverse()];
+  return around.find((id) => remaining.includes(id)) ?? null;
+}

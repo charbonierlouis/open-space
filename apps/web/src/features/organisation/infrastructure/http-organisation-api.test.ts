@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HttpOrganisationApi, type FetchLike } from "./http-organisation-api";
+import { taskFixture } from "../../../testing/organisation-fixtures";
+import { toTaskView } from "../../../testing/to-task-view";
+import { HttpOrganisationApi, toTask, type FetchLike } from "./http-organisation-api";
 
 const officeDto = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -1050,6 +1052,7 @@ const taskEntity = {
   ceoDecision: null,
   routine: null,
   createdByAgent: null,
+  completedAt: null,
   createdAt: 10,
   updatedAt: 20,
 };
@@ -2114,5 +2117,18 @@ describe("HttpOrganisationApi : groupes d'agents (#414)", () => {
       url: "/api/tasks/t%2F1",
       init: { method: "PATCH", body: JSON.stringify({ groupId: "g-1" }) },
     });
+  });
+});
+
+describe("date de fin d'une tâche (#449)", () => {
+  const view = toTaskView(taskFixture({ status: "done", completedAt: 42 }));
+
+  it("lit la date de fin envoyée par le serveur", () => {
+    expect(toTask(view)?.completedAt).toBe(42);
+  });
+
+  it("vaut null avec un serveur plus ancien, et refuse une valeur invalide", () => {
+    expect(toTask({ ...view, completedAt: undefined })?.completedAt).toBeNull();
+    expect(toTask({ ...view, completedAt: "hier" })).toBeNull();
   });
 });

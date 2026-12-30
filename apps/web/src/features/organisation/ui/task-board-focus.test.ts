@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   focusRequest,
   isNewFocusRequest,
+  neighborCard,
   planCardFocus,
   planTaskFocus,
   readyToFocus,
@@ -106,5 +107,25 @@ describe("focusRequest : un clic sur « Voir la tâche » est une demande à par
     expect(isNewFocusRequest(null, first)).toBe(true);
     expect(isNewFocusRequest(first, first)).toBe(false);
     expect(isNewFocusRequest(first, second)).toBe(true);
+  });
+});
+
+describe("neighborCard : où va le focus quand sa carte disparaît (#449)", () => {
+  const column = ["a", "b", "c"];
+
+  it("la carte suivante de la colonne", () => {
+    expect(neighborCard(column, "b", ["a", "c"])).toBe("c");
+  });
+
+  it("à défaut, la précédente", () => {
+    expect(neighborCard(column, "c", ["a", "b"])).toBe("b");
+  });
+
+  it("saute les voisines disparues en même temps", () => {
+    expect(neighborCard(column, "b", ["a"])).toBe("a");
+  });
+
+  it("rien quand la colonne est vidée", () => {
+    expect(neighborCard(column, "a", [])).toBeNull();
   });
 });

@@ -165,7 +165,31 @@ export type Task = Readonly<SharedTask> &
     readonly routine: TaskRoutineLink | null;
     /** Agent qui a créé la tâche pendant une autre tâche (#212) ; `null` pour toute autre origine. */
     readonly createdByAgent: TaskCreatedByAgent | null;
+    /**
+     * Fin de la tâche (#449), posée par `approveTask` : point de départ du délai d'archivage,
+     * insensible aux modifications suivantes. N'a de sens qu'au statut `done` ; une réouverture
+     * (#341) devra l'effacer.
+     */
+    readonly completedAt: number | null;
   };
+
+/** Une tâche terminée depuis plus longtemps quitte la vue courante (#449) ; rien n'est supprimé. */
+export const ARCHIVE_DELAY_MS = 24 * 60 * 60 * 1000;
+
+/** Les tâches terminées avant cet instant sont archivées. */
+export const archiveCutoff = (now: number): number => now - ARCHIVE_DELAY_MS;
+
+/**
+ * Date d'archivage d'une tâche, `null` tant qu'elle est dans la vue courante. Elle se déduit de la
+ * fin de la tâche : aucune tâche planifiée ni écriture, l'échéance vaut même application fermée.
+ */
+export const archivedAt = (
+  task: Pick<Task, "status" | "completedAt">,
+  now: number,
+): number | null =>
+  task.status === "done" && task.completedAt !== null && task.completedAt < archiveCutoff(now)
+    ? task.completedAt + ARCHIVE_DELAY_MS
+    : null;
 
 /** La tâche telle que l'utilisateur la voit : sans la tentative, détail interne de la répartition. */
 export type TaskView = Omit<Task, "attempt">;
@@ -334,6 +358,7 @@ export function createTask(
     ceoDecision: null,
     routine: null,
     createdByAgent: null,
+    completedAt: null,
     createdAt: now,
     updatedAt: now,
   });
@@ -702,6 +727,7 @@ export function approveTask(task: Task, now: number): Result<Task, OrganisationE
     ? ok({
         ...task,
         status: "done",
+        completedAt: now,
         feedback: null,
         reviewedResult: null,
         reviewedResultTruncated: false,
