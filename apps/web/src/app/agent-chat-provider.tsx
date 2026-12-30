@@ -57,3 +57,15 @@ export function useAgentChat(agentId: Id) {
   );
   return { state, actions };
 }
+
+const NOBODY: readonly Id[] = [];
+
+/** Les agents qui rédigent une réponse, pour la scène (#406). */
+export function useReplyingAgentIds(): readonly Id[] {
+  const chats = useAgentChats();
+  return useSyncExternalStore(
+    (listener) => chats.subscribe(listener),
+    () => chats.writingAgentIds(),
+    () => NOBODY,
+  );
+}
