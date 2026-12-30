@@ -280,7 +280,11 @@ describe("ClaudeCeoChatResponder", () => {
       sdkAbort = params.options?.abortController;
       sdkCalled();
       async function* gen() {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // La session dure jusqu'à l'abandon relayé : elle ne peut pas finir avant lui.
+        await new Promise<void>((resolve) => {
+          if (sdkAbort?.signal.aborted) resolve();
+          else sdkAbort?.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
         yield success() as unknown as SDKMessage;
       }
       return Object.assign(gen(), { close: () => {} }) as unknown as Query;

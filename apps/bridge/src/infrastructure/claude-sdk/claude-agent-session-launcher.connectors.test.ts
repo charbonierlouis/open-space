@@ -22,15 +22,23 @@ const callbacks = (reported: McpServerState[][]): SessionCallbacks => ({
 
 type StatusAnswer = Awaited<ReturnType<Query["mcpServerStatus"]>>;
 
+/**
+ * Faux `query()` : la session dure jusqu'à une interrogation de plus que les réponses fournies. Le
+ * suivi étant séquentiel, toutes les réponses ont alors été relayées, sans dépendre d'une durée.
+ * Suppose que le suivi ne conclut pas avant : moins de 3 tours stables de suite parmi les réponses,
+ * et moins de 16 réponses.
+ */
 function fakeQuery(statuses: StatusAnswer[]) {
   const calls: Array<{ prompt: SessionPrompt; options?: Options }> = [];
   let n = 0;
+  let endSession!: () => void;
+  const allAnswersRelayed = new Promise<void>((resolve) => (endSession = resolve));
   const queryFn: QueryFn = (params) => {
     calls.push(params);
     async function* gen() {
       yield { type: "system", subtype: "init" } as unknown as SDKMessage;
       // La session dure : le suivi des serveurs s'arrête à sa fin.
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await allAnswersRelayed;
       yield {
         type: "assistant",
         message: { content: [{ type: "text", text: "a" }] },
@@ -40,6 +48,7 @@ function fakeQuery(statuses: StatusAnswer[]) {
       close: () => {},
       mcpServerStatus: async () => {
         n += 1;
+        if (n > statuses.length) endSession();
         return statuses[Math.min(n - 1, statuses.length - 1)] ?? [];
       },
     }) as unknown as Query;
@@ -206,7 +215,6 @@ describe("ClaudeAgentSessionLauncher : connecteurs Claude Code (#290, D3)", () =
     const reported: McpServerState[][] = [];
     const launcher = new ClaudeAgentSessionLauncher(f.queryFn, { statusRetryDelayMs: 1 });
     await drain(launcher.launch(request(), callbacks(reported), new AbortController().signal));
-    await new Promise((r) => setTimeout(r, 30));
     expect(reported.flat()).toEqual([
       { name: "figma", status: "connected", source: "user", readOnlyTools: ["get"] },
       { name: "open_space_deliverables", status: "connected", source: "sdk", readOnlyTools: [] },
