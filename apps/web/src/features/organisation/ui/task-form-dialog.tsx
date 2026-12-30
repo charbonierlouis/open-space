@@ -76,6 +76,7 @@ export function TaskFormDialog({
   assignee = null,
   ceo = null,
   routines = null,
+  preset = null,
   routineLink = null,
   origin = null,
   createdTasks = [],
@@ -99,6 +100,8 @@ export function TaskFormDialog({
   ceo?: { autoAssign: boolean; onAutoAssignChange: (enabled: boolean) => void } | null;
   /** Les routines sont disponibles : le choix « Quand ? » est proposé à la création (fuseau par défaut). */
   routines?: { timeZone: string } | null;
+  /** Création depuis une discussion (#405) : agent et bureau fixés, une seule confirmation. */
+  preset?: { agentId: Id; agentName: string; truncated: boolean } | null;
   /** « Modifier la tâche » d'une tâche issue d'une routine : lien vers elle (#122). */
   routineLink?: { routineId: string; label: string; onOpen: () => void } | null;
   /** « Modifier la tâche » d'une tâche créée par un agent : l'origine et le lien vers la source (#212). */
@@ -163,7 +166,7 @@ export function TaskFormDialog({
   const toBacklog = (event?: FormEvent) => {
     event?.preventDefault();
     const values = validated();
-    if (values) onSubmit(values);
+    if (values) onSubmit(preset ? { ...values, agentId: preset.agentId } : values);
   };
 
   const chooseAgent = () => {
@@ -276,6 +279,20 @@ export function TaskFormDialog({
         </div>
       ) : (
         <form onSubmit={toBacklog} noValidate className="flex flex-col gap-4">
+          {preset && (
+            <div className="flex flex-col gap-1 text-sm text-muted">
+              <p className="font-bold text-ink">Assignée à {preset.agentName}</p>
+              <p>
+                Préremplie depuis votre discussion. Rien n&apos;est créé sans votre confirmation.
+              </p>
+              {preset.truncated && (
+                <p className="font-medium text-warning">
+                  Texte coupé à la limite du formulaire : relisez-le.
+                </p>
+              )}
+              {projectNotice && <p className="font-medium text-warning">{projectNotice}</p>}
+            </div>
+          )}
           {assignee && (
             <p className="text-sm text-muted">
               Confiée à : <span className="font-bold text-ink">{assignee}</span>
@@ -342,7 +359,7 @@ export function TaskFormDialog({
               </p>
             )}
           </div>
-          {mode === "create" && (
+          {mode === "create" && !preset && (
             <div>
               <label htmlFor={`${uid}-office`} className="mb-1 block text-sm font-bold">
                 Bureau
@@ -372,7 +389,7 @@ export function TaskFormDialog({
               )}
             </div>
           )}
-          {mode === "create" && routines && (
+          {mode === "create" && !preset && routines && (
             <div className="flex flex-col gap-3">
               <ChoiceGroup
                 legend="Quand ?"
@@ -408,7 +425,21 @@ export function TaskFormDialog({
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            {mode === "create" ? (
+            {preset ? (
+              <>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={onClose}
+                  className={BUTTON.secondary}
+                >
+                  Annuler
+                </button>
+                <button type="submit" disabled={pending} className={BUTTON.primary}>
+                  Créer la tâche
+                </button>
+              </>
+            ) : mode === "create" ? (
               <>
                 {!scheduled && (
                   <button type="submit" disabled={pending} className={BUTTON.discrete}>

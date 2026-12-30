@@ -54,6 +54,8 @@ export function AgentChatPanel({
   now,
   timeZone,
   onClose,
+  onMakeTask,
+  notice = null,
 }: {
   agent: { name: string; role: string };
   officeName: string;
@@ -64,6 +66,10 @@ export function AgentChatPanel({
   now: number;
   timeZone: string;
   onClose: () => void;
+  /** « En faire une tâche » (#405) ; absent : rien à transformer. */
+  onMakeTask?: () => void;
+  /** Confirmation de la tâche créée. */
+  notice?: string | null;
 }) {
   const [text, setText] = useState("");
   /** Conversation dont la suppression attend confirmation. */
@@ -156,6 +162,11 @@ export function AgentChatPanel({
           </button>
         ) : (
           <>
+            {onMakeTask && screen === "conversation" && !writing && (
+              <button type="button" onClick={onMakeTask} className={BUTTON.discrete}>
+                En faire une tâche
+              </button>
+            )}
             <button type="button" onClick={actions.showHistory} className={BUTTON.discrete}>
               Historique
             </button>
@@ -170,6 +181,10 @@ export function AgentChatPanel({
           </>
         )}
       </div>
+
+      <p role="status" className="px-4 text-sm font-bold text-success empty:hidden">
+        {notice}
+      </p>
 
       {screen === "loading" && (
         <p role="status" className="flex-1 p-6 text-center text-sm font-bold">
