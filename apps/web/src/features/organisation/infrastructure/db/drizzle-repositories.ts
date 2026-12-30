@@ -42,6 +42,7 @@ import {
 import type { ActivityEntry } from "../../domain/activity";
 import type { Agent } from "../../domain/agent";
 import type { AgentGroup } from "../../domain/agent-group";
+import { AMBIANCES, DEFAULT_AMBIANCE } from "../../domain/ambiance";
 import { DEFAULT_AGENT_LIMIT } from "../../domain/agent-limit";
 import type { BreakRoom } from "../../domain/break-room";
 import type { TaskDeliverable } from "../../domain/deliverable";
@@ -176,6 +177,15 @@ export class DrizzleBreakRoomRepository implements BreakRoomRepository {
   }
 }
 
+/**
+ * L'ambiance par défaut peut n'être que le repli d'affichage d'une valeur inconnue (#439) : elle ne
+ * remplace alors pas la valeur enregistrée. Toute autre ambiance choisie est écrite.
+ */
+const keepingUnknownAmbiance = ({ ambiance }: Office) =>
+  ambiance === DEFAULT_AMBIANCE
+    ? sql`CASE WHEN ${inArray(offices.ambiance, [...AMBIANCES])} THEN excluded.ambiance ELSE ${offices.ambiance} END`
+    : ambiance;
+
 export class DrizzleOfficeRepository implements OfficeRepository {
   constructor(
     private readonly db: Database,
@@ -229,7 +239,7 @@ export class DrizzleOfficeRepository implements OfficeRepository {
           .values(row)
           .onConflictDoUpdate({
             target: offices.id,
-            set: withoutIdentity(row),
+            set: { ...withoutIdentity(row), ambiance: keepingUnknownAmbiance(office) },
             // Jamais d'écrasement d'une ligne d'une autre entreprise.
             setWhere: eq(offices.companyId, this.companyId),
           })
