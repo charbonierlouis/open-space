@@ -85,6 +85,7 @@ function App() {
           timeZone="UTC"
           onClose={() => setOpen(false)}
           onMakeTask={() => setForm(true)}
+          makingTask={form}
         />
       )}
       {form && (
@@ -96,7 +97,7 @@ function App() {
           preset={{ agentId: "camille", agentName: "Camille", truncated: false }}
           pending={false}
           error={null}
-          onSubmit={record("submit")}
+          onSubmit={(values) => { record("submit")(values); setForm(false); }}
           onClose={() => setForm(false)}
         />
       )}
@@ -326,6 +327,8 @@ describe.skipIf(!available)("discussion avec un agent : axe-core — Chromium r�
           expect(await violations(page)).toEqual([]);
           await dialog.getByRole("button", { name: "Annuler" }).click();
           await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
+          const focused = () => make.evaluate((el) => el === document.activeElement);
+          await expect.poll(focused).toBe(true);
           expect(await calls()).toEqual([]);
           expect(await page.getByRole("log").count()).toBe(1);
           await make.click();
@@ -333,6 +336,10 @@ describe.skipIf(!available)("discussion avec un agent : axe-core — Chromium r�
           expect(await calls()).toMatchObject([
             { name: "submit", args: [{ title: "Corriger la FAQ", agentId: "camille" }] },
           ]);
+          // Le focus revient au bouton : Échap ferme à nouveau la discussion.
+          await expect.poll(focused).toBe(true);
+          await page.keyboard.press("Escape");
+          await expect.poll(() => page.getByRole("region").count()).toBe(0);
         } finally {
           await page.close();
         }
