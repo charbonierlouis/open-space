@@ -5,6 +5,7 @@ import { ArrowLeftIcon } from "@/shared/ui/icons";
 import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
+import { TaskMessageComposer } from "@/features/agent-sessions/ui/task-message-composer";
 import { BrowserLiveView } from "@/features/agent-sessions/ui/browser-live-view";
 import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
@@ -55,11 +56,14 @@ export function AgentPanel({
   const {
     activities,
     journals,
+    attempts,
     browsers,
     browser,
     permissions,
     linked,
     interrupt,
+    taskMessageAvailability,
+    sendTaskMessage,
     answerPermission,
     requestDispatch,
     usage,
@@ -115,6 +119,10 @@ export function AgentPanel({
     dayLine: day.state.summary ? agentDayLine(agentDay(day.state.summary, agent.id)) : null,
     ...(journal ? { journal } : {}),
   });
+
+  const attemptId = view.current ? attempts[view.current.taskId] : undefined;
+  const messageTarget =
+    view.current && attemptId ? { taskId: view.current.taskId, attemptId } : null;
 
   // Vue du navigateur : le flux n'est demandé que si l'onglet « En direct » est à l'écran.
   const agentBrowser = browsers[agent.id];
@@ -202,6 +210,16 @@ export function AgentPanel({
                         onAnswer={(requestId, allow) => answerPermission(requestId, { allow })}
                       />
                     )
+                  }
+                  composer={
+                    <TaskMessageComposer
+                      key={agent.id}
+                      name={agent.name}
+                      availability={taskMessageAvailability}
+                      target={messageTarget}
+                      entries={journal?.entries ?? []}
+                      onSend={(message) => sendTaskMessage({ agentId: agent.id, ...message })}
+                    />
                   }
                   onViewTasks={onOpenTasks}
                   onAssignTask={onOpenTasks}

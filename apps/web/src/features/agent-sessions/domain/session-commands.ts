@@ -3,6 +3,14 @@ import type { Id } from "@open-space/shared/domain";
 /** Ce que l'utilisateur demande aux sessions des agents. */
 export type SessionCommand =
   | { readonly type: "InterruptAgent"; readonly agentId: Id }
+  /** Ajoute une consigne à la tâche en cours, sans l'interrompre (#421). */
+  | {
+      readonly type: "SendTaskMessage";
+      readonly taskId: Id;
+      readonly attemptId: Id;
+      readonly messageId: Id;
+      readonly text: string;
+    }
   /** Regarder le navigateur de l'agent : la connexion reçoit ses images. */
   | { readonly type: "WatchBrowser"; readonly agentId: Id }
   | { readonly type: "UnwatchBrowser"; readonly agentId: Id }

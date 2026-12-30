@@ -6,6 +6,7 @@ import type {
   BrowserSessionState,
   Id,
   PermissionOutcome,
+  TaskMessageRejectionReason,
 } from "@open-space/shared/domain";
 
 /** Demande d'autorisation d'un agent (un outil soumis à validation), en attente de réponse. */
@@ -30,6 +31,7 @@ export interface PermissionRequest {
 export interface RunningSession {
   readonly agentId: Id;
   readonly taskId: Id;
+  readonly attemptId?: Id;
   readonly activity: AgentActivity;
   readonly detail?: string;
 }
@@ -68,6 +70,16 @@ export interface BrowserAction {
 }
 
 /** Ce que les sessions des agents signalent, en termes du domaine (jamais de DTO du protocole). */
+export type TaskMessageEvent = {
+  readonly type: "task_message";
+  readonly taskId: Id;
+  readonly messageId: Id;
+} & (
+  | { readonly status: "sending" | "sent"; readonly agentId: Id; readonly text: string }
+  | { readonly status: "read"; readonly agentId: Id }
+  | { readonly status: "rejected"; readonly reason: TaskMessageRejectionReason }
+);
+
 export type SessionEvent =
   | {
       readonly type: "status";
@@ -86,6 +98,9 @@ export type SessionEvent =
       readonly input?: unknown;
     }
   | { readonly type: "message"; readonly agentId: Id; readonly taskId: Id; readonly text: string }
+  /** Suite d'un message de l'utilisateur à un agent en tâche (#421). */
+  | TaskMessageEvent
+  | { readonly type: "task_started"; readonly taskId: Id; readonly attemptId: Id }
   | { readonly type: "permission_requested"; readonly request: PermissionRequest }
   | {
       readonly type: "permission_resolved";

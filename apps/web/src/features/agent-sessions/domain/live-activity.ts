@@ -101,6 +101,8 @@ export function applyToBoard(board: LiveBoard, event: SessionEvent, now: number)
     case "unlinked":
       return {};
     case "tool":
+    case "task_message":
+    case "task_started":
     case "permission_requested":
     case "permission_resolved":
     case "browser_frame":
