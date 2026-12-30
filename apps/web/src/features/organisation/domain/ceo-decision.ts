@@ -1,4 +1,4 @@
-import type { CeoDecision } from "@open-space/shared/domain";
+import type { CeoDecision, Id } from "@open-space/shared/domain";
 import {
   MAX_CEO_REASON_LENGTH,
   MAX_CEO_REFORMULATED_PROMPT_LENGTH,
@@ -161,4 +161,29 @@ export function delegateCeoTask(
     },
     updatedAt: now,
   });
+}
+
+/**
+ * Trace la carte de tâche du CEO acceptée par l'utilisateur (#254) : la tâche compte parmi celles
+ * confiées via le CEO, à l'instant de sa création. Si l'utilisateur a changé d'agent sur la carte,
+ * c'est son choix (`source: "user"`). Sans agent, ou confiée au CEO lui-même, la tâche n'est pas
+ * confiée : elle reste sans décision.
+ */
+export function traceAcceptedProposal(
+  task: Task,
+  assignee: Pick<Agent, "id" | "kind"> | null,
+  proposal: { readonly agentId: Id; readonly reason: string },
+): Task {
+  if (!assignee || isCeoAgent(assignee)) return task;
+  const kept = assignee.id === proposal.agentId;
+  return {
+    ...task,
+    ceoDecision: {
+      agentId: assignee.id,
+      reason: kept ? proposal.reason : USER_CHOICE_REASON,
+      reformulatedPrompt: null,
+      source: kept ? "ceo" : "user",
+      decidedAt: task.createdAt,
+    },
+  };
 }
