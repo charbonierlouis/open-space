@@ -917,7 +917,6 @@ function isProtocolVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1;
 }
 
-/** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
 /** `task.message` (#420) : texte rogné, jamais coupé ; un refus garde de quoi retrouver le message. */
 function parseTaskMessage(data: Record<string, unknown>): ParseResult {
   const { taskId, attemptId, messageId, text } = data;
@@ -943,6 +942,7 @@ function parseTaskMessage(data: Record<string, unknown>): ParseResult {
   };
 }
 
+/** Valide strictement un message brut reçu de l'app (non fiable) et le traduit en commande applicative. */
 export function parseAppCommand(raw: string): ParseResult {
   let data: unknown;
   try {
