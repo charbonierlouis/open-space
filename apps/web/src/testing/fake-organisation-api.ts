@@ -21,7 +21,7 @@ import { delegateCeoTask } from "@/features/organisation/domain/ceo-decision";
 import type { PendingQuestionItem } from "@/features/organisation/application/list-pending-questions";
 import { buildCeoTeam, type CeoTeamMember } from "@/features/organisation/domain/ceo-team";
 import { answerQuestion } from "@/features/organisation/domain/task-question";
-import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "@/features/organisation/domain/dispatch";
 import {
   approveTask,
   assignTask as applyTaskAssignment,
@@ -32,7 +32,7 @@ import {
   retryTask,
   reworkTask,
   updateTask as applyTaskChanges,
-  type AliveSession,
+  type ReportedSession,
   type Task,
   type TaskDraft,
   type TaskView,
@@ -208,7 +208,7 @@ export class FakeOrganisationApi implements OrganisationApi {
   /** Panne de `reconcile`. */
   reconcileFailure: OrganisationApiFailure | null = null;
   /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
-  readonly reconciled: (readonly AliveSession[])[] = [];
+  readonly reconciled: (readonly ReportedSession[])[] = [];
 
   constructor(
     initial: {
@@ -871,8 +871,27 @@ export class FakeOrganisationApi implements OrganisationApi {
     return ok(this.assignable.splice(0, capacity));
   }
 
+  /** Reprises demandées (#423), et configuration que `resumeTask` servira ; absente : refus. */
+  readonly resumeRequests: { taskId: string; capacity: number }[] = [];
+  resumption: Result<TaskResumption, OrganisationApiFailure> | null = null;
+
+  async resumeTask(
+    taskId: string,
+    capacity: number,
+  ): Promise<Result<TaskResumption, OrganisationApiFailure>> {
+    this.resumeRequests.push({ taskId, capacity });
+    return (
+      this.resumption ??
+      err({
+        kind: "rejected",
+        code: "task_not_paused",
+        message: "Cette tâche n'est plus en pause.",
+      })
+    );
+  }
+
   async reconcile(
-    alive: readonly AliveSession[],
+    alive: readonly ReportedSession[],
   ): Promise<Result<{ readonly lost: readonly string[] }, OrganisationApiFailure>> {
     this.reconciled.push(alive);
     return this.reconcileFailure ? err(this.reconcileFailure) : ok({ lost: [...this.lostTaskIds] });

@@ -21,6 +21,8 @@ export type ActivityKind =
   | "task.retried"
   | "task.question"
   | "task.answered"
+  | "task.paused"
+  | "task.resumed"
   | "task.approved"
   | "task.reworked"
   | "task.deleted"
@@ -64,6 +66,8 @@ const LABELS: Record<ActivityKind, string> = {
   "task.retried": "Tâche relancée",
   "task.question": "Question posée",
   "task.answered": "Réponse envoyée",
+  "task.paused": "Tâche mise en pause",
+  "task.resumed": "Tâche reprise",
   "task.approved": "Tâche approuvée",
   "task.reworked": "Tâche à reprendre",
   "task.deleted": "Tâche supprimée",

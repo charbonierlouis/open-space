@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CommandDispatcher, type CommandDispatcherDeps } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertBrowserDeps,
   inertClaudeLoginDeps,
   inertClaudeSignInDeps,
@@ -20,6 +21,7 @@ function setup(over: Partial<CommandDispatcherDeps> = {}) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,

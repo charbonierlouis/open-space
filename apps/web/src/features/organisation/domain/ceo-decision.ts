@@ -152,6 +152,7 @@ export function delegateCeoTask(
     status: "todo",
     failure: null,
     attempt: null,
+    pausedAt: null,
     ceoDecision: {
       agentId: agent.id,
       reason: valid.reason,

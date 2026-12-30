@@ -13,6 +13,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
 } from "./testing/browser-deps";
 
 type Call = [string, ...unknown[]];
@@ -30,6 +31,7 @@ function setup(chatEvents: CeoChatEvent[] = []) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     assignTask: { execute: () => {} },
     interruptAgent: { execute: () => {} },

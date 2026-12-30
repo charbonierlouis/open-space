@@ -202,6 +202,8 @@ const STALE_TASK_CODES: readonly string[] = [
   "task_not_editable",
   "invalid_transition",
   "question_not_pending",
+  "task_not_paused",
+  "no_free_seat",
 ];
 const isStaleTaskChange = (failure: TaskChangeFailure): boolean =>
   failure.kind === "unavailable" ||

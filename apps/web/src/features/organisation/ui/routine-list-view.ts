@@ -93,6 +93,7 @@ const RESULTS: Record<
     tone: "warning",
     skipped: false,
   },
+  paused: { text: "en pause", short: "En pause", tone: "warning", skipped: false },
   failed: { text: "en échec", short: "En échec", tone: "bad", skipped: false },
   skipped_computer_off: {
     text: "Ignorée car l'ordinateur était éteint",

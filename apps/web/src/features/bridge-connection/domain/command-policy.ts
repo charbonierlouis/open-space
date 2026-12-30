@@ -4,6 +4,8 @@ import {
   CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   CLAUDE_LOGIN_PROTOCOL_VERSION,
   CONNECTOR_TRUST_PROTOCOL_VERSION,
+  TASK_MESSAGE_PROTOCOL_VERSION,
+  TASK_PAUSE_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
 } from "@open-space/shared/domain";
 
@@ -23,6 +25,9 @@ const MIN_VERSION_OF_COMMAND: Readonly<Record<string, number>> = {
   "connectors.discover_claude_desktop": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   "connector.import": CLAUDE_DESKTOP_IMPORT_PROTOCOL_VERSION,
   "claude.login": CLAUDE_LOGIN_PROTOCOL_VERSION,
+  "task.message": TASK_MESSAGE_PROTOCOL_VERSION,
+  "task.pause": TASK_PAUSE_PROTOCOL_VERSION,
+  "task.resume": TASK_PAUSE_PROTOCOL_VERSION,
 };
 
 /** La version négociée permet-elle d'envoyer cette commande ? Sans version négociée, seules les commandes de base. */
@@ -105,4 +110,18 @@ export function ceoChatAvailability(state: {
 }): "available" | "offline" | "outdated" {
   if (state.status !== "connected") return "offline";
   return supportsCeoChat(state.negotiatedProtocolVersion) ? "available" : "outdated";
+}
+
+/**
+ * Écrire à un agent en tâche (#421) : `available`, `offline` (ordinateur non relié) ou `outdated`
+ * (assistant trop ancien, avant v33).
+ */
+export function taskMessageAvailability(state: {
+  readonly status: string;
+  readonly negotiatedProtocolVersion: number | null;
+}): "available" | "offline" | "outdated" {
+  if (state.status !== "connected") return "offline";
+  return isCommandAllowedAt("task.message", state.negotiatedProtocolVersion)
+    ? "available"
+    : "outdated";
 }

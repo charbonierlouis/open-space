@@ -12,6 +12,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
 } from "./testing/browser-deps";
 
 const OUTCOME: DiscoveryOutcome = {
@@ -27,6 +28,7 @@ function setup(discover: () => Promise<DiscoveryOutcome> = () => Promise.resolve
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,

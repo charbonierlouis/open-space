@@ -2,18 +2,14 @@ import { taskActivity } from "../domain/activity";
 import type { Agent } from "../domain/agent";
 import type { AgentGroup } from "../domain/agent-group";
 import { dispatchCapacity } from "../domain/agent-limit";
-import { buildOrganisationContext } from "../domain/agent-task-creation";
-import { buildWorkflowContext } from "../domain/agent-workflow-actions";
 import {
   dispatchView,
   selectDispatchable,
   toTaskAssignment,
   type DispatchTask,
-  type StepDispatchState,
   type TaskAssignment,
 } from "../domain/dispatch";
 import type { OrganisationError } from "../domain/errors";
-import type { Office } from "../domain/office";
 import { ok, type Result } from "../domain/result";
 import { claimTask, type Task } from "../domain/task";
 import type { TaskProvenance, WorkflowProvenance } from "../domain/task-prompt";
@@ -22,7 +18,6 @@ import { stepAssignment } from "../domain/workflow-engine";
 import {
   authorToAvoid,
   isAwaitingDispatch,
-  isRunActive,
   stepAgentProblem,
   stepStarted,
   stepUnavailable,
@@ -33,6 +28,7 @@ import { claimWorkflowStep } from "../domain/workflow-task";
 import type { Clock, IdGenerator, OrganisationTransaction, OrganisationUnitOfWork } from "./ports";
 import { materializeDueRoutines } from "./materialize-routines";
 import { recordActivity } from "./record-activity";
+import { stepDispatchState, withOrganisation } from "./session-configuration";
 
 /**
  * Cas d'usage : réserve les tâches à envoyer au bridge (une tentative par tâche) et renvoie leurs
@@ -86,7 +82,7 @@ export class ClaimTasksForDispatch {
         (task): DispatchTask[] => {
           const run = runs.get(task.id);
           const avoidAgentId = run && isAwaitingDispatch(run) ? authorToAvoid(run) : null;
-          return dispatchView({ ...task, avoidAgentId }, stepState(run));
+          return dispatchView({ ...task, avoidAgentId }, stepDispatchState(run));
         },
       );
       const allOffices = await tx.offices.list();
@@ -104,7 +100,7 @@ export class ClaimTasksForDispatch {
         if (!agent || !office) continue;
         const run = await tx.workflowRuns.getActiveByTask(task.id);
         // Revalide sur l'état verrouillé : seul cet état fait foi (la sélection date de la lecture).
-        const view = dispatchView(task, stepState(run ?? undefined));
+        const view = dispatchView(task, stepDispatchState(run ?? undefined));
         if (selectDispatchable(view, [agent], [office], 1, now, groups).length === 0) continue;
         const attemptId = this.ids.newId();
         if (run) {
@@ -115,7 +111,7 @@ export class ClaimTasksForDispatch {
           await tx.workflowRuns.save(started.value);
           const tools = effectiveTools(companyTools, office, agent);
           assignments.push(
-            await this.withOrganisation(
+            await withOrganisation(
               tx,
               stepAssignment(
                 claimedTask,
@@ -141,7 +137,7 @@ export class ClaimTasksForDispatch {
         await tx.tasks.save(claimed.value);
         const tools = effectiveTools(companyTools, office, agent);
         assignments.push(
-          await this.withOrganisation(
+          await withOrganisation(
             tx,
             toTaskAssignment(
               claimed.value,
@@ -212,39 +208,6 @@ export class ClaimTasksForDispatch {
   }
 
   /**
-   * Joint le contexte d'organisation (#212) : équipe, bureaux, profondeur et budget restant de la
-   * tâche, plus le catalogue des workflows et leurs budgets (#213). Rien quand elle ne peut pas créer
-   * de tâche (profondeur maximale, budget épuisé).
-   */
-  private async withOrganisation(
-    tx: OrganisationTransaction,
-    assignment: TaskAssignment,
-    task: Task,
-    agents: readonly Agent[],
-    offices: readonly Office[],
-    workflows: readonly Workflow[],
-    groups: readonly AgentGroup[],
-  ): Promise<TaskAssignment> {
-    const created = await tx.tasks.countCreatedFromSource(task.id);
-    const context = buildOrganisationContext(task, created, agents, offices);
-    if (!context) return assignment;
-    const organisation = {
-      ...context,
-      workflows: buildWorkflowContext(
-        workflows,
-        agents,
-        context.team,
-        {
-          created: await tx.workflows.countCreatedFromSource(task.id),
-          started: await tx.workflowRuns.countStartedFromSource(task.id),
-        },
-        groups,
-      ),
-    };
-    return { ...assignment, organisation };
-  }
-
-  /**
    * Met en pause l'étape en attente dont l'agent ou le groupe ne peut plus la tenir (sous le verrou de la tâche).
    * Renvoie l'exécution en pause, ou `null` si rien n'a changé.
    */
@@ -268,11 +231,4 @@ export class ClaimTasksForDispatch {
     await recordActivity(tx, this.ids, taskActivity("workflow.paused", task, now, problem));
     return paused;
   }
-}
-
-/** État de l'étape d'un workflow actif pour `dispatchView` ; `null` hors workflow ou session en cours. */
-function stepState(run: WorkflowRun | undefined): StepDispatchState {
-  if (!run || !isRunActive(run)) return null;
-  if (isAwaitingDispatch(run)) return "awaiting";
-  return run.status === "paused" ? "paused" : null;
 }

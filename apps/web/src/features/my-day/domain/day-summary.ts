@@ -30,6 +30,8 @@ const SESSION_ENDS: ReadonlySet<string> = new Set([
   "task.completed",
   "task.failed",
   "task.question",
+  // En pause (#423), personne ne travaille ; la reprise ouvre une nouvelle session.
+  "task.paused",
   "task.lost",
   "task.reset",
 ]);
@@ -90,7 +92,8 @@ export function summariseDay(
       else if (record.at >= yesterday) finishedYesterday += 1;
     }
     if (record.taskId === null) continue;
-    if (record.kind === "task.started") open.set(record.taskId, record);
+    if (record.kind === "task.started" || record.kind === "task.resumed")
+      open.set(record.taskId, record);
     else if (SESSION_ENDS.has(record.kind)) {
       const start = open.get(record.taskId);
       if (start) addWork(start, record.at);

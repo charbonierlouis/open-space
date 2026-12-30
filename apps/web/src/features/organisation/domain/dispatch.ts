@@ -14,6 +14,7 @@ import {
   isRunningElsewhere,
   type Task,
 } from "./task";
+import { isPaused } from "./task-pause";
 import { exchangesBlock } from "./task-question";
 
 // Règles de répartition (pures) : quelles tâches à faire partent vers le bridge, dans quelle limite.
@@ -25,16 +26,28 @@ const byAge = (a: Task, b: Task): number =>
 
 /**
  * Tâches qui occupent une place (et leur agent) : en cours, ou qui tournent ailleurs. Une question
- * ouverte (#327) n'a pas de session : elle n'occupe rien. Règle unique, partagée par la répartition et
- * par le tableau des tâches (#412).
+ * ouverte (#327) n'a pas de session : elle n'occupe rien. Une tâche en pause (#423) rend sa place, mais
+ * garde son agent. Règle unique, partagée par la répartition et par le tableau des tâches (#412).
  */
-export const occupiedSeats = <T extends Pick<Task, "status" | "pendingQuestion" | "failure">>(
+export const occupiedSeats = <
+  T extends Pick<Task, "status" | "pendingQuestion" | "failure" | "pausedAt">,
+>(
   tasks: readonly T[],
 ): T[] =>
   tasks.filter(
     (task) =>
-      !isAwaitingAnswer(task) && (task.status === "in_progress" || isRunningElsewhere(task)),
+      !isAwaitingAnswer(task) &&
+      !isPaused(task) &&
+      (task.status === "in_progress" || isRunningElsewhere(task)),
   );
+
+/** Tâches réservées, pas encore démarrées : leur place est déjà prise. */
+const liveClaims = <T extends Task>(tasks: readonly T[], now: number): T[] =>
+  tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
+
+/** Places prises : sessions et réservations. Une reprise après une pause (#423) suit la même règle. */
+export const takenSeats = (tasks: readonly Task[], now: number): number =>
+  occupiedSeats(tasks).length + liveClaims(tasks, now).length;
 
 /** Où en est l'étape du workflow actif d'une tâche : attend la répartition, en pause, ou `null` (session, hors workflow). */
 export type StepDispatchState = "awaiting" | "paused" | null;
@@ -104,12 +117,13 @@ export function selectDispatchable(
   const tasks = allTasks.filter((task) => !isAwaitingAnswer(task));
   // Une tâche qui tourne ailleurs occupe son agent et le budget, comme une tâche en cours.
   const running = occupiedSeats(tasks);
-  const claimed = tasks.filter((task) => task.status === "todo" && isClaimLive(task, now));
-  const budget = capacity - running.length - claimed.length;
+  const claimed = liveClaims(tasks, now);
+  const budget = capacity - takenSeats(tasks, now);
   if (budget <= 0) return [];
 
   const busyAgents = new Set<Id>();
-  for (const task of [...running, ...claimed]) {
+  // En pause (#423) : sa place est libre, mais l'agent reste à sa tâche.
+  for (const task of [...running, ...claimed, ...tasks.filter(isPaused)]) {
     if (task.agentId !== null) busyAgents.add(task.agentId);
   }
   // Un bureau sans projet (#138) n'a aucun dossier où lancer une session : ses tâches attendent.
@@ -252,6 +266,26 @@ export function toAssignedAgent(
     model: agent.model,
   };
 }
+
+/**
+ * Ce que le bridge reçoit pour reprendre une tâche en pause (#423) : comme une affectation, avec les
+ * droits du moment, sans consigne ni sorte d'étape (il garde celles de la session).
+ */
+export type TaskResumption = Omit<TaskAssignment, "prompt" | "stepKind">;
+
+export const toTaskResumption = (
+  task: Task,
+  agent: Agent,
+  office: Pick<Office, "workingDirectory" | "guidelines">,
+  attemptId: Id,
+  tools: readonly ToolRef[],
+): TaskResumption => ({
+  taskId: task.id,
+  attemptId,
+  agent: toAssignedAgent(agent, office),
+  workingDirectory: office.workingDirectory,
+  tools: tools.map(copyTool),
+});
 
 export function toTaskAssignment(
   task: Task,

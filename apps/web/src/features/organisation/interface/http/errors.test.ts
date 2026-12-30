@@ -16,6 +16,8 @@ describe("table code d'erreur → statut HTTP", () => {
       agent_has_open_tasks: 409,
       invalid_transition: 409,
       question_not_pending: 409,
+      task_not_paused: 409,
+      no_free_seat: 409,
       task_not_editable: 409,
       task_in_progress: 409,
       task_claimed: 409,

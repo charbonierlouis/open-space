@@ -8,13 +8,16 @@ import { isBlockingFailure, type Task } from "@/features/organisation/domain/tas
  * composition est seule à connaître les deux contextes.
  */
 export function toAgentFlags(
-  tasks: readonly Pick<Task, "agentId" | "status" | "failure" | "officeId" | "pendingQuestion">[],
+  tasks: readonly Pick<
+    Task,
+    "agentId" | "status" | "failure" | "officeId" | "pendingQuestion" | "pausedAt"
+  >[],
   offices: readonly Pick<Office, "id" | "workingDirectory">[],
   usagePaused: boolean,
 ): Record<string, AgentFlags> {
   const flags: Record<string, AgentFlags> = {};
   const withProject = new Set(offices.filter(hasProject).map((office) => office.id));
-  for (const { agentId, status, failure, officeId, pendingQuestion } of tasks) {
+  for (const { agentId, status, failure, officeId, pendingQuestion, pausedAt } of tasks) {
     if (agentId === null) continue;
     // « En pause » seulement si la tâche repartira seule à la levée de la limite.
     const resumes = withProject.has(officeId) && (failure === null || !isBlockingFailure(failure));
@@ -22,7 +25,9 @@ export function toAgentFlags(
       status === "in_progress"
         ? pendingQuestion !== null
           ? { question: true }
-          : { working: true }
+          : pausedAt !== null
+            ? { pausedByUser: true }
+            : { working: true }
         : status === "review"
           ? { toReview: true }
           : status === "todo" && usagePaused && resumes
