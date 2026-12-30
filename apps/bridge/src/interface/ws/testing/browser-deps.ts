@@ -86,3 +86,8 @@ export const inertConnectorDeps: Pick<
 export const inertAgentActionDeps: Pick<CommandDispatcherDeps, "agentActions"> = {
   agentActions: { answer: () => "ignored" },
 };
+
+/** Discussion avec un agent (#329) inerte. */
+export const inertAgentChatDeps = {
+  chatWithAgent: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },
+};

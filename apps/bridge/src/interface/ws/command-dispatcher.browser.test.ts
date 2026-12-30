@@ -6,6 +6,7 @@ import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertModelDeps,
   inertConnectorDeps,
   inertUpdateDeps,
@@ -45,6 +46,7 @@ function setup(
     ...inertBrowserDeps,
     ...inertClaudeSignInDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     watchBrowser: {
       execute: (watcher, agent, send) => {

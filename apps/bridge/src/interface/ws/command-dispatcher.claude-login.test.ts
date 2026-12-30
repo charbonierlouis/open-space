@@ -8,6 +8,7 @@ import {
   inertBrowserDeps,
   inertClaudeSignInDeps,
   inertDeliverableDeps,
+  inertAgentChatDeps,
   inertDiscoveryDeps,
   inertModelDeps,
   inertConnectorDeps,
@@ -24,6 +25,7 @@ function setup(answer: () => Promise<ClaudeLoginResult>) {
     ...inertConnectorDeps,
     ...inertBrowserDeps,
     ...inertDeliverableDeps,
+    ...inertAgentChatDeps,
     ...inertModelDeps,
     ...inertClaudeSignInDeps,
     startClaudeLogin: {

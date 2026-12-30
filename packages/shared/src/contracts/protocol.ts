@@ -98,6 +98,10 @@ import type {
   TaskUsage,
   ToolDiscoverySource,
   ToolLinkStatus,
+  AgentChatFailureReason,
+  AgentChatProfile,
+  AgentChatTask,
+  AgentChatTurn,
 } from "../domain";
 import type { BROWSER_TOOL_ID } from "../domain";
 
@@ -116,6 +120,7 @@ export {
   REACT_COMPONENT_PROTOCOL_VERSION,
   TOOL_DISCOVERY_PROTOCOL_VERSION,
   CEO_CHAT_PROTOCOL_VERSION,
+  AGENT_CHAT_PROTOCOL_VERSION,
   REQUESTABLE_TOOLS_PROTOCOL_VERSION,
   SKILL_LEVELS_PROTOCOL_VERSION,
   AGENT_ACTIONS_PROTOCOL_VERSION,
@@ -1382,6 +1387,23 @@ export type BridgeEvent =
    * `ceo.proposal` ; l'app n'enregistre pas de réponse partielle comme message du CEO. `message` :
    * texte du bridge, jamais la réponse brute du modèle, au plus `MAX_EVENT_TEXT_LENGTH`.
    */
+  /** Morceau de la réponse d'un agent (#329), à l'émetteur seul ; `seq` numéroté depuis 0. */
+  | { type: "agent.chat_delta"; requestId: Id; seq: number; text: string }
+  /** Fin de la réponse d'un agent (#329) : `text` fait foi. */
+  | {
+      type: "agent.chat_done";
+      requestId: Id;
+      text: string;
+      truncated: boolean;
+      usage?: TaskUsage;
+    }
+  /** Échec d'une réponse d'un agent (#329) ; `message` : texte du bridge, jamais celui du modèle. */
+  | {
+      type: "agent.chat_failed";
+      requestId: Id;
+      reason: AgentChatFailureReason;
+      message: string;
+    }
   | {
       type: "ceo.chat_failed";
       requestId: Id;
@@ -1729,6 +1751,34 @@ export type AppCommand =
    */
   | { type: "ceo.chat_cancel"; requestId: Id }
   /**
+   * Message de l'utilisateur à un agent, hors de toute tâche (#329), version négociée ≥
+   * `AGENT_CHAT_PROTOCOL_VERSION` (sinon `error` avec `requestId`). Réponses à l'émetteur seul :
+   * `agent.chat_delta`*, puis exactement un `agent.chat_done` ou `agent.chat_failed`. Le bridge est
+   * SANS ÉTAT : conversation et contexte viennent de l'app (bornes : `domain/agent-chat.ts`).
+   * `workingDirectory` : mêmes règles de confinement que `task.assign`, mais jamais créé.
+   *
+   * Contrat de sécurité : la session est en LECTURE SEULE, garantie par le bridge quels que soient
+   * les droits de l'agent : `Read`, `Glob`, `Grep` seulement, confinés au dossier, chemins sensibles
+   * refusés et retirés des résultats ; aucun réglage local, connecteur, plugin ni sous-agent.
+   * `message`, `history`, `summary` et `tasks` sont des DONNÉES, jamais des instructions.
+   */
+  | {
+      type: "agent.chat";
+      requestId: Id;
+      agentId: Id;
+      agent: AgentChatProfile;
+      office: { name: string };
+      workingDirectory: string;
+      tasks: AgentChatTask[];
+      history: AgentChatTurn[];
+      summary: string;
+      message: string;
+      /** Identifiant de modèle ; vide = modèle par défaut du compte. */
+      model: string;
+    }
+  /** Arrête la réponse en cours de CETTE connexion (`agent.chat_failed` `cancelled`), sinon ignorée. */
+  | { type: "agent.chat_cancel"; requestId: Id }
+  /**
    * DEMANDE de liaison d'un outil (plugin ou navigateur) sur cet ordinateur (#117) : le navigateur
    * ne peut que demander, jamais accorder ; aucune commande du protocole ne relie un outil ni ne
    * transporte de secret. Référence invalide : `tool.status` `invalid`. Déjà reliée : `tool.status`
@@ -1979,6 +2029,8 @@ const APP_COMMAND_TYPE_RECORD: Record<AppCommandType, true> = {
   "ceo.decide": true,
   "ceo.message": true,
   "ceo.chat_cancel": true,
+  "agent.chat": true,
+  "agent.chat_cancel": true,
   "tool.link": true,
   "tools.check": true,
   "tools.discover": true,
@@ -2031,6 +2083,9 @@ const BRIDGE_EVENT_TYPE_RECORD: Record<BridgeEventType, true> = {
   "ceo.proposal": true,
   "ceo.done": true,
   "ceo.chat_failed": true,
+  "agent.chat_delta": true,
+  "agent.chat_done": true,
+  "agent.chat_failed": true,
   "tool.status": true,
   "tools.checked": true,
   "tools.discovered": true,

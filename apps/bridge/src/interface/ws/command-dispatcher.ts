@@ -1,3 +1,8 @@
+import type { ChatWithAgent } from "../../application/chat-with-agent";
+import type { AgentChatEvent } from "../../domain/agent-chat/events";
+import { supportsAgentChat } from "../../domain/agent-chat/protocol-support";
+import { toAgentChatBridgeEvent } from "./agent-chat-mapper";
+import type { AgentChatCommand } from "./agent-chat-parser";
 import type { ClaudeSignInStatus } from "@open-space/shared/contracts";
 import {
   PROTOCOL_VERSION,
@@ -64,6 +69,7 @@ export interface CommandDispatcherDeps {
   decideCeo: Pick<DecideCeo, "execute" | "reject">;
   /** Discussion avec le CEO (#126) : une réponse à la fois par connexion, à l'émetteur seul. */
   chatWithCeo: Pick<ChatWithCeo, "execute" | "reject" | "cancel">;
+  chatWithAgent: Pick<ChatWithAgent, "execute" | "reject" | "cancel">;
   linkTool: Pick<LinkTool, "execute">;
   checkTools: Pick<CheckTools, "execute">;
   /** Connecteurs et plugins déjà installés dans Claude (#148). */
@@ -175,6 +181,11 @@ export class CommandDispatcher {
         return;
       case "decideCeoInvalid":
         this.deps.decideCeo.reject(command.requestId, command.taskId, command.message);
+        return;
+      case "chatWithAgent":
+      case "chatWithAgentInvalid":
+      case "cancelAgentChat":
+        this.dispatchAgentChat(command, reply, context);
         return;
       case "chatWithCeo":
       case "chatWithCeoInvalid":
@@ -518,6 +529,32 @@ export class CommandDispatcher {
         return;
       case "cancelCeoChat":
         this.deps.chatWithCeo.cancel(context.connectionId, command.requestId, emit);
+        return;
+    }
+  }
+
+  /** Discussion avec un agent (#329) : réponses à l'émetteur seul. */
+  private dispatchAgentChat(
+    command: AgentChatCommand,
+    reply: (event: BridgeEvent) => void,
+    context: ConnectionContext,
+  ): void {
+    const requestId =
+      command.kind === "chatWithAgent" ? command.request.requestId : command.requestId;
+    if (!supportsAgentChat(context.protocolVersion ?? PROTOCOL_VERSION)) {
+      reply({ type: "error", message: "type de commande inconnu", requestId });
+      return;
+    }
+    const emit = (event: AgentChatEvent) => reply(toAgentChatBridgeEvent(event));
+    switch (command.kind) {
+      case "chatWithAgent":
+        void this.deps.chatWithAgent.execute(context.connectionId, command.request, emit);
+        return;
+      case "chatWithAgentInvalid":
+        this.deps.chatWithAgent.reject(command.requestId, command.message, emit);
+        return;
+      case "cancelAgentChat":
+        this.deps.chatWithAgent.cancel(context.connectionId, command.requestId, emit);
         return;
     }
   }

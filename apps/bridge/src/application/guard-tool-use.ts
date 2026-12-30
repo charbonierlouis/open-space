@@ -71,9 +71,9 @@ function relativeSegments(fs: WorkspaceFileSystem, cwd: string, target: string):
 }
 
 /** Refus définitif si un outil fichier vise un chemin hors du dossier de travail, sinon `null`. */
-function checkConfinement(
+export function checkConfinement(
   fs: WorkspaceFileSystem,
-  options: ToolGuardOptions,
+  options: Pick<ToolGuardOptions, "cwd">,
   toolName: string,
   input: unknown,
 ): ToolDenial | null {

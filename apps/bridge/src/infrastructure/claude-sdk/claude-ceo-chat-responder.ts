@@ -1,4 +1,4 @@
-import { query, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Query } from "@anthropic-ai/claude-agent-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,21 +18,8 @@ import { createCeoChatServer } from "./ceo-chat-server";
 import { buildCeoChatOptions, buildCeoChatPrompt } from "./ceo-chat-session-options";
 import type { QueryFn } from "./claude-agent-session-launcher";
 import { usageOf } from "./result-usage";
-import { mapSdkMessage, resultErrorDetail, type RateLimitState } from "./sdk-message-mapper";
-
-/** Texte des blocs `text` d'un message d'assistant (la réflexion et les appels d'outil sont ignorés). */
-function textOf(message: Extract<SDKMessage, { type: "assistant" }>): string {
-  return (message.message.content as unknown as Array<Record<string, unknown>>)
-    .filter((block) => block.type === "text" && typeof block.text === "string")
-    .map((block) => block.text as string)
-    .join("");
-}
-
-/** Message du fil principal (pas d'un sous-agent). */
-const isMainThread = (message: SDKMessage): boolean =>
-  !("parent_tool_use_id" in message) ||
-  message.parent_tool_use_id === null ||
-  message.parent_tool_use_id === undefined;
+import { relayReply } from "./reply-stream";
+import { resultErrorDetail } from "./sdk-message-mapper";
 
 /**
  * Adapter du port `CeoChatResponder` : une réponse = un appel à `query()` du Claude Agent SDK, dans
@@ -123,59 +110,20 @@ export class ClaudeCeoChatResponder implements CeoChatResponder {
     hooks: CeoChatHooks,
     hasProposal: () => boolean,
   ): Promise<CeoChatOutcome> {
-    const rateLimits: RateLimitState = {};
-    /** Début d'un tour de parole : le texte suivant est séparé du précédent par un paragraphe. */
-    let newTurn = true;
-    let emitted = false;
-    /** Le tour en cours a déjà été relayé par le flux partiel. */
-    let streamed = false;
-    const relay = (text: string) => {
-      if (text === "") return;
-      hooks.onText(newTurn && emitted ? `\n\n${text}` : text);
-      newTurn = false;
-      emitted = true;
-    };
-
-    for await (const message of q) {
-      if (
-        mapSdkMessage(message, rateLimits).some(
-          (m) => m.kind === "failed" && m.reason === "usage_limit",
-        )
-      ) {
-        throw new CeoChatUsageLimitError();
-      }
-      if (!isMainThread(message)) continue;
-      if (message.type === "stream_event") {
-        const event = message.event as { type?: string; delta?: { type?: string; text?: unknown } };
-        if (event.type === "message_start") {
-          newTurn = true;
-          streamed = false;
-        } else if (
-          event.type === "content_block_delta" &&
-          event.delta?.type === "text_delta" &&
-          typeof event.delta.text === "string"
-        ) {
-          relay(event.delta.text);
-          streamed = true;
-        }
-      } else if (message.type === "assistant") {
-        if (!streamed) relay(textOf(message));
-        newTurn = true;
-        streamed = false;
-      } else if (message.type === "result") {
-        if (message.subtype === "error_max_turns" && (emitted || hasProposal())) {
-          // Trop de tours : le texte déjà relayé et la proposition acceptée sont rendus, coupés.
-          const usage = usageOf(message);
-          return { truncated: true, ...(usage ? { usage } : {}) };
-        }
-        if (message.subtype !== "success" || message.is_error) {
-          if (isNotSignedInText(resultErrorDetail(message))) throw new ClaudeNotSignedInError();
-          throw new Error(`la session du CEO a échoué (${message.subtype})`);
-        }
-        const usage = usageOf(message);
-        return usage ? { usage } : {};
-      }
+    const { result, emitted } = await relayReply(q, {
+      onText: (text) => hooks.onText(text),
+      usageLimitError: () => new CeoChatUsageLimitError(),
+    });
+    if (result.subtype === "error_max_turns" && (emitted || hasProposal())) {
+      // Trop de tours : le texte déjà relayé et la proposition acceptée sont rendus, coupés.
+      const usage = usageOf(result);
+      return { truncated: true, ...(usage ? { usage } : {}) };
     }
-    throw new Error("la session du CEO s'est terminée sans résultat");
+    if (result.subtype !== "success" || result.is_error) {
+      if (isNotSignedInText(resultErrorDetail(result))) throw new ClaudeNotSignedInError();
+      throw new Error(`la session du CEO a échoué (${result.subtype})`);
+    }
+    const usage = usageOf(result);
+    return usage ? { usage } : {};
   }
 }

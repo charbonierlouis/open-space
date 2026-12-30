@@ -237,8 +237,12 @@
  *    (`AGENT_QUESTIONS_PROTOCOL_VERSION`) : un bridge v32 n'offre l'outil qu'à une tâche confiée par un
  *    site v32, et n'envoie (ni ne rejoue) l'événement à une connexion plus ancienne.
  *    `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v33 (#329) : discussion avec un agent, hors de toute tâche, en lecture seule. Commandes
+ *    `agent.chat` et `agent.chat_cancel` ; événements `agent.chat_delta`, `agent.chat_done` et
+ *    `agent.chat_failed`, à l'émetteur seul. Ajout pur, négocié (`AGENT_CHAT_PROTOCOL_VERSION`) : un
+ *    site v33 ne les envoie qu'à un bridge v33. `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -465,3 +469,6 @@ export type RejectionReason =
    * bon (anti-force brute). Un nouveau code s'affiche dans le terminal à la fin du verrouillage.
    */
   | "too_many_attempts";
+
+/** Première version qui parle `agent.chat` (#329). */
+export const AGENT_CHAT_PROTOCOL_VERSION = 33;
