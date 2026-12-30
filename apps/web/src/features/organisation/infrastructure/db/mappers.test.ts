@@ -100,6 +100,7 @@ const taskRow = {
   feedback: null,
   reviewedResult: null,
   reviewedResultTruncated: false,
+  pausedAt: null,
   pendingQuestion: null,
   exchanges: [],
   ceoDecision: null,

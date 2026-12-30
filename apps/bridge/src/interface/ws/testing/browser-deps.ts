@@ -92,6 +92,16 @@ export const inertAgentActionDeps: Pick<CommandDispatcherDeps, "agentActions"> =
   agentActions: { answer: () => "ignored" },
 };
 
+/** Message, pause et reprise d'une tâche (#420, #422) sans effet, pour les tests du dispatcher qui n'en parlent pas. */
+export const inertTaskMessageDeps: Pick<
+  CommandDispatcherDeps,
+  "sendTaskMessage" | "pauseTask" | "resumeTask"
+> = {
+  sendTaskMessage: { execute: () => null },
+  pauseTask: { execute: () => null },
+  resumeTask: { execute: () => null },
+};
+
 /** Discussion avec un agent (#329) inerte. */
 export const inertAgentChatDeps = {
   chatWithAgent: { execute: () => Promise.resolve(), reject: () => {}, cancel: () => {} },

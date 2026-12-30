@@ -12,6 +12,7 @@ import {
   agentDto,
   agentGroupDto,
   assignmentDto,
+  resumptionDto,
   breakRoomDto,
   ceoTeamDto,
   companyDto,
@@ -81,6 +82,7 @@ import {
   parseToolId,
   parseWorkflowId,
   reconcileSchema,
+  resumeSchema,
   routineCreateSchema,
   routineHistoryQuerySchema,
   routineRunSchema,
@@ -1030,6 +1032,27 @@ export const answerTaskQuestion = (
     if (!body.ok) return body.response;
     return respond(await cases.answerTaskQuestion.execute(id.value, body.value), (task) =>
       jsonResponse(200, { task: taskDto(task) }),
+    );
+  });
+
+/**
+ * `POST /api/tasks/:id/resume` `{ capacity }` : reprend une tâche en pause (#423) et renvoie la
+ * configuration actuelle de son agent, pour `task.resume`. 409 `task_not_paused`, ou `no_free_seat` si
+ * toutes les places sont prises (la tâche reste en pause).
+ */
+export const resumePausedTask = (
+  request: Request,
+  deps: OrganisationHttpDeps,
+  params: { taskId: string },
+) =>
+  handle(request, deps, async (cases) => {
+    const id = pathId(params.taskId);
+    if (!id.ok) return id.response;
+    const body = await validateBody(request, resumeSchema);
+    if (!body.ok) return body.response;
+    return respond(
+      await cases.resumePausedTask.execute(id.value, body.value.capacity),
+      (resumption) => jsonResponse(200, { resumption: resumptionDto(resumption) }),
     );
   });
 

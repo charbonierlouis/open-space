@@ -237,6 +237,15 @@ describe("sans session : chaque route répond 401 et n'écrit rien", () => {
         ),
     ],
     [
+      "POST /api/tasks/:id/resume",
+      (d) =>
+        handlers.resumePausedTask(
+          request(`/api/tasks/${UNKNOWN}/resume`, "POST", { capacity: 1 }),
+          d,
+          { taskId: UNKNOWN },
+        ),
+    ],
+    [
       "POST /api/tasks/:id/ceo-assignment",
       (d) =>
         handlers.assignTaskFromCeo(
@@ -818,6 +827,9 @@ describe("B face aux données de A : jamais de lecture, de modification ni de su
         deps,
         { taskId: task },
       ),
+      await handlers.resumePausedTask(call(`${path}/resume`, "POST", { capacity: 1 }), deps, {
+        taskId: task,
+      }),
       await handlers.answerTaskQuestion(
         call(`${path}/answer`, "POST", { attemptId: task, answer: "x" }),
         deps,

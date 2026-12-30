@@ -6,6 +6,10 @@ import { FOCUS_RING } from "@/shared/ui/focus-ring";
 import { BUTTON } from "@/shared/ui/button";
 import { AgentLivePanel } from "@/features/agent-sessions/ui/agent-live-panel";
 import { agentLiveView, confirmInterrupt } from "@/features/agent-sessions/ui/agent-live-view";
+import { TaskPauseButton, TaskPauseNotice } from "@/features/agent-sessions/ui/task-pause-control";
+import { taskPauseView } from "@/features/agent-sessions/ui/task-pause-view";
+import { TaskMessageComposer } from "@/features/agent-sessions/ui/task-message-composer";
+import { messageTask } from "@/features/agent-sessions/ui/task-message-view";
 import { BrowserLiveView } from "@/features/agent-sessions/ui/browser-live-view";
 import { browserView } from "@/features/agent-sessions/ui/browser-view";
 import { AgentTabs } from "@/features/agent-sessions/ui/agent-tabs";
@@ -16,6 +20,7 @@ import { hasProject } from "@/features/organisation/domain/office";
 import type { Agent } from "@/features/organisation/domain/agent";
 import { AgentDeliverables } from "@/features/organisation/ui/agent-deliverables";
 import { isAwaitingAnswer } from "@/features/organisation/domain/task";
+import { isPaused } from "@/features/organisation/domain/task-pause";
 import { QuestionThreadCard } from "@/features/organisation/ui/question-thread-card";
 import { questionThreads } from "@/features/organisation/ui/task-question-view";
 import { useOrganisation } from "@/features/organisation/ui/organisation-provider";
@@ -67,11 +72,18 @@ export function AgentPanel({
   const {
     activities,
     journals,
+    attempts,
+    pauses,
+    taskPauseSupported,
+    pauseTask,
+    resumeTask,
     browsers,
     browser,
     permissions,
     linked,
     interrupt,
+    taskMessageAvailability,
+    sendTaskMessage,
     answerPermission,
     requestDispatch,
     usage,
@@ -128,6 +140,7 @@ export function AgentPanel({
           ? { notStarted: true }
           : {}),
         ...(isAwaitingAnswer(task) ? { awaitingAnswer: true } : {}),
+        ...(isPaused(task) ? { paused: true } : {}),
       };
     });
   }, [tasks, runs]);
@@ -140,12 +153,28 @@ export function AgentPanel({
     tasks: panelTasks,
     activity,
     linked,
+    pauses,
     now: now,
     // Limite d'utilisation atteinte (#15) : l'agent attend la remise à zéro ; part du jour au pied.
     paused: usage.state.pause !== null,
     dayLine: day.state.summary ? agentDayLine(agentDay(day.state.summary, agent.id)) : null,
     ...(journal ? { journal } : {}),
   });
+
+  const currentTask = messageTask(view.current, attempts);
+  const attemptId = currentTask?.attemptId;
+  const pauseTarget = currentTask && attemptId ? { taskId: currentTask.taskId, attemptId } : null;
+
+  // Pause (#423) : seulement pour une tâche dont la tentative est connue.
+  const pause = view.current
+    ? taskPauseView({
+        ...pauses[view.current.taskId],
+        name: agent.name,
+        phase: view.current.phase,
+        supported: taskPauseSupported,
+        linked,
+      })
+    : null;
 
   // Vue du navigateur : le flux n'est demandé que si l'onglet « En direct » est à l'écran.
   const agentBrowser = browsers[agent.id];
@@ -265,6 +294,30 @@ export function AgentPanel({
                           onAnswer={(requestId, allow) => answerPermission(requestId, { allow })}
                         />
                       )
+                    }
+                    composer={
+                      <>
+                        {pause && <TaskPauseNotice view={pause} />}
+                        <TaskMessageComposer
+                          key={agent.id}
+                          name={agent.name}
+                          availability={taskMessageAvailability}
+                          task={currentTask}
+                          paused={view.current?.phase === "paused"}
+                          entries={journal?.entries ?? []}
+                          onSend={(message) => sendTaskMessage({ agentId: agent.id, ...message })}
+                          actions={
+                            pause &&
+                            pauseTarget && (
+                              <TaskPauseButton
+                                view={pause}
+                                onPause={() => pauseTask(pauseTarget)}
+                                onResume={() => resumeTask(pauseTarget.taskId)}
+                              />
+                            )
+                          }
+                        />
+                      </>
                     }
                     onViewTasks={onOpenTasks}
                     onAssignTask={onOpenTasks}

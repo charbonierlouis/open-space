@@ -74,11 +74,11 @@ describe("schémas dispatch et reconcile", () => {
   it("refuse une clé inconnue", () => {
     expect(dispatchSchema.safeParse({ capacity: 1, extra: 1 }).success).toBe(false);
   });
-  it("reconcile : accepte 0 à 64 sessions vivantes, uuid obligatoires", () => {
+  it("reconcile : accepte 0 à 256 sessions vivantes, uuid obligatoires", () => {
     const entry = { taskId: TASK, attemptId: ATTEMPT };
     expect(reconcileSchema.safeParse({ alive: [] }).success).toBe(true);
-    expect(reconcileSchema.safeParse({ alive: Array(64).fill(entry) }).success).toBe(true);
-    expect(reconcileSchema.safeParse({ alive: Array(65).fill(entry) }).success).toBe(false);
+    expect(reconcileSchema.safeParse({ alive: Array(256).fill(entry) }).success).toBe(true);
+    expect(reconcileSchema.safeParse({ alive: Array(257).fill(entry) }).success).toBe(false);
     expect(reconcileSchema.safeParse({ alive: [{ ...entry, taskId: "x" }] }).success).toBe(false);
     expect(reconcileSchema.safeParse({ alive: [{ ...entry, attemptId: "x" }] }).success).toBe(
       false,
@@ -268,7 +268,7 @@ describe("POST /api/tasks/reconcile", () => {
     ["alive non tableau", { alive: "x" }],
     ["taskId non UUID", { alive: [{ taskId: "x", attemptId: ATTEMPT }] }],
     ["attemptId non UUID", { alive: [{ taskId: TASK, attemptId: "x" }] }],
-    ["plus de 64 sessions", { alive: Array(65).fill({ taskId: TASK, attemptId: ATTEMPT }) }],
+    ["plus de 256 sessions", { alive: Array(257).fill({ taskId: TASK, attemptId: ATTEMPT }) }],
   ])("répond 400 pour %s", async (_label, body) => {
     const { reconcile } = await setup(lostTask);
     expect((await reconcile(body)).status).toBe(400);

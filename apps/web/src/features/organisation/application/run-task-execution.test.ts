@@ -18,6 +18,7 @@ import {
 import { DispatchTasks } from "./dispatch-tasks";
 import { ReconcileTaskExecution } from "./reconcile-task-execution";
 import { RelayTaskLifecycle } from "./relay-task-lifecycle";
+import { ResumeTaskExecution } from "./resume-task-execution";
 import { RunTaskExecution } from "./run-task-execution";
 import { SerialQueue } from "./serial-queue";
 import { StartWorkflowRun } from "./start-workflow-run";
@@ -44,12 +45,14 @@ function tab(api: FakeOrganisationApi) {
   let reloads = 0;
   const reload = async () => void (reloads += 1);
   const relay = new RelayTaskLifecycle(api, reload, queue, scheduler);
+  const dispatch = new DispatchTasks(api, link, scheduler, queue);
   const run = new RunTaskExecution(
     link,
     relay,
     new ReconcileTaskExecution(api, reload, relay),
-    new DispatchTasks(api, link, scheduler, queue),
+    dispatch,
     queue,
+    new ResumeTaskExecution(api, link, relay, queue, reload, () => dispatch.announcedCapacity()),
   );
   const stop = run.start();
   /** Fait passer `ms` de temps virtuel par pas d'une seconde (les rejeux s'enchaînent entre deux pas). */
@@ -506,6 +509,25 @@ describe("RunTaskExecution : sessions vivantes annoncées à la répartition (#4
     await flush();
     expect(api.claimAlive.at(-1)).toEqual([session("t2")]);
   });
+
+  it("garde une tâche en pause : l'ordinateur tient encore sa session (#423)", async () => {
+    const t = await linked({ running: [running("t1")] });
+    t.link.emit({ type: "paused", ...running("t1") });
+    await flush();
+    expect(api.claimAlive.at(-1)).toEqual([session("t1")]);
+  });
+
+  it.each([false, true])(
+    "annonce les tâches en pause de l'instantané (rejoué : %s)",
+    async (replayed) => {
+      const t = await linked({
+        running: [running("t1")],
+        paused: [running("t2")],
+        ...(replayed ? { replayed } : {}),
+      });
+      expect(await t.announced()).toEqual([session("t2"), session("t1")]);
+    },
+  );
 
   it("un snapshot rejoué initialise la liste", async () => {
     const t = tab(api);

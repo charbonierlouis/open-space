@@ -53,6 +53,7 @@ import {
   currentTasks,
   dropDecision,
   reconcileOfficeFilter,
+  resetDialog,
   taskBoardView,
   TASKS_TRUNCATED_NOTICE,
   TASKS_UNAVAILABLE_DETAIL,
@@ -1031,17 +1032,13 @@ export function TaskBoard({
 
       {overlay.kind === "confirm" && overlayTask && (
         <TaskConfirmDialog
-          title={
-            overlay.what === "delete"
-              ? `Supprimer « ${overlayTask.title} » ?`
-              : `Remettre « ${overlayTask.title} » à faire ?`
-          }
-          body={
-            overlay.what === "delete"
-              ? "La tâche disparaît du tableau, avec son résultat. Cette action est définitive."
-              : `À utiliser seulement si ${agentName(overlayTask.agentId)} semble bloqué. La tâche repart dans « À faire » et ${overlayTask.groupId === null ? "lui sera confiée de nouveau" : "le premier agent libre du groupe la prendra"}. Si le travail continuait malgré tout sur l'ordinateur, elle attendra sa fin sans être lancée en double.`
-          }
-          keepLabel={overlay.what === "delete" ? "Garder la tâche" : "Laisser en cours"}
+          {...(overlay.what === "delete"
+            ? {
+                title: `Supprimer « ${overlayTask.title} » ?`,
+                body: "La tâche disparaît du tableau, avec son résultat. Cette action est définitive.",
+                keepLabel: "Garder la tâche",
+              }
+            : resetDialog(overlayTask, agentName(overlayTask.agentId)))}
           confirmLabel={overlay.what === "delete" ? "Supprimer" : "Remettre à faire"}
           pending={busy}
           error={dialogError}

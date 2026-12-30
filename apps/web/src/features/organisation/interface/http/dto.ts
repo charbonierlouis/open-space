@@ -7,7 +7,7 @@ import type { Conversation, ConversationMessage } from "../../domain/conversatio
 import type { Company } from "../../domain/company";
 import type { Agent } from "../../domain/agent";
 import type { AgentGroup } from "../../domain/agent-group";
-import type { TaskAssignment } from "../../domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "../../domain/dispatch";
 import type { RecruitmentProfile } from "../../domain/recruitment-catalogue";
 import type { CompanyTemplate } from "../../domain/company-template";
 import { findRecruitmentProfile } from "../../domain/recruitment-catalogue";
@@ -127,6 +127,8 @@ export const taskDto = (task: Task) => ({
   feedback: task.feedback,
   reviewedResult: task.reviewedResult,
   reviewedResultTruncated: task.reviewedResultTruncated,
+  /** Mise en pause par l'utilisateur (#423, ms epoch), ou `null`. */
+  pausedAt: task.pausedAt,
   /** Question de l'agent (#327) qui attend une réponse : `{ text, askedAt, attemptId }`, ou `null`. */
   pendingQuestion: task.pendingQuestion === null ? null : { ...task.pendingQuestion },
   /** Questions déjà répondues (#260), de la plus ancienne à la plus récente. */
@@ -186,6 +188,9 @@ export const deliverableDto = (deliverable: TaskDeliverable) => ({
 /** Forme exacte attendue par le bridge : `task.assign` sans son `type` (vérifié à la compilation). */
 type TaskAssignWire = Omit<Extract<AppCommand, { type: "task.assign" }>, "type">;
 
+/** Forme exacte de `task.resume` sans son `type` (vérifié à la compilation). */
+type TaskResumeWire = Omit<Extract<AppCommand, { type: "task.resume" }>, "type">;
+
 /**
  * Affectation renvoyée au navigateur : la forme de `task.assign`, outils effectifs de l'agent
  * compris (#116). Le navigateur les relit en `ToolRef` (champs à plat) ; ils sont déjà conformes aux
@@ -194,6 +199,15 @@ type TaskAssignWire = Omit<Extract<AppCommand, { type: "task.assign" }>, "type">
 export const assignmentDto = (
   assignment: TaskAssignment,
 ): TaskAssignWire & { tools: SessionToolRef[] } => ({
+  ...resumptionDto(assignment),
+  prompt: assignment.prompt,
+  ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
+});
+
+/** Reprise d'une tâche en pause (#423) : l'affectation, sans consigne ni sorte d'étape. */
+export const resumptionDto = (
+  assignment: TaskResumption,
+): TaskResumeWire & { tools: SessionToolRef[] } => ({
   taskId: assignment.taskId,
   attemptId: assignment.attemptId,
   agent: {
@@ -211,8 +225,6 @@ export const assignmentDto = (
     model: assignment.agent.model,
   },
   workingDirectory: assignment.workingDirectory,
-  prompt: assignment.prompt,
-  ...(assignment.stepKind !== undefined && { stepKind: assignment.stepKind }),
   ...(assignment.organisation !== undefined && {
     organisation: {
       offices: assignment.organisation.offices.map((office) => ({ ...office })),

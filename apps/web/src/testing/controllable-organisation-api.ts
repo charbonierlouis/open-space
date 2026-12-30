@@ -19,8 +19,8 @@ import type { CapabilityLevels } from "@/features/organisation/domain/tool-polic
 import type { ModelChoice } from "@/features/organisation/domain/model-choice";
 import type { PendingQuestionItem } from "@/features/organisation/application/list-pending-questions";
 import type { CeoTeamMember } from "@/features/organisation/domain/ceo-team";
-import type { TaskAssignment } from "@/features/organisation/domain/dispatch";
-import type { AliveSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
+import type { TaskAssignment, TaskResumption } from "@/features/organisation/domain/dispatch";
+import type { ReportedSession, TaskDraft, TaskView } from "@/features/organisation/domain/task";
 import type { TaskLifecycleEvent } from "@/features/organisation/domain/task-lifecycle";
 import type { BreakRoom } from "@/features/organisation/domain/break-room";
 import type { FloorSlot } from "@/features/organisation/domain/floor-slot";
@@ -72,7 +72,7 @@ export class ControllableOrganisationApi implements OrganisationApi {
   /** Événements relayés, dans l'ordre. */
   readonly relayRequests: TaskLifecycleEvent[] = [];
   /** Listes de sessions vivantes rapportées à `reconcile`, dans l'ordre. */
-  readonly reconcileRequests: (readonly AliveSession[])[] = [];
+  readonly reconcileRequests: (readonly ReportedSession[])[] = [];
   /** Révisions d'agent reçues (identifiant et demande), dans l'ordre. */
   readonly reviseRequests: { id: string; revision: AgentRevisionRequest }[] = [];
   /** Renvois d'agent reçus (identifiants), dans l'ordre. */
@@ -214,7 +214,13 @@ export class ControllableOrganisationApi implements OrganisationApi {
     return call.promise;
   }
 
-  reconcile(alive: readonly AliveSession[]): Promise<Reply<{ readonly lost: readonly string[] }>> {
+  resumeTask(taskId: string, capacity: number): Promise<Reply<TaskResumption>> {
+    return this.taskCall("resumeTask", taskId, { capacity }) as never;
+  }
+
+  reconcile(
+    alive: readonly ReportedSession[],
+  ): Promise<Reply<{ readonly lost: readonly string[] }>> {
     this.reconcileRequests.push(alive);
     const call = deferred<Reply<{ readonly lost: readonly string[] }>>();
     this.reconciliations.push(call);

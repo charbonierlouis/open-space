@@ -149,6 +149,8 @@ export type Task = Readonly<SharedTask> &
     readonly usage: TaskUsage | null;
     /** Réservation ou exécution en cours ; `null` quand la tâche n'est confiée à personne. */
     readonly attempt: TaskAttempt | null;
+    /** Mise en pause par l'utilisateur (#423, voir `task-pause`) ; toujours `null` sans tentative en cours. */
+    readonly pausedAt: number | null;
     /**
      * Retour de la dernière relecture (`reworkTask`) : consigne ajoutée au prompt de la session
      * suivante. Conservé jusqu'à la validation (`approveTask`) ou remplacé au `rework` suivant.
@@ -234,7 +236,7 @@ export const isRunningElsewhere = (task: Pick<Task, "status" | "failure">): bool
 export const isAwaitingAnswer = (task: Pick<Task, "pendingQuestion">): boolean =>
   task.pendingQuestion !== null;
 
-/** Une session de l'agent tourne pour cette tâche : en cours, et pas suspendue à une réponse. */
+/** Une session de l'agent tourne ou est en pause (#423) pour cette tâche : elle est à lui, il est pris. */
 export const isWorkedOn = (task: Pick<Task, "status" | "pendingQuestion">): boolean =>
   task.status === "in_progress" && !isAwaitingAnswer(task);
 
@@ -356,6 +358,7 @@ export function createTask(
     failure: null,
     usage: null,
     attempt: null,
+    pausedAt: null,
     feedback: null,
     reviewedResult: null,
     reviewedResultTruncated: false,
@@ -543,7 +546,7 @@ export function validateUsage(
 }
 
 /** Même agent et même tentative : l'événement vient de l'exécution que l'app a confiée. */
-const ownsAttempt = (task: Task, agentId: Id, attemptId: Id): boolean =>
+export const ownsAttempt = (task: Task, agentId: Id, attemptId: Id): boolean =>
   task.agentId === agentId && task.attempt?.id === attemptId;
 
 /**
@@ -636,6 +639,7 @@ export function startTask(
     resultTruncated: false,
     usage: null,
     attempt: { id: attemptId, claimedAt: now },
+    pausedAt: null,
     updatedAt: now,
   });
 }
@@ -664,6 +668,7 @@ export function completeTask(
     // La session a abouti : un motif « tourne ailleurs » (ou un refus passager) n'a plus lieu d'être.
     failure: null,
     attempt: null,
+    pausedAt: null,
     updatedAt: now,
   });
 }
@@ -698,6 +703,7 @@ export function failTask(
     failure,
     usage: usage.value,
     attempt: null,
+    pausedAt: null,
     updatedAt: now,
   });
 }
@@ -800,6 +806,7 @@ export function resetTask(task: Task, now: number): Result<Task, OrganisationErr
         ...releaseToGroup(task),
         status: "todo",
         attempt: null,
+        pausedAt: null,
         pendingQuestion: null,
         updatedAt: now,
       })
@@ -817,6 +824,7 @@ export function loseTask(task: Task, now: number): Result<Task, OrganisationErro
         ...task,
         status: "todo",
         attempt: null,
+        pausedAt: null,
         failure: {
           kind: "lost",
           message: LOST_SESSION_MESSAGE,
@@ -844,6 +852,11 @@ export function retryTask(task: Task, now: number): Result<Task, OrganisationErr
 export interface AliveSession {
   readonly taskId: Id;
   readonly attemptId: Id;
+}
+
+/** Session rapportée par le bridge pour la réconciliation : au travail, ou en pause (#423). */
+export interface ReportedSession extends AliveSession {
+  readonly paused?: boolean;
 }
 
 /**

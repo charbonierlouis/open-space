@@ -1,4 +1,4 @@
-import type { TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
+import type { Id, TaskFailureReason, TaskUsage } from "@open-space/shared/domain";
 import type { LimitReading } from "../usage/claude-usage";
 
 /** Ce que dit l'agent. */
@@ -51,6 +51,18 @@ export interface RateLimitObserved {
   readings: LimitReading[];
 }
 
+/** L'agent a lu un message de l'utilisateur (#420). */
+export interface UserMessageRead {
+  kind: "message_read";
+  messageId: Id;
+}
+
 /** Message d'une session d'agent, exprimé en termes du domaine (jamais en `SDKMessage`). */
 export type SessionMessage =
-  AgentText | ToolUse | ToolResults | SessionCompleted | SessionFailed | RateLimitObserved;
+  | AgentText
+  | ToolUse
+  | ToolResults
+  | SessionCompleted
+  | SessionFailed
+  | RateLimitObserved
+  | UserMessageRead;

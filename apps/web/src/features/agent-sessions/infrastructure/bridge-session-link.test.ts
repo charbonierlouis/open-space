@@ -231,7 +231,9 @@ describe("BridgeSessionLink", () => {
           type: "snapshot",
           snapshot: {
             capacity: 2,
-            running: [{ agentId: "a1", taskId: "t1", activity: "thinking", detail: "…" }],
+            running: [
+              { agentId: "a1", taskId: "t1", attemptId: "x", activity: "thinking", detail: "…" },
+            ],
           },
         },
       ]);
@@ -256,8 +258,7 @@ describe("BridgeSessionLink", () => {
       expect(events).toEqual([]);
     });
 
-    it("ignore les messages sans rapport (task.started, error, inconnus)", () => {
-      channel.receive({ type: "task.started", taskId: "t1", agentId: "a1", attemptId: "x" });
+    it("ignore les messages sans rapport (error, inconnus)", () => {
       channel.receive({ type: "error", message: "oups" });
       channel.receive({ type: "autre" });
       expect(events).toEqual([]);

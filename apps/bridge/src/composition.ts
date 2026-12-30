@@ -527,7 +527,9 @@ export async function composeBridge(
   // sous-processus tourne encore, décision du CEO en cours et discussions avec le CEO (des sessions Claude).
   options.onRunningAgentsReader?.(
     () =>
+      // Une tâche en pause serait perdue par un redémarrage : elle compte (#422).
       core.activeCount +
+      core.pausedCount +
       core.stoppingCount +
       (decideCeo.busy ? 1 : 0) +
       chatWithCeo.activeCount +

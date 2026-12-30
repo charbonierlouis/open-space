@@ -249,6 +249,11 @@ describe("« Interrompre » avant le démarrage (#467)", () => {
     expect(waiting.current?.interruptible).toBe(false);
   });
 
+  it("reste proposé pour une tâche en pause : on peut l'abandonner (#423)", () => {
+    const paused = view({ tasks: [task({ notStarted: true, paused: true })], activity: undefined });
+    expect(paused.current).toMatchObject({ phase: "paused", interruptible: true });
+  });
+
   it("est proposé une fois la session démarrée", () => {
     expect(view({ activity: undefined }).current?.interruptible).toBe(true);
   });

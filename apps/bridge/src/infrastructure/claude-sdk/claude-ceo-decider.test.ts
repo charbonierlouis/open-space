@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CeoRequest } from "../../domain/ceo/ceo-request";
 import { ClaudeCeoDecider } from "./claude-ceo-decider";
-import type { QueryFn } from "./claude-agent-session-launcher";
+import type { QueryFn, SessionPrompt } from "./claude-agent-session-launcher";
 
 const request: CeoRequest = {
   requestId: "r1",
@@ -25,7 +25,7 @@ const success = (extra: Record<string, unknown> = {}) => ({
 });
 
 function fakeQuery(messages: unknown[], failure?: unknown) {
-  const calls: Array<{ prompt: string; options?: Options; cwdExisted: boolean }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options; cwdExisted: boolean }> = [];
   let closes = 0;
   const queryFn: QueryFn = (params) => {
     calls.push({

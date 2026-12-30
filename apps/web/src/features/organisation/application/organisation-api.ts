@@ -5,7 +5,7 @@ import type { AlwaysAllowed } from "./always-allow-tool";
 import type { BreakRoom } from "../domain/break-room";
 import type { CeoTeamMember } from "../domain/ceo-team";
 import type { PendingQuestionItem } from "./list-pending-questions";
-import type { TaskAssignment } from "../domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "../domain/dispatch";
 import type { TaskDeliverable } from "../domain/deliverable";
 import type { FloorSlot } from "../domain/floor-slot";
 import type { ModelChoice } from "../domain/model-choice";
@@ -15,7 +15,13 @@ import type { ToolAccess } from "../domain/tool-access";
 import type { CapabilityLevels } from "../domain/tool-policy";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import type { RecruitmentProfile } from "../domain/recruitment-catalogue";
-import type { AliveSession, CeoDecisionSource, TaskDraft, TaskView } from "../domain/task";
+import type {
+  AliveSession,
+  ReportedSession,
+  CeoDecisionSource,
+  TaskDraft,
+  TaskView,
+} from "../domain/task";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /**
@@ -346,10 +352,16 @@ export interface OrganisationApi {
     alive?: readonly AliveSession[],
   ): Promise<Result<readonly TaskAssignment[], OrganisationApiFailure>>;
   /**
+   * Reprend une tâche en pause (#423) : le serveur prend la place et renvoie la configuration actuelle de
+   * l'agent, prête pour `task.resume`. Refus : `task_not_paused`, `no_free_seat`, `agent_not_in_office`,
+   * `not_found`.
+   */
+  resumeTask(taskId: Id, capacity: number): Promise<Result<TaskResumption, OrganisationApiFailure>>;
+  /**
    * Rapporte les sessions vivantes du bridge ; le serveur déclare perdues les tâches en cours qui
    * n'y figurent plus (délai de grâce compris) et renvoie leurs identifiants.
    */
   reconcile(
-    alive: readonly AliveSession[],
+    alive: readonly ReportedSession[],
   ): Promise<Result<{ readonly lost: readonly Id[] }, OrganisationApiFailure>>;
 }

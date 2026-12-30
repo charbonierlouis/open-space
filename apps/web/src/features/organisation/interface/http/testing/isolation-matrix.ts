@@ -40,6 +40,7 @@ export const ISOLATION_MATRIX: readonly IsolationMatrixEntry[] = [
   { route: "POST /api/tasks/:id/transitions", handler: "transitionTask" },
   { route: "GET /api/tasks/pending-questions", handler: "listPendingQuestions" },
   { route: "POST /api/tasks/:id/answer", handler: "answerTaskQuestion" },
+  { route: "POST /api/tasks/:id/resume", handler: "resumePausedTask" },
   { route: "POST /api/tasks/:id/ceo-assignment", handler: "assignTaskFromCeo" },
   { route: "POST /api/tasks/:id/workflow", handler: "startWorkflowRun" },
   { route: "GET /api/tasks/:id/workflow", handler: "getWorkflowRun" },

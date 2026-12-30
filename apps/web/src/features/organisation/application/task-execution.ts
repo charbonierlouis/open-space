@@ -1,5 +1,5 @@
 import type { Id } from "@open-space/shared/domain";
-import type { TaskAssignment } from "../domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "../domain/dispatch";
 import type { TaskLifecycleEvent } from "../domain/task-lifecycle";
 
 /** Délai (ms) entre deux passages de répartition tant que l'ordinateur est relié. */
@@ -10,6 +10,9 @@ export const DISPATCH_POLL_MS = 30_000;
  * `running` retenues d'un snapshot (aucune session vivante ne doit manquer dans `alive`).
  */
 export const MAX_DISPATCH_CAPACITY = 64;
+
+/** Sessions rapportées à la réconciliation : les tâches en pause (#423) s'ajoutent, sans prendre de place. */
+export const MAX_REPORTED_SESSIONS = 256;
 
 /** Délai avant le premier rejeu d'un relais en échec passager ; il double jusqu'à `RELAY_RETRY_MAX_MS`. */
 export const RELAY_RETRY_BASE_MS = 1_000;
@@ -43,6 +46,8 @@ export interface SnapshotNotice {
   /** Sessions simultanées que l'ordinateur accepte. */
   readonly capacity: number;
   readonly running: readonly RunningAttempt[];
+  /** Tâches en pause sur l'ordinateur (#423) ; absent : aucune. */
+  readonly paused?: readonly RunningAttempt[];
   /** Fins récentes, de la plus ancienne à la plus récente. */
   readonly finished: readonly FinishedEvent[];
   /**
@@ -53,7 +58,12 @@ export interface SnapshotNotice {
 }
 
 /** Ce que l'exécution des tâches signale : cycle de vie d'une tentative, snapshot, perte du lien. */
-export type ExecutionNotice = TaskLifecycleEvent | SnapshotNotice | { readonly type: "unlinked" };
+export type ExecutionNotice =
+  | TaskLifecycleEvent
+  | SnapshotNotice
+  /** L'ordinateur a refusé une reprise (#423) : la tâche y est restée en pause. */
+  | { readonly type: "resume_refused"; readonly taskId: Id; readonly attemptId: Id }
+  | { readonly type: "unlinked" };
 
 /**
  * Porte de la répartition : fermée (`isPaused`), plus aucune tâche n'est réservée ni confiée à
@@ -72,6 +82,8 @@ export interface TaskExecutionLink {
   subscribe(listener: (notice: ExecutionNotice) => void): () => void;
   /** Lance une affectation ; `false` si l'ordinateur n'est pas relié (rien n'est parti). */
   launch(assignment: TaskAssignment): boolean;
+  /** Reprend une tâche en pause (#423) ; `false` si l'ordinateur n'est pas relié. */
+  resume(resumption: TaskResumption): boolean;
 }
 
 export interface Scheduler {

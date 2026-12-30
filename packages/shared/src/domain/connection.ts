@@ -241,8 +241,18 @@
  *    `agent.chat` et `agent.chat_cancel` ; événements `agent.chat_delta`, `agent.chat_done` et
  *    `agent.chat_failed`, à l'émetteur seul. Ajout pur, négocié (`AGENT_CHAT_PROTOCOL_VERSION`) : un
  *    site v33 ne les envoie qu'à un bridge v33. `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v34 (#420) : message à un agent en tâche. Commande `task.message` (texte ajouté à la session en
+ *    cours, sans l'interrompre) et événement `task.message_status` (`sent`, `read`, `rejected`).
+ *    Ajout pur, négocié (`TASK_MESSAGE_PROTOCOL_VERSION`) : un site n'envoie la commande qu'à un
+ *    bridge v34 (sinon le champ est désactivé) ; un bridge v34 n'envoie pas l'événement à une
+ *    connexion plus ancienne. `MIN_PROTOCOL_VERSION` reste à 27.
+ *  - v35 (#422) : pause d'une tâche. Commandes `task.pause` et `task.resume` (configuration actuelle de
+ *    l'agent), événements `task.paused`, `task.resumed`, `task.control_rejected`, et champ facultatif
+ *    `bridge.snapshot.paused`. Ajout pur, négocié (`TASK_PAUSE_PROTOCOL_VERSION`) : une connexion plus
+ *    ancienne ne reçoit aucun de ces événements et voit une tâche en pause dans `running` (activité
+ *    `idle`), pour ne pas la croire perdue. `MIN_PROTOCOL_VERSION` reste à 27.
  */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 35;
 
 /**
  * Plus basse version du protocole encore parlée par ce build. Elle n'augmente que lorsqu'un
@@ -414,6 +424,19 @@ export const CEO_RECRUITMENT_PROPOSAL_PROTOCOL_VERSION = 31;
  * (et rejoué) que vers une connexion qui l'atteint.
  */
 export const AGENT_QUESTIONS_PROTOCOL_VERSION = 32;
+
+/**
+ * Version du protocole qui introduit le message à un agent en tâche (#420) : `task.message` n'est
+ * acceptée que si la version négociée l'atteint (sinon `error`, rien n'est transmis à l'agent), et
+ * `task.message_status` n'est émis que vers une connexion qui l'atteint.
+ */
+export const TASK_MESSAGE_PROTOCOL_VERSION = 34;
+
+/**
+ * Version du protocole qui introduit la pause d'une tâche (#422) : `task.pause` et `task.resume` ne sont
+ * acceptées, et leurs événements émis, que si la version négociée l'atteint.
+ */
+export const TASK_PAUSE_PROTOCOL_VERSION = 35;
 
 /** Délai laissé à l'app pour envoyer `app.hello` après l'ouverture de la connexion. */
 export const HANDSHAKE_TIMEOUT_MS = 5_000;

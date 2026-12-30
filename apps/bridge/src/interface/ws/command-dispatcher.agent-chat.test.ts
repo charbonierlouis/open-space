@@ -4,6 +4,7 @@ import { agentChatRequest } from "../../testing/agent-chat-fixtures";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertAgentChatDeps,
   inertBrowserDeps,
   inertClaudeLoginDeps,
@@ -27,6 +28,7 @@ function setup() {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertAgentChatDeps,
     logger: { info: () => {} },

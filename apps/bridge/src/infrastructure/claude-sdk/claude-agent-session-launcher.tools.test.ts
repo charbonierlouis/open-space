@@ -6,7 +6,11 @@ import type {
   McpServerState,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
-import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import {
+  ClaudeAgentSessionLauncher,
+  type QueryFn,
+  type SessionPrompt,
+} from "./claude-agent-session-launcher";
 
 const SECRET = "SUPER-SECRET-VALUE-123";
 
@@ -23,7 +27,7 @@ type StatusAnswer = Awaited<ReturnType<Query["mcpServerStatus"]>>;
 
 /** Faux `query()` : rejoue les messages ; `mcpServerStatus` répond dans l'ordre aux appels. */
 function fakeQuery(messages: unknown[], statuses: StatusAnswer[] = []) {
-  const calls: Array<{ prompt: string; options?: Options }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options }> = [];
   let statusCalls = 0;
   const queryFn: QueryFn = (params) => {
     calls.push(params);

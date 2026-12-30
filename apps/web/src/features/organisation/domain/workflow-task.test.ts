@@ -216,6 +216,11 @@ describe("abandonStaleStep : étape réservée jamais démarrée (#465)", () => 
     });
   });
 
+  it("lève la pause avec la tentative : l'une n'existe pas sans l'autre (#423)", () => {
+    const released = abandonStaleStep({ ...task, pausedAt: 1 }, run, expired);
+    expect(released?.task).toMatchObject({ attempt: null, pausedAt: null });
+  });
+
   it("rend une étape de groupe à son groupe", () => {
     const held = { ...task, groupId: "devs" };
     expect(abandonStaleStep(held, run, expired)?.task).toMatchObject({

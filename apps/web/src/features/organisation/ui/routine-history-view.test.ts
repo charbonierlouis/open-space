@@ -74,7 +74,7 @@ describe("historyRows : chaque exécution est une tâche liée", () => {
       "Ignorée : l'ordinateur était éteint (3 échéances manquées)",
       "Ignorée : l'ordinateur était éteint",
       "Ignorée : l'exécution précédente n'était pas finie",
-      "Sautée : le workflow attend votre action (2 échéances manquées)",
+      "Sautée : l'exécution précédente est en pause (2 échéances manquées)",
       "Ignorée : le destinataire n'est plus disponible",
     ]);
     expect(rows[0]).toMatchObject({ taskId: null, tone: "warning" });

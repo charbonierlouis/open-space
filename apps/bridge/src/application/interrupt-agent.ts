@@ -16,6 +16,8 @@ export class InterruptAgent {
   execute(agentId: Id): void {
     const session = this.pool.get(agentId);
     if (!session) {
+      // « Abandonner » une tâche en pause (#422) : rien ne tourne, elle finit interrompue.
+      if (this.finish.abandonPaused(agentId)) return;
       this.publisher.publish({ kind: "InterruptRejected", agentId });
       return;
     }

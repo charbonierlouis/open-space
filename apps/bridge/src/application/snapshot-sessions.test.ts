@@ -13,7 +13,7 @@ describe("SnapshotSessions", () => {
   it("sans session : capacité du bridge, rien en cours, aucune fin", () => {
     const h = createHarness({ maxConcurrentAgents: 2 });
     expect(snapshotOf(h)).toEqual([
-      { kind: "SessionsSnapshot", capacity: 2, running: [], finished: [] },
+      { kind: "SessionsSnapshot", capacity: 2, running: [], paused: [], finished: [] },
     ]);
   });
 
@@ -33,6 +33,7 @@ describe("SnapshotSessions", () => {
         kind: "SessionsSnapshot",
         capacity: 3,
         running: [{ taskId: "t1", agentId: "a1", attemptId: "att-9", activity: "thinking" }],
+        paused: [],
         finished: [],
       },
     ]);
@@ -111,6 +112,7 @@ describe("SnapshotSessions", () => {
         kind: "SessionsSnapshot",
         capacity: 3,
         running: [],
+        paused: [],
         finished: [
           {
             kind: "TaskFailed",

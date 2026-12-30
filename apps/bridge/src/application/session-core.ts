@@ -28,6 +28,10 @@ import { ReleaseBrowserWatcher, UnwatchBrowser, WatchBrowser } from "./watch-bro
 import { BrowserFrameStream, type BrowserFrameLimits } from "./browser-frame-stream";
 import type { BrowserFrameChannel } from "./ports/browser-frame-channel";
 import { ResumeBrowser, TakeOverBrowser } from "./take-over-browser";
+import { PauseTask } from "./pause-task";
+import { ResumeTask } from "./resume-task";
+import { RunSession } from "./run-session";
+import { SendTaskMessage } from "./send-task-message";
 import { RespondToPermission } from "./respond-to-permission";
 import { SessionRuns } from "./session-runs";
 import { SnapshotSessions } from "./snapshot-sessions";
@@ -83,6 +87,11 @@ export interface SessionCoreDeps {
 export interface SessionCore {
   assignTask: AssignTask;
   interruptAgent: InterruptAgent;
+  /** Message de l'utilisateur à un agent en tâche (#420). */
+  sendTaskMessage: SendTaskMessage;
+  /** Pause et reprise d'une tâche (#422). */
+  pauseTask: PauseTask;
+  resumeTask: ResumeTask;
   respondToPermission: RespondToPermission;
   replayPendingPermissions: ReplayPendingPermissions;
   /** Actions d'organisation demandées par les agents (#212) : réponses, rejeu, fermeture. */
@@ -99,6 +108,8 @@ export interface SessionCore {
   resumeBrowser: ResumeBrowser;
   /** Nombre de sessions actives. */
   readonly activeCount: number;
+  /** Nombre de tâches en pause (#422) : aucune session ne tourne, mais un arrêt les perdrait. */
+  readonly pausedCount: number;
   /** Nombre de sessions interrompues pas encore arrêtées (#81). */
   readonly stoppingCount: number;
   /** Nombre de boucles de lecture réellement actives (inclut les sessions interrompues pas encore arrêtées). */
@@ -158,26 +169,30 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
   });
   const handleMessage = new HandleSessionMessage(publisher, desk, finish, fs, usage);
   const interruptAgent = new InterruptAgent(pool, runs, finish, publisher);
+  const sessions = new RunSession({
+    launcher,
+    fs,
+    publisher,
+    pool,
+    runs,
+    finish,
+    handleMessage,
+    requestPermission,
+    browser: { sessions: browserSessions, run: runBrowserTool },
+    agentActions,
+    ...(deps.connectors === undefined ? {} : { connectors: deps.connectors }),
+    ...(deps.connectorTrust === undefined ? {} : { connectorTrust: deps.connectorTrust }),
+    workspaceRoot: deps.workspaceRoot,
+    ...(deps.skills ? { skills: new DiscoverWorkspaceSkills(deps.skills) } : {}),
+    logger: deps.logger,
+  });
+  const admission = { fs, pool, sessions, tools: deps.tools, workspaceRoot: deps.workspaceRoot };
   return {
-    assignTask: new AssignTask({
-      launcher,
-      fs,
-      publisher,
-      pool,
-      runs,
-      finish,
-      handleMessage,
-      requestPermission,
-      browser: { sessions: browserSessions, run: runBrowserTool },
-      agentActions,
-      tools: deps.tools,
-      ...(deps.connectors === undefined ? {} : { connectors: deps.connectors }),
-      ...(deps.connectorTrust === undefined ? {} : { connectorTrust: deps.connectorTrust }),
-      workspaceRoot: deps.workspaceRoot,
-      ...(deps.skills ? { skills: new DiscoverWorkspaceSkills(deps.skills) } : {}),
-      logger: deps.logger,
-    }),
+    assignTask: new AssignTask({ ...admission, publisher }),
+    pauseTask: new PauseTask(pool, runs, desk, agentActions, browserSessions, scheduler),
+    resumeTask: new ResumeTask(admission),
     interruptAgent,
+    sendTaskMessage: new SendTaskMessage(pool, runs, publisher),
     respondToPermission: new RespondToPermission(desk),
     replayPendingPermissions: new ReplayPendingPermissions(desk),
     agentActions,
@@ -192,6 +207,9 @@ export function createSessionCore(deps: SessionCoreDeps): SessionCore {
     resumeBrowser: new ResumeBrowser(browserSessions),
     get activeCount() {
       return pool.activeCount;
+    },
+    get pausedCount() {
+      return pool.pausedCount;
     },
     get stoppingCount() {
       return pool.stoppingCount;

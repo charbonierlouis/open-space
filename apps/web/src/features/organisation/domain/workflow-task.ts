@@ -63,6 +63,7 @@ export function beginWorkflowTask(
     ...heldBy(holder),
     officeId: holder.officeId,
     attempt: null,
+    pausedAt: null,
     failure: null,
     result: null,
     resultTruncated: false,
@@ -84,6 +85,7 @@ export function advanceWorkflowTask(task: Task, holder: StepHolder, now: number)
     ...heldBy(holder),
     officeId: holder.officeId ?? task.officeId,
     attempt: null,
+    pausedAt: null,
     failure: null,
     updatedAt: now,
   };
@@ -99,6 +101,7 @@ export const claimWorkflowStep = (
   ...task,
   agentId,
   attempt: { id: attemptId, claimedAt: now },
+  pausedAt: null,
   updatedAt: now,
 });
 
@@ -129,6 +132,7 @@ export function finishWorkflowTask(
     pendingQuestion: null,
     failure: null,
     attempt: null,
+    pausedAt: null,
     updatedAt: now,
   };
 }
@@ -161,7 +165,7 @@ export function abandonStaleStep(
   if (!hasLiveAttempt(run) || task.attempt === null || isClaimLive(task, now)) return null;
   if (run.history.at(-1)?.launchedAt != null) return null;
   return {
-    task: { ...releaseToGroup(task), attempt: null, updatedAt: now },
+    task: { ...releaseToGroup(task), attempt: null, pausedAt: null, updatedAt: now },
     run: stepAbandoned(run, now),
   };
 }

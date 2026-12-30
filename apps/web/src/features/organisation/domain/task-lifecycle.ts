@@ -12,6 +12,7 @@ import {
   type RejectionReason,
   type Task,
 } from "./task";
+import { pauseTask } from "./task-pause";
 import { askQuestion } from "./task-question";
 
 /** Fin ou début de session relayé depuis le bridge (traduit du DTO par l'interface). */
@@ -62,6 +63,16 @@ export type TaskLifecycleEvent =
       readonly agentId: Id;
       readonly attemptId: Id;
       readonly question: string;
+    }
+  /**
+   * L'ordinateur a mis la session en pause (#423). La reprise n'est pas un événement : elle passe par le
+   * serveur, qui réserve la place (`ResumePausedTask`).
+   */
+  | {
+      readonly type: "paused";
+      readonly taskId: Id;
+      readonly agentId: Id;
+      readonly attemptId: Id;
     };
 
 export type LifecycleOutcome =
@@ -87,6 +98,8 @@ function transition(
       return rejectTask(task, event, now);
     case "question":
       return askQuestion(task, event, now);
+    case "paused":
+      return pauseTask(task, event, now);
   }
 }
 

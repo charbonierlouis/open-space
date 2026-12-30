@@ -11,6 +11,7 @@ import {
   inertUpdateDeps,
   inertClaudeLoginDeps,
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertDiscoveryDeps,
 } from "./testing/browser-deps";
 
@@ -21,6 +22,7 @@ function setup(answer: Promise<ModelAvailability>) {
     ...inertUpdateDeps,
     ...inertClaudeLoginDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertLoggerDeps,
     ...inertBrowserDeps,

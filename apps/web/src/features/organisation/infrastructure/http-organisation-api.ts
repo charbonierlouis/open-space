@@ -37,7 +37,7 @@ import type { CeoTeamMember } from "../domain/ceo-team";
 import type { CustomProfileDraft } from "../domain/custom-profile";
 import { MODEL_CHOICES, modelChoiceToModel, type ModelChoice } from "../domain/model-choice";
 import { RECRUITMENT_CATEGORIES, type RecruitmentProfile } from "../domain/recruitment-catalogue";
-import type { TaskAssignment } from "../domain/dispatch";
+import type { TaskAssignment, TaskResumption } from "../domain/dispatch";
 import type { OrganisationContext } from "../domain/agent-task-creation";
 import type { WorkflowContext } from "../domain/agent-workflow-actions";
 import { isAmbiance } from "../domain/ambiance";
@@ -49,6 +49,7 @@ import type { CapabilityLevels } from "../domain/tool-policy";
 import { err, ok, type Result } from "../domain/result";
 import type {
   AliveSession,
+  ReportedSession,
   TaskCeoDecision,
   TaskRoutineLink,
   TaskCreatedByAgent,
@@ -375,12 +376,26 @@ function toOrganisation(raw: unknown): { organisation?: OrganisationContext } | 
 
 /** Affectation `task.assign` (sans `type`) plus les outils effectifs : forme exacte, sinon `null`. */
 function toAssignment(raw: unknown): TaskAssignment | null {
+  const session = toResumption(raw);
+  if (session === null || !isObject(raw)) return null;
+  const { prompt, stepKind } = raw;
+  if (!isString(prompt)) return null;
+  if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
+  return {
+    ...session,
+    prompt,
+    ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),
+  };
+}
+
+/** Configuration de session d'une reprise (#423) : l'affectation, sans consigne ni sorte d'étape. */
+function toResumption(raw: unknown): TaskResumption | null {
   if (!isObject(raw)) return null;
-  const { taskId, attemptId, agent, workingDirectory, prompt, stepKind } = raw;
+  const { taskId, attemptId, agent, workingDirectory } = raw;
   const tools = toTools(raw.tools);
   if (tools === null) return null;
   if (!isString(taskId) || !isString(attemptId)) return null;
-  if (!isString(workingDirectory) || !isString(prompt)) return null;
+  if (!isString(workingDirectory)) return null;
   if (!isObject(agent)) return null;
   const { id, name, systemPrompt, allowedTools, toolApproval, model } = agent;
   if (!isString(id) || !isString(name) || !isString(systemPrompt) || !isString(model)) return null;
@@ -392,7 +407,6 @@ function toAssignment(raw: unknown): TaskAssignment | null {
   const organisation = toOrganisation(raw.organisation);
   if (organisation === null) return null;
   if (!isToolApproval(toolApproval)) return null;
-  if (stepKind !== undefined && !STEP_KINDS.includes(stepKind as StepKind)) return null;
   return {
     taskId,
     attemptId,
@@ -407,8 +421,6 @@ function toAssignment(raw: unknown): TaskAssignment | null {
       model,
     },
     workingDirectory,
-    prompt,
-    ...(stepKind !== undefined && { stepKind: stepKind as StepKind }),
     ...organisation,
     tools,
   };
@@ -553,6 +565,9 @@ export function toTask(raw: unknown): TaskView | null {
   if (!Array.isArray(rawExchanges)) return null;
   const exchanges = rawExchanges.map(toExchange);
   if (!exchanges.every((exchange) => exchange !== null)) return null;
+  // Absent (serveur plus ancien) : jamais en pause.
+  const pausedAt = raw.pausedAt ?? null;
+  if (pausedAt !== null && !isNumber(pausedAt)) return null;
   const failure = raw.failure === null ? null : toFailure(raw.failure);
   const usage = raw.usage === null ? null : toUsage(raw.usage);
   if (failure === undefined || (raw.usage !== null && usage === null)) return null;
@@ -571,6 +586,7 @@ export function toTask(raw: unknown): TaskView | null {
     feedback,
     reviewedResult,
     reviewedResultTruncated: raw.reviewedResultTruncated,
+    pausedAt,
     pendingQuestion,
     exchanges,
     ceoDecision,
@@ -640,6 +656,8 @@ function toBridgeEvent(event: TaskLifecycleEvent): Json {
       };
     case "question":
       return { type: "task.question", taskId, agentId, attemptId, question: event.question };
+    case "paused":
+      return { type: "task.paused", taskId, agentId, attemptId };
     case "rejected":
       return {
         type: "task.rejected",
@@ -1156,13 +1174,34 @@ export class HttpOrganisationApi implements OrganisationApi {
     return distinct === assignments.length ? ok(assignments) : err(UNAVAILABLE);
   }
 
+  async resumeTask(
+    taskId: Id,
+    capacity: number,
+  ): Promise<Result<TaskResumption, OrganisationApiFailure>> {
+    const body = await this.send(
+      "POST",
+      `${taskPath(taskId)}/resume`,
+      { capacity },
+      "la reprise a été refusée",
+    );
+    if (!body.ok) return body;
+    const resumption = isObject(body.value) ? toResumption(body.value.resumption) : null;
+    return resumption?.taskId === taskId ? ok(resumption) : err(UNAVAILABLE);
+  }
+
   async reconcile(
-    alive: readonly AliveSession[],
+    alive: readonly ReportedSession[],
   ): Promise<Result<{ readonly lost: readonly Id[] }, OrganisationApiFailure>> {
     const body = await this.send(
       "POST",
       "/api/tasks/reconcile",
-      { alive: toAliveDto(alive) },
+      {
+        alive: alive.map(({ taskId, attemptId, paused }) => ({
+          taskId,
+          attemptId,
+          ...(paused ? { paused } : {}),
+        })),
+      },
       "la réconciliation a été refusée",
     );
     if (!body.ok) return body;

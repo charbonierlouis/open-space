@@ -376,6 +376,7 @@ describe("toBridgeEvent — instantané", () => {
         { taskId: "t1", agentId: "a1", attemptId: "cur", activity: "reading", detail: "Lit a.ts" },
         { taskId: "t2", agentId: "a4", attemptId: "cur2", activity: "thinking" },
       ],
+      paused: [],
       finished: [completed, failed],
     });
     expect(snapshot).toEqual({
@@ -396,6 +397,7 @@ describe("toBridgeEvent — instantané", () => {
       kind: "SessionsSnapshot",
       capacity: 1,
       running: [],
+      paused: [],
       finished: [{ ...completed, verdict }],
     });
     expect(snapshot.type === "bridge.snapshot" && snapshot.finished[0]).toMatchObject({ verdict });
@@ -414,6 +416,7 @@ describe("toBridgeEvent — instantané", () => {
           detail: "c".repeat(MAX_ACTIVITY_DETAIL_LENGTH + 10),
         },
       ],
+      paused: [],
       finished: [],
     });
     expect(snapshot.type === "bridge.snapshot" && snapshot.running[0]?.detail).toHaveLength(

@@ -14,6 +14,7 @@ import {
   BridgeTaskExecutionLink,
   type ChannelLike,
   type ChannelMessage,
+  toExecutionNotice,
 } from "./bridge-task-execution-link";
 import { toSessionToolRefs } from "./session-tool-ref";
 
@@ -724,6 +725,47 @@ describe("BridgeTaskExecutionLink : catalogue des workflows selon la version né
   });
 });
 
+describe("pause et reprise (#423)", () => {
+  const ref = { taskId: "t1", agentId: "a1", attemptId: "at1" };
+
+  it("traduit la pause, le refus d'une reprise et les tâches en pause de l'instantané", () => {
+    expect(toExecutionNotice({ type: "task.paused", ...ref })).toEqual({ type: "paused", ...ref });
+    expect(toExecutionNotice({ type: "task.paused", taskId: "t1" })).toBeNull();
+    const refusal = { type: "task.control_rejected", taskId: "t1", attemptId: "at1", reason: "x" };
+    expect(toExecutionNotice({ ...refusal, command: "resume" })).toEqual({
+      type: "resume_refused",
+      taskId: "t1",
+      attemptId: "at1",
+    });
+    expect(toExecutionNotice({ ...refusal, command: "pause" })).toBeNull();
+    // La tâche tourne déjà : rétablir la pause libérerait sa place à tort.
+    expect(toExecutionNotice({ ...refusal, command: "resume", reason: "not_paused" })).toBeNull();
+    const snapshot = { type: "bridge.snapshot", capacity: 1, running: [], finished: [] };
+    expect(toExecutionNotice({ ...snapshot, paused: [ref, { taskId: 3 }] })).toMatchObject({
+      paused: [ref],
+    });
+    expect(toExecutionNotice(snapshot)).not.toHaveProperty("paused");
+  });
+
+  it("envoie task.resume avec les mêmes champs que task.assign, sans consigne", () => {
+    const sent: { type: string }[] = [];
+    const link = new BridgeTaskExecutionLink(
+      { subscribe: () => () => {}, post: (message) => sent.push(message) > 0 },
+      () => 35,
+    );
+    const assignment = assignmentFixture("t1");
+    const { prompt, stepKind, ...resumption } = { stepKind: undefined, ...assignment };
+    expect(link.resume(resumption)).toBe(true);
+    link.launch(assignment);
+    const [resume, assign] = sent as Record<string, unknown>[];
+    expect(resume).toEqual({
+      ...Object.fromEntries(Object.entries(assign!).filter(([key]) => key !== "prompt")),
+      type: "task.resume",
+    });
+    expect([prompt, stepKind]).toEqual([assign!.prompt, undefined]);
+  });
+});
+
 describe("BridgeTaskExecutionLink : commande refusée par l'ordinateur (#466)", () => {
   let channel: FakeChannel;
   let link: BridgeTaskExecutionLink;
@@ -798,6 +840,8 @@ describe("BridgeTaskExecutionLink : commande refusée par l'ordinateur (#466)", 
     ["task.failed", { type: "task.failed", ...REF, reason: "interrupted", message: "m" }],
     ["task.question", { type: "task.question", ...REF, question: "?" }],
     ["task.rejected", { type: "task.rejected", ...REF, reason: "agent_busy", message: "m" }],
+    ["task.paused", { type: "task.paused", ...REF }],
+    ["un snapshot qui l'annonce en pause", { ...snapshotOf({ paused: [REF] }) }],
     ["un snapshot qui l'annonce en cours", { ...snapshotOf({ running: [REF] }) }],
     [
       "un snapshot qui annonce sa fin",
@@ -837,6 +881,7 @@ describe("BridgeTaskExecutionLink : commande refusée par l'ordinateur (#466)", 
 });
 
 function snapshotOf(content: {
+  paused?: readonly unknown[];
   running?: readonly unknown[];
   finished?: readonly unknown[];
 }): ChannelMessage {

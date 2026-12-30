@@ -7,6 +7,7 @@ import {
   type RoutineSkip,
 } from "../domain/routine";
 import { isAwaitingAnswer, type Task } from "../domain/task";
+import { isPaused } from "../domain/task-pause";
 import type { IdGenerator, OrganisationTransaction } from "./ports";
 import { startRoutineRun } from "./routine-run";
 
@@ -84,7 +85,7 @@ async function previousRunState(
   if (!unfinished) return "finished";
   const run = await tx.workflowRuns.getActiveByTask(unfinished.id);
   if (run?.status !== "paused" && isAwaitingAnswer(unfinished)) return "question";
-  return run?.status === "paused" ? "paused" : "running";
+  return run?.status === "paused" || isPaused(unfinished) ? "paused" : "running";
 }
 
 /**

@@ -1,5 +1,6 @@
-import type { Id } from "@open-space/shared/domain";
-import type { SessionEvent } from "./session-events";
+import type { Id, TaskMessageRejectionReason } from "@open-space/shared/domain";
+import type { SessionEvent, TaskMessageEvent } from "./session-events";
+import type { TaskMessageDelivery } from "./task-message";
 
 /** Au plus ce nombre d'entrées gardées par agent : les plus anciennes tombent. */
 export const JOURNAL_MAX_ENTRIES = 100;
@@ -8,7 +9,15 @@ export const JOURNAL_MAX_TEXT = 300;
 
 /** Famille d'un outil, en termes que l'utilisateur comprend. */
 export type ToolKind = "read" | "search" | "edit" | "command" | "web" | "other";
-export type JournalKind = ToolKind | "message" | "permission" | "started" | "finished";
+export type JournalKind =
+  | ToolKind
+  | "message"
+  | "user_message"
+  | "permission"
+  | "started"
+  | "paused"
+  | "resumed"
+  | "finished";
 export type PermissionIssue = "pending" | "allowed" | "denied" | "expired";
 
 export interface JournalEntry {
@@ -23,6 +32,10 @@ export interface JournalEntry {
   readonly requestId?: Id;
   /** Appel d'outil accordé automatiquement (connecteur autorisé, #298) : relevé à l'arrivée de l'appel. */
   readonly autoAllowed?: true;
+  /** Message de l'utilisateur (#421) : son identifiant, son état et le motif d'un refus. */
+  readonly messageId?: Id;
+  readonly delivery?: TaskMessageDelivery;
+  readonly rejection?: TaskMessageRejectionReason;
 }
 
 /** Journal de la tâche en cours (ou de la dernière) d'un agent, de la plus ancienne à la plus récente entrée. */
@@ -126,6 +139,49 @@ function append(
   };
 }
 
+/** Change les entrées qui répondent à `matches` ; le tableau est renvoyé tel quel sinon. */
+function updateEntries(
+  board: JournalBoard,
+  matches: (entry: JournalEntry) => boolean,
+  change: (entry: JournalEntry) => JournalEntry,
+): JournalBoard {
+  let next = board;
+  for (const [agentId, journal] of Object.entries(board)) {
+    if (!journal.entries.some(matches)) continue;
+    const entries = journal.entries.map((entry) => (matches(entry) ? change(entry) : entry));
+    next = { ...next, [agentId]: { ...journal, entries } };
+  }
+  return next;
+}
+
+function applyMessage(board: JournalBoard, event: TaskMessageEvent, now: number): JournalBoard {
+  const same = (entry: JournalEntry) => entry.messageId === event.messageId;
+  if (event.status === "read") {
+    return updateEntries(board, same, (entry) => ({ ...entry, delivery: "read" }));
+  }
+  if (event.status === "rejected") {
+    const { reason } = event;
+    return updateEntries(board, same, (entry) => ({
+      ...entry,
+      delivery: "rejected",
+      rejection: reason,
+    }));
+  }
+  const { agentId, taskId, messageId, status, text } = event;
+  const known = board[agentId];
+  if (known?.entries.some(same)) {
+    // Un « envoyé » en retard ne fait pas revenir en arrière un message déjà reçu.
+    return updateEntries(board, same, (entry) =>
+      entry.delivery === "read" ? entry : { ...entry, delivery: status },
+    );
+  }
+  const entry = { at: now, kind: "user_message" as const, text, messageId, delivery: status };
+  // Écrire après la fin n'est pas une relance : le journal reste fini et garde ses entrées.
+  if (known?.taskId !== taskId || !known.finished) return append(board, agentId, taskId, entry);
+  const entries = [...known.entries, { ...entry, id: known.nextId }].slice(-JOURNAL_MAX_ENTRIES);
+  return { ...board, [agentId]: { ...known, nextId: known.nextId + 1, entries } };
+}
+
 /** Démarrage de la tâche `taskId` d'après le journal, seulement s'il est bien celui de cette tâche. */
 export function journalStartedAt(
   journal: Pick<AgentJournal, "taskId" | "startedAt"> | undefined,
@@ -200,8 +256,30 @@ export function applyToJournals(
         kind: "finished",
         outcome: event.outcome,
       });
-    case "snapshot":
+    case "task_message":
+      return applyMessage(board, event, now);
     case "unlinked":
+      // Sans réponse du bridge, on ne sait pas si le message est parti.
+      return updateEntries(
+        board,
+        (entry) => entry.delivery === "sending",
+        (entry) => ({ ...entry, delivery: "unconfirmed" }),
+      );
+    case "task_paused": {
+      const { agentId, taskId } = event;
+      const last = board[agentId]?.taskId === taskId ? board[agentId].entries.at(-1) : undefined;
+      // L'ordinateur rappelle l'état si on redemande la pause : une seule entrée.
+      return last?.kind === "paused"
+        ? board
+        : append(board, agentId, taskId, { at: now, kind: "paused" });
+    }
+    case "task_resumed":
+      return append(board, event.agentId, event.taskId, { at: now, kind: "resumed" });
+    case "snapshot":
+    case "task_started":
+    case "task_control_requested":
+    case "task_control_rejected":
+    case "task_resume_failed":
     case "browser_frame":
     case "browser_action":
     case "browser_state":

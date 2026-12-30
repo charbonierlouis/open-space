@@ -734,6 +734,20 @@ export function describeOrganisationRepositoryContract(name: string, create: Fac
         });
       });
 
+      it("conserve la mise en pause, l'efface avec null (#423)", async () => {
+        const uow = await create();
+        await uow.run(async ({ offices, agents, tasks }) => {
+          await offices.save(officeFixture());
+          await agents.save(agentFixture());
+          const attempt = { id: uid("attempt-1"), claimedAt: 1_234_567 };
+          const paused = { status: "in_progress", attempt, pausedAt: 2_345_678 } as const;
+          await tasks.save(taskFixture(paused));
+          expect(await tasks.get(uid("task-1"))).toMatchObject(paused);
+          await tasks.save(taskFixture({ ...paused, pausedAt: null }));
+          expect(await tasks.get(uid("task-1"))).toMatchObject({ pausedAt: null });
+        });
+      });
+
       it("lockDispatch se résout (verrou de répartition tenu jusqu'à la fin de la transaction)", async () => {
         const uow = await create();
         await expect(uow.run(({ tasks }) => tasks.lockDispatch())).resolves.toBeUndefined();

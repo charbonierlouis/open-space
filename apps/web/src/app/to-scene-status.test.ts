@@ -6,7 +6,7 @@ const task = (
   agentId: string | null,
   status: "todo" | "in_progress" | "review" | "done",
   failure: TaskFailure | null = null,
-) => ({ agentId, status, failure, officeId: "o1", pendingQuestion: null });
+) => ({ agentId, status, failure, officeId: "o1", pendingQuestion: null, pausedAt: null });
 
 const offices = [{ id: "o1", workingDirectory: "/projet" }];
 const flagsOf = (

@@ -10,6 +10,7 @@ import type { TaskProvenance, WorkflowProvenance } from "./task-prompt";
 import { copyTool, type ToolRef } from "./tool";
 import { MAX_TASK_FEEDBACK_LENGTH, releaseToGroup, validateUsage, type Task } from "./task";
 import type { TaskLifecycleEvent } from "./task-lifecycle";
+import { pauseTask } from "./task-pause";
 import { askQuestion } from "./task-question";
 import {
   TOO_MANY_LOOPS_MESSAGE,
@@ -74,6 +75,18 @@ export function applyWorkflowEvent(input: {
     });
   }
 
+  // Pause de l'utilisateur (#423) : l'étape garde sa tentative, seule la tâche est marquée en pause.
+  if (event.type === "paused") {
+    const paused = pauseTask(task, event, now);
+    if (!paused.ok) return ok(IGNORED);
+    return ok({
+      outcome: "applied",
+      run,
+      task: paused.value,
+      entries: [taskActivity("task.paused", task, now)],
+    });
+  }
+
   // Question de l'agent (#327) : l'étape retourne en attente (comme une limite d'utilisation), et la
   // question ouverte de la tâche empêche sa répartition jusqu'à la réponse.
   if (event.type === "question") {
@@ -108,6 +121,7 @@ export function applyWorkflowEvent(input: {
         task: {
           ...releaseToGroup(task),
           attempt: null,
+          pausedAt: null,
           usage: addUsage(task.usage, checked.value),
           updatedAt: now,
         },
@@ -128,7 +142,13 @@ export function applyWorkflowEvent(input: {
     return ok({
       outcome: "applied",
       run: failed.run,
-      task: { ...task, attempt: null, usage: addUsage(task.usage, checked.value), updatedAt: now },
+      task: {
+        ...task,
+        attempt: null,
+        pausedAt: null,
+        usage: addUsage(task.usage, checked.value),
+        updatedAt: now,
+      },
       entries: [taskActivity("workflow.paused", task, now, event.message)],
     });
   }
@@ -190,7 +210,7 @@ export function applyWorkflowEvent(input: {
     return ok({
       outcome: "applied",
       run: stepUnavailable(next, message, now),
-      task: { ...task, attempt: null, usage: usage.value, updatedAt: now },
+      task: { ...task, attempt: null, pausedAt: null, usage: usage.value, updatedAt: now },
       entries: [taskActivity("workflow.paused", task, now, message)],
     });
   }

@@ -35,7 +35,7 @@ export const DETAIL_FAILED = "Le détail de cette exécution n'a pas pu être ch
 const SKIP_REASONS: Record<RoutineSkipReason, string> = {
   computer_off: "l'ordinateur était éteint",
   previous_running: "l'exécution précédente n'était pas finie",
-  previous_paused: "le workflow attend votre action",
+  previous_paused: "l'exécution précédente est en pause",
   previous_question: "l'agent attend votre réponse",
   assignee_unavailable: "le destinataire n'est plus disponible",
 };
@@ -58,6 +58,8 @@ function taskOutcome(run: Extract<RoutineRun, { kind: "task" }>): {
       return { outcome: "À valider", tone: "waiting" };
     case "waiting_answer":
       return { outcome: "Attend votre réponse", tone: "warning" };
+    case "paused":
+      return { outcome: "En pause", tone: "warning" };
     case "failed":
       return { outcome: "En échec", tone: "bad" };
     default:

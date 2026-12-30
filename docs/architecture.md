@@ -454,9 +454,10 @@ PROTOCOL_VERSION }` ; `maxProtocolVersion` absent vaut `protocolVersion` (site �
   `CEO_CHAT_PROTOCOL_VERSION` 17, `REQUESTABLE_TOOLS_PROTOCOL_VERSION` 18,
   `SKILL_LEVELS_PROTOCOL_VERSION` 22, `AGENT_ACTIONS_PROTOCOL_VERSION` 23,
   `AGENT_WORKFLOW_ACTIONS_PROTOCOL_VERSION` 24, `CLAUDE_LOGIN_PROTOCOL_VERSION` 25,
-  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32), comparée à la version négociée des deux côtés. Les
+  `CLAUDE_CONNECTORS_PROTOCOL_VERSION` 27, `AGENT_QUESTIONS_PROTOCOL_VERSION` 32,
+  `AGENT_CHAT_PROTOCOL_VERSION` 33, `TASK_MESSAGE_PROTOCOL_VERSION` 34, `TASK_PAUSE_PROTOCOL_VERSION` 35), comparée à la version négociée des deux côtés. Les
   constantes 19 à 21 (OAuth #191, sonde #192, niveaux par connecteur #207) sont supprimées avec leurs
-  fonctions par #290. Protocole actuel : v32 (#326, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
+  fonctions par #290. Protocole actuel : v35 (#422, ajout pur), `MIN_PROTOCOL_VERSION = 27` (#290).
 - **Montée du minimum à 27 (#290, rupture assumée)** : le retrait des connecteurs propres à Open
   Space (forme connecteur de `SessionToolRef`, `tool.link.method`, `tools.store_secrets`,
   `tools.probe`, `connectorLevels`) ne peut pas être servi selon la version négociée sans garder
@@ -3575,11 +3576,12 @@ too_many_loops`), `stepFailed`, `stepUnavailable`, `retryRun`, `stopRun`.
   (`stepAbandoned`), jamais en pause ; seule une session démarrée puis disparue met en pause.
   Cette règle (`abandonStaleStep`, #465) sert à la réconciliation **et à la répartition** : sous
   `lockDispatch`, avant la sélection, l'étape expirée est libérée et peut repartir dans le même
-  passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (même forme et même plafond que
-  `reconcile`) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
+  passage. `POST /api/tasks/dispatch` accepte pour cela `alive` (`taskId` et `attemptId`, 64 au
+  plus ; `reconcile` accepte en plus `paused`, 256 au plus) : une tentative qui y figure n'est jamais libérée, et sans ce champ (ancien onglet)
   rien n'est libéré.
   Côté navigateur (#468), `RunTaskExecution` tient cette liste : sessions du snapshot (rejoué compris),
-  plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois relayées) ; `unlinked`
+  tâches en pause incluses, plus les démarrages (ajoutés dès réception), moins les fins (retirées une fois
+  relayées ; une mise en pause ne retire rien) ; `unlinked`
   la vide. `DispatchTasks` la lit au moment du passage, dans la file série, et omet le champ tant
   qu'elle est inconnue.
   Une application de bureau antérieure à #463 peut refuser une commande sans `taskId` : le site ne
@@ -5283,6 +5285,46 @@ navigateur est fait par #56 (section « Travail en direct (#56) »). Neon réel
   sans skill réglée ; absente pour le CEO.
 - **Fenêtre de demande** : `GrantAgent.target(tool, input)` reçoit l'entrée de l'outil ; l'annonce est
   « Skill <nom> réglée sur Automatique ».
+
+### Message à un agent en tâche (#420, v34)
+
+`task.message` ─▶ `SendTaskMessage` ─▶ entrée en flux de la session ─▶ `task.message_status`.
+
+- **Entrée en flux** (`SessionInput`) : la consigne de la tâche est le premier message d'un flux qui reste
+  ouvert pendant le travail. Un message est lu entre deux actions, jamais au milieu.
+- **Fin de la tâche** : un résultat rendu alors qu'un message n'est pas lu est **retenu** ; le tour suivant
+  donne le résultat final. On suit la lecture (`command_lifecycle` du moteur) au lieu de compter les
+  résultats : un message lu entre deux outils n'en produit pas de second. Sans ce suivi (moteur plus
+  ancien), l'entrée est fermée au premier résultat et le dernier résultat fait foi, sans annonce `read`.
+- **Sécurité** : le moteur joint le fichier d'une mention `@chemin` sans passer par un outil, donc sans la
+  garde. `toAgentText` retire toute arobase du texte donné à l'agent ; `client_composed` s'y ajoute, mais
+  ne couvre pas un message lu entre deux outils. Un message ne résout aucune demande d'autorisation.
+- **Renvoi** : `messageId` rend la commande idempotente (`TaskMessageLedger`).
+
+### Pause d'une tâche (#422, v35)
+
+```
+task.pause  ─▶ PauseTask  ─▶ interrupt() ─▶ session arrêtée ─▶ SessionPool.pause ─▶ task.paused
+task.resume ─▶ ResumeTask ─▶ SessionPool.resume ─▶ RunSession (option resume du moteur) ─▶ task.resumed
+```
+
+- **Pause** : le moteur n'a pas de pause ; on l'interrompt et il garde sa conversation. `task.paused` n'est
+  émis, et la place libérée, qu'une fois la session réellement arrêtée (arrêt forcé après
+  `PAUSE_TIMEOUT_MS`) ; entre-temps tout outil est refusé. L'agent et la tâche restent pris.
+- **Reprise** : `RunSession` est le seul chemin de lancement, partagé avec `AssignTask`. Garde, outils et
+  skills sont recalculés avec la configuration reçue ; « Toujours autoriser » ne survit pas. Sans place :
+  `capacity_reached`, la tâche reste en pause. Dossier changé : `project_changed`, car le moteur range ses
+  conversations par dossier.
+- **Limite connue** : l'action coupée peut être relancée. `RESUME_PROMPT` demande d'en vérifier l'effet
+  avant ; ce n'est pas une garantie.
+- **En mémoire seulement** : à l'arrêt du bridge, la tâche en pause finit `interrupted`.
+- **Serveur (#423)** : `Task.pausedAt` (`CHECK` : en cours et avec sa tentative). La tâche rend sa place
+  (`occupiedSeats`) mais garde son agent. `task.paused` est relayé ; la reprise ne l'est pas, elle passe par
+  `POST /api/tasks/:id/resume` (`ResumePausedTask`), qui prend la place sous le verrou de répartition et rend
+  la configuration actuelle de l'agent. Refusée par l'ordinateur : le navigateur relaie de nouveau `paused`.
+- **Réconciliation** : les tâches en pause sont rapportées avec `paused: true`. L'ordinateur fait foi : le
+  serveur s'aligne, et déclare perdue une tâche en pause qu'il ne connaît plus.
+- **Site plus ancien** : la tâche en pause figure dans `running` au repos, pour ne pas être crue perdue.
 
 ### Question d'un agent à l'utilisateur (#258, v32)
 

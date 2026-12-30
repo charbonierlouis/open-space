@@ -2,13 +2,18 @@ import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk"
 import type { StepKind } from "@open-space/shared/domain";
 import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
+import { firstPrompt } from "./testing/first-prompt";
 import type {
   PermissionAsk,
   SessionCallbacks,
 } from "../../application/ports/agent-session-launcher";
 import type { SessionMessage } from "../../domain/sessions/session-message";
 import type { SessionSpec } from "../../domain/sessions/session-spec";
-import { ClaudeAgentSessionLauncher, type QueryFn } from "./claude-agent-session-launcher";
+import {
+  ClaudeAgentSessionLauncher,
+  type QueryFn,
+  type SessionPrompt,
+} from "./claude-agent-session-launcher";
 import { verdictToolHandler } from "./verdict-server";
 import { VERDICT_TOOL_NAME } from "../../domain/sessions/step-verdict";
 
@@ -24,7 +29,7 @@ const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
 
 /** Faux `query()` : rejoue des messages, puis se termine (ou échoue). */
 function fakeQuery(messages: unknown[], failure?: unknown, closeFails = false) {
-  const calls: Array<{ prompt: string; options?: Options }> = [];
+  const calls: Array<{ prompt: SessionPrompt; options?: Options }> = [];
   let closes = 0;
   const queryFn: QueryFn = (params) => {
     calls.push(params);
@@ -101,10 +106,10 @@ describe("ClaudeAgentSessionLauncher — options du SDK", () => {
     expect(q.calls[0]!.options!.pathToClaudeCodeExecutable).toBe("/app/claude");
   });
 
-  it("appelle query tout de suite avec le prompt et des options sûres", () => {
+  it("appelle query tout de suite avec le prompt et des options sûres", async () => {
     const q = fakeQuery([]);
     const { options } = launch(q);
-    expect(q.calls[0]!.prompt).toBe("go");
+    expect(await firstPrompt(q.calls[0]!.prompt)).toBe("go");
     expect(options.cwd).toBe("/ws/projet");
     expect(options.permissionMode).toBe("default");
     expect(options.settingSources).toEqual(["user"]);

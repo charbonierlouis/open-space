@@ -5,6 +5,7 @@ import type { ClaudeLoginResult } from "../../application/start-claude-login";
 import { CommandDispatcher } from "./command-dispatcher";
 import {
   inertAgentActionDeps,
+  inertTaskMessageDeps,
   inertBrowserDeps,
   inertLoggerDeps,
   inertClaudeSignInDeps,
@@ -23,6 +24,7 @@ function setup(answer: () => Promise<ClaudeLoginResult>) {
     ...inertDiscoveryDeps,
     ...inertUpdateDeps,
     ...inertAgentActionDeps,
+    ...inertTaskMessageDeps,
     ...inertConnectorDeps,
     ...inertLoggerDeps,
     ...inertBrowserDeps,

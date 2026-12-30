@@ -179,6 +179,8 @@ export interface AgentFlags {
   readonly toReview?: true;
   /** Limite d'utilisation Claude atteinte et une tâche en attente. */
   readonly paused?: true;
+  /** Tâche mise en pause par l'utilisateur (#423) : texte distinct de la limite d'utilisation. */
+  readonly pausedByUser?: true;
 }
 
 export interface PastilleInput {
@@ -201,6 +203,7 @@ export function pastilleContent(input: PastilleInput): PastilleContent {
     activity,
     input.ceoStage === "thinking" && content("thinking"),
     input.flags?.question && content("question"),
+    input.flags?.pausedByUser && content("paused", "En pause"),
     input.flags?.paused && content("paused"),
     input.sharing && content("screen_share"),
     input.flags?.working && content("working"),

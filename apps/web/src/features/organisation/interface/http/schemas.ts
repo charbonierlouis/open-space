@@ -344,6 +344,8 @@ export const tasksQuerySchema = z.strictObject({
 
 /** Plafond des sessions : le bridge n'en exécute que quelques-unes (capacité), 64 laisse de la marge. */
 const MAX_DISPATCH_CAPACITY = 64;
+/** Sessions rapportées par le bridge, tâches en pause comprises (#423) : voir `task-execution`. */
+const MAX_REPORTED_SESSIONS = 256;
 
 /** Sessions vivantes rapportées par le navigateur. */
 const aliveSessions = z
@@ -355,7 +357,15 @@ export const dispatchSchema = z.strictObject({
   /** Facultatif (#465) : sans lui, aucune étape réservée n'est libérée. */
   alive: aliveSessions.optional(),
 });
-export const reconcileSchema = z.strictObject({ alive: aliveSessions });
+export const reconcileSchema = z.strictObject({
+  // `paused` (#423) : la session est en pause sur l'ordinateur. Ces tâches ne prennent pas de place :
+  // elles peuvent dépasser la capacité.
+  alive: z
+    .array(z.strictObject({ taskId: id, attemptId: id, paused: z.boolean().optional() }))
+    .max(MAX_REPORTED_SESSIONS),
+});
+/** `POST /api/tasks/:id/resume` : capacité de l'ordinateur relié, comme pour la répartition. */
+export const resumeSchema = dispatchSchema.pick({ capacity: true });
 
 // --- Exécution d'un workflow (#73) ---------------------------------------------------------------
 
